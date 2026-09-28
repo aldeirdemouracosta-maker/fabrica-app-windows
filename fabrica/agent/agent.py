@@ -92,6 +92,8 @@ class Agent:
         self.daily_budget = daily_budget_usd
         self.read_only = False
         self._stop = threading.Event()
+        if hasattr(provider, "notify"):
+            provider.notify = lambda msg: self.cb.on_notice(msg)
 
     def stop(self):
         self._stop.set()

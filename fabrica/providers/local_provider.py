@@ -8,6 +8,8 @@ O modelo precisa suportar chamadas de ferramenta.
 from __future__ import annotations
 
 import json
+import re
+import time
 from typing import Callable
 
 import requests
@@ -94,6 +96,45 @@ def list_models(base_url: str, timeout: float = 5, api_key: str | None = None) -
     return sorted(set(ids))
 
 
+def ollama_loaded(base_url: str, timeout: float = 2) -> list[dict]:
+    """Modelos carregados no Ollama agora, com quanto está na placa de vídeo (vazio se não for Ollama)."""
+    root = base_url.rstrip("/").removesuffix("/v1")
+    try:
+        r = requests.get(f"{root}/api/ps", timeout=timeout)
+        r.raise_for_status()
+        return [{"name": m.get("name", "?"), "size": m.get("size", 0) or 0, "size_vram": m.get("size_vram", 0) or 0}
+                for m in r.json().get("models", [])]
+    except (requests.RequestException, ValueError):
+        return []
+
+
+def describe_load(m: dict) -> str:
+    size = m["size"] or 1
+    gpu = round(100 * m["size_vram"] / size)
+    gb = m["size"] / 1024 ** 3
+    if gpu >= 95:
+        where = "100% na placa de vídeo (rápido)"
+    elif gpu <= 5:
+        where = "100% no processador (lento; o PC inteiro pode ficar pesado)"
+    else:
+        where = f"{gpu}% na placa de vídeo e {100 - gpu}% no processador (mais lento)"
+    return f"{gb:.1f} GB, {where}"
+
+
+_THOUGHT_TAGS = re.compile(r"</?(thought|think|thinking)>", re.I)
+MAX_RATE_RETRIES = 4
+
+
+def _retry_delay(resp) -> float:
+    """Quanto esperar num 429: Retry-After ou o 'retryDelay' que o Gemini informa."""
+    try:
+        return max(2.0, min(90.0, float(resp.headers.get("Retry-After"))))
+    except (TypeError, ValueError):
+        pass
+    m = re.search(r'"retryDelay"\s*:\s*"(\d+(?:\.\d+)?)s"', resp.text or "")
+    return max(2.0, min(90.0, float(m.group(1)))) if m else 30.0
+
+
 class LocalProvider(Provider):
     is_cloud = False
 
@@ -108,6 +149,8 @@ class LocalProvider(Provider):
         if api_key:
             self.http.headers.update(_headers(api_key))
         self._stream_options = True
+        self.notify: Callable[[str], None] = lambda msg: None
+        self.sleep = time.sleep
         self.messages: list = [{"role": "system", "content": system_prompt}]
 
     def add_user(self, text: str):
@@ -115,6 +158,20 @@ class LocalProvider(Provider):
 
     def run_turn(self, on_text: Callable[[str], None], should_stop: Callable[[], bool]) -> Turn:
         resp = self._post()
+        for attempt in range(MAX_RATE_RETRIES):
+            if resp.status_code != 429:
+                break
+            # Limite por minuto (comum no plano gratuito): espera e tenta de novo sozinho.
+            wait = _retry_delay(resp)
+            resp.close()
+            self.notify(f"Limite de uso do {self.label} atingido; aguardando {wait:.0f} s para continuar "
+                        f"(tentativa {attempt + 1} de {MAX_RATE_RETRIES})…")
+            end = time.monotonic() + wait
+            while time.monotonic() < end:
+                if should_stop():
+                    return Turn(stop="cancelled")
+                self.sleep(0.5)
+            resp = self._post()
         if resp.status_code == 400 and self._stream_options:
             # Alguns serviços não aceitam stream_options; tenta de novo sem.
             resp.close()
@@ -127,7 +184,8 @@ class LocalProvider(Provider):
             if resp.status_code in (401, 403):
                 raise ProviderError(f"Chave de API {where} recusada. Confira em Configurações.")
             if resp.status_code == 429:
-                raise ProviderError(f"Limite de uso {where} atingido. Aguarde um pouco e tente de novo.")
+                raise ProviderError(f"Limite de uso {where} atingido mesmo após esperar. Aguarde alguns "
+                                    "minutos (ou até amanhã, se for o limite diário) e envie 'continue'.")
             if resp.status_code == 404:
                 raise ProviderError(
                     f"Modelo '{self.model}' não encontrado ou não está mais disponível. Em Configurações, "
@@ -161,7 +219,9 @@ class LocalProvider(Provider):
                     delta = choice.get("delta") or {}
                     if delta.get("content"):
                         text_parts.append(delta["content"])
-                        on_text(delta["content"])
+                        shown = _THOUGHT_TAGS.sub("", delta["content"])
+                        if shown:
+                            on_text(shown)
                     for tc in delta.get("tool_calls") or []:
                         slot = calls.setdefault(tc.get("index", len(calls)),
                                                 {"id": "", "name": "", "arguments": "", "extra": {}})

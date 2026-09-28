@@ -9,6 +9,7 @@ from fabrica.core.config import Settings
 from fabrica.core.secrets import ANTHROPIC_KEY, SecretStore, cloud_key_name
 from fabrica.providers import anthropic_provider, local_provider
 from fabrica.providers.local_provider import CLOUD_PRESETS, KEY_LINKS
+from fabrica.ui.tasks import Background
 
 OTHER = "Outro serviço"
 
@@ -18,6 +19,7 @@ class SettingsDialog(QDialog):
         super().__init__(parent)
         self.settings = settings
         self.secrets = secrets
+        self.bg = Background(self)
         self.setWindowTitle("Configurações")
         self.setMinimumWidth(620)
         layout = QVBoxLayout(self)
@@ -188,17 +190,35 @@ class SettingsDialog(QDialog):
     # ------------------------------------------------------------ buscar modelos
 
     def _fetch(self, combo: QComboBox, url: str, key: str | None, title: str, hint: str):
-        try:
-            models = local_provider.list_models(url, api_key=key)
-        except Exception as e:
-            QMessageBox.warning(self, title, f"Não consegui consultar {url}.\n{hint}\n\n{e}")
-            return
-        current = combo.currentText()
-        combo.clear()
-        combo.addItems(models)
-        combo.setCurrentText(current if current in models else (models[0] if models else ""))
-        if not models:
-            QMessageBox.information(self, title, "Nenhum modelo encontrado.")
+        """Consulta a lista em segundo plano para a janela não travar esperando a rede."""
+        button = self.sender()
+        if button is not None:
+            button.setEnabled(False)
+            button.setText("Buscando…")
+
+        def restore():
+            if button is not None:
+                button.setEnabled(True)
+                button.setText("Buscar modelos")
+
+        def done(models):
+            restore()
+            current = combo.currentText()
+            combo.clear()
+            combo.addItems(models)
+            combo.setCurrentText(current if current in models else (models[0] if models else ""))
+            if not models:
+                QMessageBox.information(self, title, "Nenhum modelo encontrado.")
+
+        def failed(msg):
+            restore()
+            QMessageBox.warning(self, title, f"Não consegui consultar {url}.\n{hint}\n\n{msg}")
+
+        self.bg.start(lambda: local_provider.list_models(url, api_key=key), on_done=done, on_error=failed)
+
+    def done(self, result):
+        self.bg.wait_all(3000)
+        super().done(result)
 
     def _fetch_local_models(self):
         self._fetch(self.local_model, self.local_url.text().strip(), None, "Modelos locais",

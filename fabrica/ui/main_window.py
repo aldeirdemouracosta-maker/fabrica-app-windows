@@ -93,6 +93,12 @@ class MainWindow(QMainWindow):
         self._ai_online: bool | None = None
         self._gpu: float | None = None
         self._current_nav = "inicio"
+        self._busy_since = 0.0
+        self._phase_since = 0.0
+        self._phase = ""
+        self._pending_text = ""
+        self._local_loaded = False
+        self._ollama_note = ""
 
         self.setWindowTitle(f"{APP_NAME} {APP_VERSION}")
         self.setWindowIcon(QIcon(str(theme.ASSETS / "logo.png")))
@@ -130,6 +136,11 @@ class MainWindow(QMainWindow):
         self.timer = QTimer(self)
         self.timer.timeout.connect(self._tick)
         self.timer.start(2000)
+        self.busy_timer = QTimer(self)
+        self.busy_timer.timeout.connect(self._update_busy)
+        self.flush_timer = QTimer(self)
+        self.flush_timer.setInterval(60)
+        self.flush_timer.timeout.connect(self._flush_text)
         self.slow_timer = QTimer(self)
         self.slow_timer.timeout.connect(self._slow_tick)
         self.slow_timer.start(15000)
@@ -281,6 +292,11 @@ class MainWindow(QMainWindow):
         self.chat = QTextBrowser()
         self.chat.setOpenExternalLinks(True)
         card.body.addWidget(self.chat, 1)
+        self.busy_lbl = QLabel()
+        self.busy_lbl.setWordWrap(True)
+        self.busy_lbl.setStyleSheet(f"color: {theme.ACCENT}; background: transparent;")
+        self.busy_lbl.hide()
+        card.body.addWidget(self.busy_lbl)
 
         mode_row = QHBoxLayout()
         mode_row.addWidget(_label("Modo:", "muted"))
@@ -700,16 +716,29 @@ class MainWindow(QMainWindow):
             tree.setRootIndex(self.fs_model.index(str(path)))
         self.settings.remember_project(str(path))
         self.store.save(self.settings)
-        self.info = inspect_project(path)
+        self.info = None
+        self.home_project.setText(f"<b style='font-size:12pt'>📁 {html.escape(path.name)}</b>")
+        self.home_path.setText(str(path))
+        self.home_stack.setText("Analisando o projeto…")
         self.log(f"[OK] Projeto aberto: {path}")
-        self.log(f"[INFO] Tipo detectado: {self.info.stack}")
         self.add_activity("ok", f"Projeto aberto: {path.name}")
         self.gates_log.clear()
         self.diff_view.clear()
         self._refresh_all()
+        self._inspect_async(path)
         # Busca de segredos é rápida e já alimenta o item Segurança.
         self.bg.start(lambda: checks_mod.run_check(checks_mod.Check("Segredos no código", None), path, None),
                       on_done=self._gate_result)
+
+    def _inspect_async(self, path: Path):
+        def done(info):
+            if self.project == path:  # o usuário pode ter trocado de projeto enquanto isso
+                self.info = info
+                self.log(f"[INFO] Tipo detectado: {info.stack}")
+                self._refresh_all()
+
+        self.bg.start(lambda: inspect_project(path), on_done=done,
+                      on_error=lambda m: self.log(f"[ERRO] Não consegui analisar a pasta: {m}"))
 
     def export_project(self):
         if not self.project:
@@ -1013,6 +1042,8 @@ class MainWindow(QMainWindow):
             try:
                 models = local_provider.list_models(s.local_base_url, timeout=2)
                 rows.append(("Modelo local", f"online em {s.local_base_url} — {len(models)} modelo(s)"))
+                for m in local_provider.ollama_loaded(s.local_base_url):
+                    rows.append((f"Carregado: {m['name']}", local_provider.describe_load(m)))
             except Exception:
                 rows.append(("Modelo local", f"offline em {s.local_base_url}"))
             gpu = sysinfo.gpu_percent()
@@ -1084,21 +1115,26 @@ class MainWindow(QMainWindow):
 
         def probe():
             gpu = sysinfo.gpu_percent()
+            note = ""
             if s.provider == "local":
                 from fabrica.providers import local_provider
                 try:
                     local_provider.list_models(s.local_base_url, timeout=2)
                     online = True
+                    loaded = [m for m in local_provider.ollama_loaded(s.local_base_url)
+                              if m["name"].split(":")[0] == s.local_model.split(":")[0]]
+                    if loaded:
+                        note = " Agora: " + local_provider.describe_load(loaded[0]) + "."
                 except Exception:
                     online = False
             elif s.provider == "cloud":
                 online = bool(self.secrets.get(cloud_key_name(s.cloud_service))) and bool(s.cloud_model)
             else:
                 online = bool(self.secrets.get(ANTHROPIC_KEY))
-            return gpu, online
+            return gpu, online, note
 
         def apply(result):
-            self._gpu, self._ai_online = result
+            self._gpu, self._ai_online, self._ollama_note = result
             self._refresh_ai()
             self._tick()
             self._refresh_activity()
@@ -1275,11 +1311,46 @@ class MainWindow(QMainWindow):
 
     def _set_busy(self, busy: bool):
         self.send_btn.setEnabled(not busy)
+        self.send_btn.setText("⏳" if busy else "➤")
         self.new_btn.setEnabled(not busy)
         self.stop_btn.setEnabled(busy)
         self.prompt.setReadOnly(busy)
+        if busy:
+            self._busy_since = time.monotonic()
+            first_local = self.settings.provider == "local" and not self._local_loaded
+            self._set_phase("Carregando o modelo local e pensando" if first_local else "Pensando")
+            self.busy_timer.start(500)
+            self.flush_timer.start()
+        else:
+            self._flush_text()
+            self.busy_timer.stop()
+            self.flush_timer.stop()
+            self.busy_lbl.hide()
+
+    def _set_phase(self, phase: str):
+        self._phase = phase
+        self._phase_since = time.monotonic()
+        self._update_busy()
+
+    def _update_busy(self):
+        """Mostra que a IA está trabalhando (o modelo pode levar vários segundos para responder)."""
+        now = time.monotonic()
+        total = int(now - self._busy_since)
+        waiting = int(now - self._phase_since)
+        dots = "." * (1 + total % 3)
+        text = f"⏳ {self._phase}{dots}  {waiting} s  (tarefa: {total // 60}:{total % 60:02d})"
+        if waiting >= 40 and self._phase.startswith(("Pensando", "Carregando")):
+            if self.settings.provider == "local":
+                text += ("\nModelos locais grandes podem demorar, principalmente sem placa de vídeo. "
+                         "Veja em Sistema se o modelo está na GPU ou na CPU." + self._ollama_note)
+            else:
+                text += "\nA IA está demorando para responder; aguarde ou clique em Parar."
+        self.busy_lbl.setText(text)
+        self.busy_lbl.show()
 
     def _approval(self, name: str, detail: str):
+        self._flush_text()
+        self._set_phase("Aguardando sua permissão")
         box = QMessageBox(self)
         box.setWindowTitle("O agente pede permissão")
         box.setIcon(QMessageBox.Question)
@@ -1294,6 +1365,7 @@ class MainWindow(QMainWindow):
             self.worker.answer(box.clickedButton() is allow)
 
     def _finished(self, result):
+        self._flush_text()
         self._assistant_open = False
         # remove o "Agente trabalhando…"
         self.activity = [a for a in self.activity if a[2] != "Agente trabalhando…"]
@@ -1315,7 +1387,7 @@ class MainWindow(QMainWindow):
             except HistoryError:
                 pass
             self.editor.reload_from_disk()
-            self.info = inspect_project(self.project)
+            self._inspect_async(self.project)
         tokens = result.input_tokens + result.output_tokens
         cost = f" • US$ {result.cost_usd:.4f}" if result.cost_usd else ""
         self._system(f"{result.steps} etapa(s) • {tokens:,} tokens{cost}".replace(",", "."))
@@ -1347,14 +1419,29 @@ class MainWindow(QMainWindow):
     def _assistant_text(self, delta: str):
         if not delta:
             return
+        self._local_loaded = True
+        if self._phase != "Escrevendo a resposta":
+            self._set_phase("Escrevendo a resposta")
+        # Junta os pedacinhos e desenha a cada 60 ms, em vez de redesenhar a cada palavra.
+        self._pending_text += delta
+        if not self.flush_timer.isActive():
+            self._flush_text()
+
+    def _flush_text(self):
+        if not self._pending_text:
+            return
         if not self._assistant_open:
             self._append_html(f'<br><b style="color:{theme.ACCENT}">Fábrica:</b> ')
             self._assistant_open = True
         self.chat.moveCursor(QTextCursor.End)
-        self.chat.insertPlainText(delta)
+        self.chat.insertPlainText(self._pending_text)
+        self._pending_text = ""
         self.chat.ensureCursorVisible()
 
     def _tool(self, name: str, detail: str):
+        self._flush_text()
+        self._local_loaded = True
+        self._set_phase(f"{TOOL_LABELS.get(name, name)} {detail[:60]}")
         self._assistant_open = False
         label = TOOL_LABELS.get(name, name)
         self._append_html(f'<br><span style="color:#7fb3d5">⚙ {label}:</span> <code>{html.escape(detail[:200])}</code>')
@@ -1362,6 +1449,7 @@ class MainWindow(QMainWindow):
             self.log(f"(agente) $ {detail}")
 
     def _tool_result(self, name: str, ok: bool, output: str):
+        self._set_phase("Pensando no próximo passo")
         if name == "run_command":
             self.log(output)
             self._collect_problems(output, "agente")
@@ -1384,10 +1472,12 @@ class MainWindow(QMainWindow):
         self.plan_box.show()
 
     def _system(self, text: str):
+        self._flush_text()
         self._assistant_open = False
         self._append_html(f'<br><i style="color:{theme.MUTED}">{html.escape(text)}</i>')
 
     def _error(self, text: str):
+        self._flush_text()
         self._assistant_open = False
         self._append_html(f'<br><b style="color:{theme.RED}">Erro:</b> {html.escape(text)}')
 

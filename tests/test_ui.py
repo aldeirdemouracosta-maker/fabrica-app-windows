@@ -100,6 +100,7 @@ def test_import_zip_and_gates_from_window(app, tmp_path, monkeypatch):
     dest = import_zip(z, tmp_path / "projetos")
     window = MainWindow(SettingsStore(tmp_path / "cfg.json"), SecretStore(MemoryKeyring()))
     window.open_project(dest)
+    wait_until(app, lambda: window.info is not None)
     assert "Python" in window.home_stack.text()
     window.run_gates()
     wait_until(app, lambda: window.gates_job is None, timeout=60)
@@ -150,3 +151,26 @@ def test_settings_rejects_pasted_text_as_key(app, tmp_path, monkeypatch):
     dlg._save()
     assert warnings and "não parece uma chave" in warnings[0]
     assert secrets.get(cloud_key_name("Google Gemini")) is None and settings.provider == "anthropic"
+
+
+def test_busy_indicator_and_batched_text(app, tmp_path, monkeypatch):
+    monkeypatch.setenv("FABRICA_DATA_DIR", str(tmp_path / "dados"))
+    from fabrica.ui.main_window import MainWindow
+
+    window = MainWindow(SettingsStore(tmp_path / "cfg.json"), SecretStore(MemoryKeyring()))
+    window._set_busy(True)
+    assert "Pensando" in window.busy_lbl.text() and window.send_btn.text() == "⏳"
+    for word in ("olá ", "mundo"):
+        window._assistant_text(word)
+    window._set_busy(False)
+    assert "olá mundo" in window.chat.toPlainText()
+    assert window.busy_lbl.isHidden()
+    window.close()
+
+
+def test_describe_ollama_load():
+    from fabrica.providers.local_provider import describe_load
+    gb = 1024 ** 3
+    assert "processador" in describe_load({"name": "g", "size": 16 * gb, "size_vram": 0})
+    assert "placa de vídeo (rápido)" in describe_load({"name": "g", "size": 16 * gb, "size_vram": 16 * gb})
+    assert "50% na placa" in describe_load({"name": "g", "size": 16 * gb, "size_vram": 8 * gb})

@@ -206,3 +206,40 @@ def test_404_message_includes_service_detail():
     with pytest.raises(ProviderError) as e:
         p.run_turn(lambda t: None, lambda: False)
     assert "Buscar modelos" in str(e.value) and "is not found" in str(e.value)
+
+
+def test_rate_limit_waits_and_retries():
+    class Resp429:
+        status_code = 429
+        headers = {}
+        text = '{"error": {"details": [{"retryDelay": "7s"}]}}'
+
+        def close(self):
+            pass
+
+    ok = FakeResponse([{"choices": [{"delta": {"content": "<thought>pensei</thought>Pronto"}, "finish_reason": "stop"}]}])
+
+    class S:
+        headers = {}
+        calls = 0
+
+        def post(self, *a, **k):
+            S.calls += 1
+            return Resp429() if S.calls == 1 else ok
+
+    p = LocalProvider("https://g/v1beta/openai", "m", "s", session=S(), api_key="k", label="Google Gemini")
+    waited, notes, shown = [], [], []
+    p.sleep = lambda sec: waited.append(sec)
+    p.notify = notes.append
+    import fabrica.providers.local_provider as lp
+    real = lp.time.monotonic
+    clock = [0.0]
+    lp.time.monotonic = lambda: clock.__setitem__(0, clock[0] + 1) or clock[0]
+    try:
+        p.add_user("oi")
+        turn = p.run_turn(shown.append, lambda: False)
+    finally:
+        lp.time.monotonic = real
+    assert turn.stop == "end" and S.calls == 2
+    assert "aguardando 7 s" in notes[0]
+    assert "".join(shown) == "penseiPronto"
