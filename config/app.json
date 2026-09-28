@@ -1,0 +1,14 @@
+{
+  "app_name": "FÁBRICA - APP",
+  "version": "0.1.0-alpha",
+  "theme": "nexus_dark",
+  "ai": {
+    "provider": "ollama",
+    "base_url": "http://127.0.0.1:11434",
+    "model": "qwen3.5:0.8b"
+  },
+  "sandbox": {
+    "network": false,
+    "project_write_scope": true
+  }
+}

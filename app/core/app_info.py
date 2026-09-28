@@ -1,0 +1,4 @@
+
+APP_NAME = "FÁBRICA - APP"
+APP_VERSION = "2.0.3"
+APP_CHANNEL = "Support Ready"
