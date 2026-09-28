@@ -37,6 +37,7 @@ def system_prompt(project_root: Path) -> str:
         "- Faça mudanças focadas no pedido e preserve o estilo do código existente.\n"
         "- Depois de alterar código, rode os testes ou o build e corrija o que falhar.\n"
         "- Nunca diga que algo funciona sem ter visto o resultado real de um comando.\n"
+        "- Em tarefas com vários passos, publique o plano com update_plan e mantenha-o atualizado.\n"
         "- Se faltar uma decisão que só o usuário pode tomar, pergunte e pare.\n"
         "- Ao terminar, resuma em poucas linhas: o que mudou, resultado dos testes e o que "
         "o usuário ainda precisa fazer (se algo)."
@@ -59,6 +60,7 @@ class Callbacks:
     on_tool: Callable[[str, dict], None] = lambda name, args: None
     on_tool_result: Callable[[str, bool, str], None] = lambda name, ok, output: None
     on_notice: Callable[[str], None] = lambda msg: None
+    on_plan: Callable[[list], None] = lambda steps: None
     # (nome da ferramenta, argumentos) -> True para permitir
     approve: Callable[[str, dict], bool] = lambda name, args: True
 
@@ -88,6 +90,7 @@ class Agent:
         self.redact = redact_secrets and provider.is_cloud
         self.ledger = ledger
         self.daily_budget = daily_budget_usd
+        self.read_only = False
         self._stop = threading.Event()
 
     def stop(self):
@@ -168,7 +171,14 @@ class Agent:
         problem = validate(call.name, call.args)
         if problem:
             return call.id, problem, True
+        if call.name == "update_plan":
+            self.cb.on_plan(call.args["steps"])
+            return call.id, "Plano atualizado e exibido ao usuário.", False
         self.cb.on_tool(call.name, call.args)
+        if call.name not in READ_ONLY and self.read_only:
+            self.cb.on_tool_result(call.name, False, "Bloqueado: modo somente leitura.")
+            return call.id, ("Bloqueado: o usuário escolheu o modo Somente leitura. Não altere arquivos "
+                             "nem rode comandos; apenas analise e explique."), True
         if call.name not in READ_ONLY and not self.cb.approve(call.name, call.args):
             self.cb.on_tool_result(call.name, False, "Recusado pelo usuário.")
             return call.id, "O usuário recusou esta ação. Pergunte como ele prefere seguir.", True

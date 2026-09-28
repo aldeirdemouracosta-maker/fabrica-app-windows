@@ -37,6 +37,7 @@ class AgentWorker(QObject):
     tool = Signal(str, str)
     tool_result = Signal(str, bool, str)
     notice = Signal(str)
+    plan = Signal(list)
     approval_needed = Signal(str, str)
     finished = Signal(object)
 
@@ -52,6 +53,7 @@ class AgentWorker(QObject):
             on_tool=lambda name, args: self.tool.emit(name, describe_action(name, args)),
             on_tool_result=self.tool_result.emit,
             on_notice=self.notice.emit,
+            on_plan=self.plan.emit,
             approve=self._approve,
         )
 

@@ -23,13 +23,20 @@ def data_dir() -> Path:
     return base
 
 
+APPROVAL_MODES = {
+    "leitura": "Somente leitura — só analisa, não altera nada",
+    "manual": "Perguntar antes — pede permissão para editar e rodar comandos",
+    "auto": "Automático no projeto — edita e roda comandos sem perguntar",
+}
+
+
 @dataclass
 class Settings:
     provider: str = "anthropic"          # anthropic | local
     anthropic_model: str = "claude-opus-5"
     local_base_url: str = "http://127.0.0.1:11434/v1"
     local_model: str = "qwen3-coder:30b"
-    auto_approve: bool = False           # editar e rodar comandos sem perguntar
+    approval_mode: str = "manual"        # leitura | manual | auto
     redact_secrets: bool = True          # mascarar segredos antes de enviar à nuvem
     daily_budget_usd: float = 0.0        # 0 = sem limite
     last_project: str = ""
@@ -50,8 +57,13 @@ class SettingsStore:
             raw = json.loads(self.path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return Settings()
+        if raw.get("auto_approve") and "approval_mode" not in raw:  # formato antigo
+            raw["approval_mode"] = "auto"
         known = {f.name for f in fields(Settings)}
-        return Settings(**{k: v for k, v in raw.items() if k in known})
+        s = Settings(**{k: v for k, v in raw.items() if k in known})
+        if s.approval_mode not in APPROVAL_MODES:
+            s.approval_mode = "manual"
+        return s
 
     def save(self, settings: Settings):
         # Escrita atômica: nunca deixa o arquivo pela metade se o PC desligar.

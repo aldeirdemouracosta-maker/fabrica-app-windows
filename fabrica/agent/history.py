@@ -8,6 +8,7 @@ O Rollback restaura as cópias e apaga os arquivos que o agente criou.
 
 from __future__ import annotations
 
+import difflib
 import json
 import shutil
 import time
@@ -140,3 +141,26 @@ class History:
             restored.append(item["path"])
         (d / "desfeito.txt").write_text(time.strftime("%Y-%m-%d %H:%M:%S"), encoding="utf-8")
         return restored
+
+    def diff(self, change_id: str) -> str:
+        """Diferença (formato unificado) entre o backup e o estado atual de cada arquivo."""
+        d = self.base / change_id
+        try:
+            meta = json.loads((d / "manifest.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError) as e:
+            raise HistoryError(f"Alteração não encontrada: {change_id}") from e
+        parts = []
+        for item in meta.get("files", []):
+            rel = item["path"]
+            before = ""
+            if item.get("existed"):
+                backup = d / "backup" / rel
+                before = backup.read_text(encoding="utf-8", errors="replace") if backup.exists() else ""
+            current = self.root / rel
+            after = current.read_text(encoding="utf-8", errors="replace") if current.exists() else ""
+            parts.append("".join(difflib.unified_diff(
+                before.splitlines(True), after.splitlines(True),
+                fromfile=f"a/{rel}" if item.get("existed") else "/dev/null",
+                tofile=f"b/{rel}" if current.exists() else "/dev/null",
+            )))
+        return "\n".join(p for p in parts if p) or "Sem diferenças (arquivos iguais ao original)."

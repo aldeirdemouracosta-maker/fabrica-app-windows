@@ -19,7 +19,7 @@ COMMAND_TIMEOUT_S = 300
 SKIP_DIRS = {".git", ".fabrica", ".venv", "venv", "env", "node_modules", "__pycache__",
              ".pytest_cache", ".mypy_cache", "dist", "build", "target", "bin", "obj", ".idea", ".vs"}
 
-READ_ONLY = {"list_dir", "read_file", "search"}
+READ_ONLY = {"list_dir", "read_file", "search", "update_plan"}
 
 # Formato neutro: cada provedor converte para o seu (Anthropic ou OpenAI).
 TOOL_SPECS = [
@@ -82,6 +82,28 @@ TOOL_SPECS = [
         },
     },
     {
+        "name": "update_plan",
+        "description": "Mostra ao usuário o plano da tarefa como checklist. Use no início de tarefas com "
+                       "mais de um passo e atualize os status conforme avança.",
+        "schema": {
+            "type": "object",
+            "properties": {
+                "steps": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "text": {"type": "string"},
+                            "status": {"type": "string", "enum": ["pendente", "em_andamento", "concluido"]},
+                        },
+                        "required": ["text", "status"],
+                    },
+                },
+            },
+            "required": ["steps"],
+        },
+    },
+    {
         "name": "run_command",
         "description": "Executa um comando na pasta do projeto (PowerShell no Windows), por exemplo "
                        "'python -m pytest -q', 'npm test', 'git status'. Limite de 5 minutos, sem "
@@ -111,9 +133,16 @@ def validate(name: str, args) -> str | None:
         return f"Ferramenta desconhecida: {name}"
     if not isinstance(args, dict):
         return "Entrada inválida: esperado um objeto."
+    types = {"string": str, "array": list, "boolean": bool, "object": dict}
+    props = spec["schema"]["properties"]
     for key in spec["schema"]["required"]:
-        if not isinstance(args.get(key), str):
+        expected = types.get(props[key]["type"], object)
+        if not isinstance(args.get(key), expected):
             return f"Campo obrigatório ausente ou inválido: {key}"
+    if name == "update_plan":
+        for step in args["steps"]:
+            if not isinstance(step, dict) or not isinstance(step.get("text"), str):
+                return "Cada passo do plano precisa de 'text' e 'status'."
     return None
 
 
@@ -151,6 +180,8 @@ class ToolBox:
             return self.edit_file(changes, args["path"], args["old_text"], args["new_text"])
         if name == "run_command":
             return self.run_command(args["command"])
+        if name == "update_plan":
+            return "Plano atualizado e exibido ao usuário."
         raise ToolError(f"Ferramenta desconhecida: {name}")
 
     # ---------------------------------------------------------------- leitura

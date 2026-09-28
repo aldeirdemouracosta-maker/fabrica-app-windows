@@ -1,15 +1,10 @@
 from __future__ import annotations
 
-from pathlib import Path
-
-from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QButtonGroup, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout,
-    QGroupBox, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMessageBox,
-    QPushButton, QRadioButton, QVBoxLayout,
+    QGroupBox, QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPushButton, QRadioButton, QVBoxLayout,
 )
 
-from fabrica.agent.history import History, HistoryError
 from fabrica.core.config import Settings
 from fabrica.core.secrets import ANTHROPIC_KEY, SecretStore
 from fabrica.providers import anthropic_provider, local_provider
@@ -142,63 +137,3 @@ class SettingsDialog(QDialog):
         s.redact_secrets = self.redact.isChecked()
         s.daily_budget_usd = self.budget.value()
         self.accept()
-
-
-class HistoryDialog(QDialog):
-    """Lista as execuções do agente neste projeto e permite desfazer qualquer uma."""
-
-    def __init__(self, project_root: Path, parent=None):
-        super().__init__(parent)
-        self.history = History(project_root)
-        self.setWindowTitle("Histórico de alterações")
-        self.resize(640, 440)
-        layout = QVBoxLayout(self)
-        info = QLabel("Cada execução do agente fica guardada aqui. Desfazer restaura os arquivos "
-                      "como estavam antes daquela execução.")
-        info.setWordWrap(True)
-        info.setObjectName("muted")
-        layout.addWidget(info)
-        self.list = QListWidget()
-        layout.addWidget(self.list, 1)
-        row = QHBoxLayout()
-        row.addStretch()
-        self.undo = QPushButton("Desfazer selecionada")
-        self.undo.setObjectName("danger")
-        self.undo.clicked.connect(self._rollback)
-        close = QPushButton("Fechar")
-        close.clicked.connect(self.accept)
-        row.addWidget(self.undo)
-        row.addWidget(close)
-        layout.addLayout(row)
-        self.changed = False
-        self._reload()
-
-    def _reload(self):
-        self.list.clear()
-        for e in self.history.entries():
-            files = ", ".join(f["path"] for f in e.files[:5]) + ("..." if len(e.files) > 5 else "")
-            status = "  [desfeita]" if e.rolled_back else ""
-            item = QListWidgetItem(f"{e.id}{status}\n{e.summary[:90]}\n{len(e.files)} arquivo(s): {files}")
-            item.setData(Qt.UserRole, e)
-            self.list.addItem(item)
-        if not self.list.count():
-            self.list.addItem("Nenhuma alteração do agente neste projeto ainda.")
-
-    def _rollback(self):
-        item = self.list.currentItem()
-        entry = item.data(Qt.UserRole) if item else None
-        if entry is None:
-            return
-        newer = [e for e in self.history.entries() if e.id > entry.id and not e.rolled_back]
-        warn = ("\n\nAtenção: existem alterações mais novas; desfaça-as primeiro para não "
-                "misturar versões.") if newer else ""
-        if QMessageBox.question(self, "Desfazer", f"Desfazer a execução {entry.id}?{warn}") != QMessageBox.Yes:
-            return
-        try:
-            restored = self.history.rollback(entry.id)
-        except HistoryError as e:
-            QMessageBox.warning(self, "Desfazer", str(e))
-            return
-        self.changed = True
-        QMessageBox.information(self, "Desfazer", f"{len(restored)} arquivo(s) restaurado(s).")
-        self._reload()

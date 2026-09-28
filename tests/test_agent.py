@@ -131,3 +131,20 @@ def test_stop_from_callback(tmp_path):
 def test_system_prompt_includes_project_instructions(tmp_path):
     (tmp_path / "AGENTS.md").write_text("Use tabs.", encoding="utf-8")
     assert "Use tabs." in system_prompt(tmp_path)
+
+
+def test_plan_and_read_only_mode(tmp_path):
+    steps = [{"text": "Ler código", "status": "concluido"}, {"text": "Corrigir", "status": "pendente"}]
+    provider = ScriptedProvider([
+        Turn(tool_calls=[call("update_plan", steps=steps),
+                         call("write_file", path="x.txt", content="x")], stop="tool_use"),
+        Turn(text="Só analisei.", stop="end"),
+    ])
+    plans = []
+    agent = Agent(provider, tmp_path, Callbacks(on_plan=plans.append))
+    agent.read_only = True
+    result = agent.run("analise")
+    assert plans == [steps]
+    assert not (tmp_path / "x.txt").exists() and result.change_id is None
+    tools = [h[1] for h in provider.history if h[0] == "tools"][0]
+    assert tools[0][2] is False and tools[1][2] is True and "Somente leitura" in tools[1][1]

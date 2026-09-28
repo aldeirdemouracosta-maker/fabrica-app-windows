@@ -51,10 +51,20 @@ O que faz um app ser um "Codex", porém, estava incompleto:
    - instalador em português (Inno Setup) sem exigir administrador;
    - publicação em Releases ao criar uma tag.
 
+## Versão 3.0 — segunda rodada
+
+- Interface refeita no layout do mockup: cabeçalho com status e CPU/RAM/GPU, menu lateral, banner,
+  cartões Projeto/Conclusão/Execução Segura/Gates, explorador, abas Terminal/Problemas/Gates/Diff/Build,
+  painel do assistente e atividade recente. Os valores são reais, diferente dos números fixos da 2.0.3.
+- Importar ZIP com segurança e exportar o projeto em ZIP.
+- Gates reais por tipo de projeto, lista de problemas clicável, diff de cada tarefa, editor de código.
+- Mais parecido com o Codex: plano visível (checklist), modos Somente leitura / Perguntar antes /
+  Automático, e revisão por diff.
+- Ícone do aplicativo e do instalador.
+- Removido: "Visual Lab" do mockup, porque não teria função real por trás.
+
 ## Próximos passos sugeridos
 
-- Ícone próprio do app, que ainda não existe; é preciso criar um arquivo `.ico`.
 - Assinatura digital do instalador, para evitar o alerta "Windows protegeu o computador".
-- Visualizar o diff dentro do app antes de aprovar uma edição (hoje o texto antes/depois
-  aparece na janela de permissão).
+- Aprovar ou recusar trechos individuais do diff (hoje a revisão é por tarefa inteira).
 - Salvar as conversas para retomá-las depois.

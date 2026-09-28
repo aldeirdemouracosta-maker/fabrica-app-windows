@@ -8,10 +8,11 @@ a = Analysis(
     ["../run.py"],
     pathex=[".."],
     hiddenimports=hidden,
+    datas=[("../fabrica/assets", "fabrica/assets")],
     excludes=["tkinter", "PySide6.QtWebEngineCore", "PySide6.Qt3DCore", "PySide6.QtMultimedia"],
     noarchive=False,
 )
 pyz = PYZ(a.pure)
 exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="FabricaApp",
-          console=False, upx=False)
+          console=False, upx=False, icon="app.ico")
 coll = COLLECT(exe, a.binaries, a.datas, upx=False, name="FabricaApp")
