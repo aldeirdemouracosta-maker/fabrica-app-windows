@@ -24,7 +24,7 @@ from fabrica.agent.tools import ToolBox
 from fabrica.core import checks as checks_mod
 from fabrica.core import sysinfo
 from fabrica.core.config import APPROVAL_MODES, Settings, SettingsStore, data_dir
-from fabrica.core.secrets import ANTHROPIC_KEY, SecretStore
+from fabrica.core.secrets import ANTHROPIC_KEY, SecretStore, cloud_key_name
 from fabrica.core.usage import UsageLedger
 from fabrica.core.workspace import WorkspaceError, export_zip, import_zip, inspect_project, projects_dir
 from fabrica.providers.base import ProviderError
@@ -1003,8 +1003,13 @@ class MainWindow(QMainWindow):
             ]
             for tool in ("git", "node", "npm", "dotnet", "cargo", "go", "java"):
                 rows.append((tool, shutil.which(tool) or "não encontrado"))
+            active = {"local": "Modelo local", "cloud": f"{s.cloud_service} ({s.cloud_model})"}.get(
+                s.provider, f"Claude ({s.anthropic_model})")
+            rows.append(("IA em uso", active))
             key = "configurada ✓" if self.secrets.get(ANTHROPIC_KEY) else "não configurada"
             rows.append(("Chave do Claude", key))
+            ckey = "configurada ✓" if self.secrets.get(cloud_key_name(s.cloud_service)) else "não configurada"
+            rows.append((f"Chave do {s.cloud_service}", ckey))
             try:
                 models = local_provider.list_models(s.local_base_url, timeout=2)
                 rows.append(("Modelo local", f"online em {s.local_base_url} — {len(models)} modelo(s)"))
@@ -1086,6 +1091,8 @@ class MainWindow(QMainWindow):
                     online = True
                 except Exception:
                     online = False
+            elif s.provider == "cloud":
+                online = bool(self.secrets.get(cloud_key_name(s.cloud_service))) and bool(s.cloud_model)
             else:
                 online = bool(self.secrets.get(ANTHROPIC_KEY))
             return gpu, online
@@ -1104,6 +1111,10 @@ class MainWindow(QMainWindow):
         if s.provider == "local":
             title = "IA LOCAL ATIVA" if online else "IA LOCAL OFFLINE"
             sub = f"{s.local_model}"
+        elif s.provider == "cloud":
+            name = s.cloud_service.upper()
+            title = f"{name} ATIVO" if online else f"{name} SEM CHAVE"
+            sub = s.cloud_model or "escolha o modelo"
         else:
             title = "CLAUDE ATIVO" if online else "CLAUDE SEM CHAVE"
             sub = s.anthropic_model
@@ -1124,7 +1135,8 @@ class MainWindow(QMainWindow):
         self.safe_rows["Máscara de segredos"].set_status("ATIVO" if s.redact_secrets else "DESLIGADO")
         self.safe_rows["Permissões"].set_status("ATIVO" if mode != "auto" else "ATENÇÃO", mode_label)
         self.sb_safe.setText(f"<span style='color:{theme.GREEN}'>●</span> Execução segura: {mode_label}")
-        self.sb_mode.setText(f"Modelo: {s.local_model if s.provider == 'local' else s.anthropic_model}")
+        model = {"local": s.local_model, "cloud": s.cloud_model}.get(s.provider, s.anthropic_model)
+        self.sb_mode.setText(f"Modelo: {model}")
         spent = self.ledger.spent_today()
         limit = f" de US$ {s.daily_budget_usd:.2f}" if s.daily_budget_usd else ""
         self.sb_cost.setText(f"Gasto hoje: US$ {spent:.4f}{limit}")
@@ -1181,6 +1193,11 @@ class MainWindow(QMainWindow):
         prompt = system_prompt(self.project)
         if s.provider == "local":
             provider = LocalProvider(s.local_base_url, s.local_model, prompt)
+        elif s.provider == "cloud":
+            key = self.secrets.get(cloud_key_name(s.cloud_service))
+            if not key or not s.cloud_model:
+                raise ProviderError(f"Configure a chave e o modelo do {s.cloud_service} em Configurações.")
+            provider = LocalProvider(s.cloud_base_url, s.cloud_model, prompt, api_key=key, label=s.cloud_service)
         else:
             provider = AnthropicProvider(self.secrets.get(ANTHROPIC_KEY) or "", s.anthropic_model, prompt)
         agent = Agent(provider, self.project, redact_secrets=s.redact_secrets,

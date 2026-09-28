@@ -11,6 +11,11 @@ SERVICE = "FabricaApp"
 ANTHROPIC_KEY = "anthropic_api_key"
 
 
+def cloud_key_name(service: str) -> str:
+    """Cada serviço (Gemini, OpenAI...) tem a própria chave no cofre."""
+    return "cloud_key_" + "".join(c for c in service.lower() if c.isalnum())
+
+
 class SecretStore:
     def __init__(self, backend=None):
         if backend is None:

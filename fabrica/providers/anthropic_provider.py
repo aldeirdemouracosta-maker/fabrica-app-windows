@@ -13,13 +13,17 @@ from fabrica.agent.tools import TOOL_SPECS
 from fabrica.providers.base import Provider, ProviderError, ToolCall, Turn
 
 MODELS = [
-    ("claude-opus-5", "Claude Opus 5 — mais capaz"),
-    ("claude-sonnet-5", "Claude Sonnet 5 — equilibrado"),
+    ("claude-opus-5", "Claude Opus 5 — recomendado para programar"),
+    ("claude-opus-5-5", "Claude Opus 5.5 — Opus mais novo e mais barato"),
+    ("claude-fable-5-1", "Claude Fable 5.1 — o mais capaz (mais caro)"),
+    ("claude-sonnet-5", "Claude Sonnet 5 — equilibrado e econômico"),
     ("claude-haiku-4-5", "Claude Haiku 4.5 — rápido e barato"),
 ]
 
 # US$ por 1M de tokens: (entrada, saída)
 PRICING = {
+    "claude-fable-5-1": (10.0, 50.0),
+    "claude-opus-5-5": (4.0, 20.0),
     "claude-opus-5": (5.0, 25.0),
     "claude-sonnet-5": (2.0, 10.0),
     "claude-haiku-4-5": (1.0, 5.0),
@@ -44,7 +48,7 @@ def request_options(model: str) -> dict:
     opts: dict = {}
     if not model.startswith("claude-haiku"):
         opts["output_config"] = {"effort": "high"}
-    if model == "claude-opus-5":
+    if model in ("claude-opus-5", "claude-fable-5-1"):
         # Se este modelo recusar o pedido, o servidor refaz com outro modelo adequado.
         opts["betas"] = ["server-side-fallback-2026-07-01"]
         opts["fallbacks"] = "default"

@@ -135,3 +135,27 @@ def test_redaction():
     assert count >= 3
     assert "abcdefghijklmnop" not in masked and "minhaSenhaForte" not in masked
     assert "nome = 'Maria'" in masked and MASK in masked
+
+
+def test_cloud_provider_sends_key_and_echoes_extra_fields():
+    chunks = [
+        {"choices": [{"delta": {"tool_calls": [{"id": "g1", "function": {"name": "list_dir", "arguments": '{"path": "."}'},
+                                                "extra_content": {"google": {"thought_signature": "abc"}}}]},
+                      "finish_reason": "stop"}]},
+    ]
+    session = FakeSession(chunks)
+    session.headers = {}
+    provider = LocalProvider("https://g/v1beta/openai", "gemini-x", "sistema", session=session,
+                             api_key="AIzaTESTE", label="Google Gemini")
+    assert provider.is_cloud and session.headers["Authorization"] == "Bearer AIzaTESTE"
+    provider.add_user("oi")
+    turn = provider.run_turn(lambda t: None, lambda: False)
+    assert turn.stop == "tool_use" and turn.tool_calls[0].args == {"path": "."}
+    sent = provider.messages[-1]["tool_calls"][0]
+    assert sent["extra_content"] == {"google": {"thought_signature": "abc"}}
+
+
+def test_cloud_key_names_are_separate():
+    from fabrica.core.secrets import cloud_key_name
+    assert cloud_key_name("Google Gemini") == "cloud_key_googlegemini"
+    assert cloud_key_name("OpenAI") != cloud_key_name("Groq")

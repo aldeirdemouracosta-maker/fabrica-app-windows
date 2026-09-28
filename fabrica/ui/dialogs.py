@@ -6,8 +6,11 @@ from PySide6.QtWidgets import (
 )
 
 from fabrica.core.config import Settings
-from fabrica.core.secrets import ANTHROPIC_KEY, SecretStore
+from fabrica.core.secrets import ANTHROPIC_KEY, SecretStore, cloud_key_name
 from fabrica.providers import anthropic_provider, local_provider
+from fabrica.providers.local_provider import CLOUD_PRESETS, KEY_LINKS
+
+OTHER = "Outro serviço"
 
 
 class SettingsDialog(QDialog):
@@ -16,51 +19,68 @@ class SettingsDialog(QDialog):
         self.settings = settings
         self.secrets = secrets
         self.setWindowTitle("Configurações")
-        self.setMinimumWidth(560)
+        self.setMinimumWidth(620)
         layout = QVBoxLayout(self)
 
         # --- Qual IA usar
         which = QGroupBox("Qual IA o agente usa")
         wl = QVBoxLayout(which)
-        self.use_claude = QRadioButton("Claude na nuvem (mais capaz; pago por uso)")
+        self.use_claude = QRadioButton("Claude (Anthropic) — o mais capaz; pago por uso")
+        self.use_cloud = QRadioButton("Outra API na nuvem — Google Gemini (tem plano gratuito), OpenAI, OpenRouter, Groq")
         self.use_local = QRadioButton("Modelo local — Ollama / LM Studio (grátis, sem internet)")
         group = QButtonGroup(self)
-        group.addButton(self.use_claude)
-        group.addButton(self.use_local)
-        (self.use_local if settings.provider == "local" else self.use_claude).setChecked(True)
-        wl.addWidget(self.use_claude)
-        wl.addWidget(self.use_local)
+        for rb in (self.use_claude, self.use_cloud, self.use_local):
+            group.addButton(rb)
+            wl.addWidget(rb)
+        {"local": self.use_local, "cloud": self.use_cloud}.get(settings.provider, self.use_claude).setChecked(True)
         layout.addWidget(which)
 
         # --- Claude
-        claude = QGroupBox("Claude (Anthropic)")
-        cf = QFormLayout(claude)
+        self.claude_box = QGroupBox("Claude (Anthropic)")
+        cf = QFormLayout(self.claude_box)
         self.claude_model = QComboBox()
         for mid, label in anthropic_provider.MODELS:
             self.claude_model.addItem(label, mid)
-        idx = self.claude_model.findData(settings.anthropic_model)
-        self.claude_model.setCurrentIndex(max(idx, 0))
-        self.api_key = QLineEdit()
-        self.api_key.setEchoMode(QLineEdit.Password)
-        has_key = bool(secrets.get(ANTHROPIC_KEY))
-        self.api_key.setPlaceholderText("Chave salva ✓ (cole outra para trocar)" if has_key else "sk-ant-...")
-        key_row = QHBoxLayout()
-        key_row.addWidget(self.api_key, 1)
-        remove = QPushButton("Remover")
-        remove.clicked.connect(self._remove_key)
-        key_row.addWidget(remove)
-        link = QLabel('<a href="https://console.anthropic.com/settings/keys">Criar uma chave de API</a>'
-                      " — guardada no Gerenciador de Credenciais do Windows.")
-        link.setOpenExternalLinks(True)
-        link.setObjectName("muted")
+        self.claude_model.setCurrentIndex(max(self.claude_model.findData(settings.anthropic_model), 0))
+        self.claude_key = self._key_field(ANTHROPIC_KEY, "sk-ant-...")
         cf.addRow("Modelo:", self.claude_model)
-        cf.addRow("Chave de API:", key_row)
-        cf.addRow("", link)
-        layout.addWidget(claude)
+        cf.addRow("Chave de API:", self._key_row(self.claude_key, lambda: ANTHROPIC_KEY))
+        cf.addRow("", self._link("https://console.anthropic.com/settings/keys"))
+        layout.addWidget(self.claude_box)
+
+        # --- Outra nuvem
+        self.cloud_box = QGroupBox("Outra API na nuvem")
+        nf = QFormLayout(self.cloud_box)
+        self.cloud_service = QComboBox()
+        self.cloud_service.addItems(list(CLOUD_PRESETS) + [OTHER])
+        service = settings.cloud_service if settings.cloud_service in CLOUD_PRESETS else OTHER
+        self.cloud_service.setCurrentText(service)
+        self.cloud_url = QLineEdit(settings.cloud_base_url)
+        self.cloud_model = QComboBox()
+        self.cloud_model.setEditable(True)
+        self.cloud_model.setCurrentText(settings.cloud_model)
+        self.cloud_key = QLineEdit()
+        self.cloud_key.setEchoMode(QLineEdit.Password)
+        self.cloud_link = QLabel()
+        self.cloud_link.setOpenExternalLinks(True)
+        self.cloud_link.setObjectName("muted")
+        fetch = QPushButton("Buscar modelos")
+        fetch.clicked.connect(self._fetch_cloud_models)
+        model_row = QHBoxLayout()
+        model_row.addWidget(self.cloud_model, 1)
+        model_row.addWidget(fetch)
+        nf.addRow("Serviço:", self.cloud_service)
+        nf.addRow("Endereço:", self.cloud_url)
+        nf.addRow("Chave de API:", self._key_row(self.cloud_key, lambda: cloud_key_name(self._service())))
+        nf.addRow("Modelo:", model_row)
+        nf.addRow("", self.cloud_link)
+        self.cloud_service.currentTextChanged.connect(self._service_changed)
+        self._service_changed(service, initial=True)
+        layout.addWidget(self.cloud_box)
 
         # --- Local
-        local = QGroupBox("Modelo local")
-        lf = QFormLayout(local)
+        self.local_box = QGroupBox("Modelo local")
+        lf = QFormLayout(self.local_box)
         self.local_url = QLineEdit(settings.local_base_url)
         self.local_model = QComboBox()
         self.local_model.setEditable(True)
@@ -68,7 +88,7 @@ class SettingsDialog(QDialog):
         model_row = QHBoxLayout()
         model_row.addWidget(self.local_model, 1)
         fetch = QPushButton("Buscar modelos")
-        fetch.clicked.connect(self._fetch_models)
+        fetch.clicked.connect(self._fetch_local_models)
         model_row.addWidget(fetch)
         hint = QLabel("Ollama: http://127.0.0.1:11434/v1 • LM Studio: http://127.0.0.1:1234/v1\n"
                       "Use um modelo com suporte a ferramentas, ex.: qwen3-coder, llama3.1.")
@@ -76,7 +96,7 @@ class SettingsDialog(QDialog):
         lf.addRow("Endereço:", self.local_url)
         lf.addRow("Modelo:", model_row)
         lf.addRow("", hint)
-        layout.addWidget(local)
+        layout.addWidget(self.local_box)
 
         # --- Segurança e custo
         safety = QGroupBox("Segurança e custo")
@@ -90,7 +110,7 @@ class SettingsDialog(QDialog):
         self.budget.setSpecialValueText("sem limite")
         self.budget.setValue(settings.daily_budget_usd)
         sf.addRow("", self.redact)
-        sf.addRow("Limite de gasto por dia:", self.budget)
+        sf.addRow("Limite de gasto por dia (Claude):", self.budget)
         layout.addWidget(safety)
 
         buttons = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
@@ -100,38 +120,131 @@ class SettingsDialog(QDialog):
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
 
-    def _remove_key(self):
-        self.secrets.delete(ANTHROPIC_KEY)
-        self.api_key.setPlaceholderText("sk-ant-...")
-        QMessageBox.information(self, "Chave", "Chave removida do cofre do Windows.")
+        group.buttonToggled.connect(lambda *_: self._show_sections())
+        self._show_sections()
 
-    def _fetch_models(self):
+    # ------------------------------------------------------------------ campos
+
+    def _key_field(self, name: str, empty_hint: str) -> QLineEdit:
+        field = QLineEdit()
+        field.setEchoMode(QLineEdit.Password)
+        field.setPlaceholderText("Chave salva ✓ (cole outra para trocar)" if self.secrets.get(name) else empty_hint)
+        return field
+
+    def _key_row(self, field: QLineEdit, name_fn) -> QHBoxLayout:
+        row = QHBoxLayout()
+        row.addWidget(field, 1)
+        remove = QPushButton("Remover")
+
+        def do_remove():
+            self.secrets.delete(name_fn())
+            field.clear()
+            field.setPlaceholderText("Cole a chave aqui")
+            QMessageBox.information(self, "Chave", "Chave removida do cofre do Windows.")
+
+        remove.clicked.connect(do_remove)
+        row.addWidget(remove)
+        return row
+
+    @staticmethod
+    def _link(url: str) -> QLabel:
+        lbl = QLabel(f'<a href="{url}">Criar uma chave de API</a> — guardada no Gerenciador de Credenciais do Windows.')
+        lbl.setOpenExternalLinks(True)
+        lbl.setObjectName("muted")
+        return lbl
+
+    def _service(self) -> str:
+        return self.cloud_service.currentText()
+
+    def _service_changed(self, service: str, initial: bool = False):
+        if service in CLOUD_PRESETS:
+            if not initial or not self.cloud_url.text():
+                self.cloud_url.setText(CLOUD_PRESETS[service])
+            self.cloud_url.setReadOnly(True)
+        else:
+            self.cloud_url.setReadOnly(False)
+            if not initial:
+                self.cloud_url.clear()
+                self.cloud_url.setPlaceholderText("https://.../v1")
+        if not initial:
+            self.cloud_model.clear()
+        saved = self.secrets.get(cloud_key_name(service))
+        self.cloud_key.clear()
+        self.cloud_key.setPlaceholderText("Chave salva ✓ (cole outra para trocar)" if saved else
+                                          ("AIza..." if service == "Google Gemini" else "Cole a chave aqui"))
+        url = KEY_LINKS.get(service)
+        extra = " O Gemini tem plano gratuito com limite de uso por minuto/dia." if service == "Google Gemini" else ""
+        self.cloud_link.setText((f'<a href="{url}">Criar uma chave de API</a> — ' if url else "")
+                                + "guardada no Gerenciador de Credenciais do Windows." + extra)
+
+    def _show_sections(self):
+        self.claude_box.setVisible(self.use_claude.isChecked())
+        self.cloud_box.setVisible(self.use_cloud.isChecked())
+        self.local_box.setVisible(self.use_local.isChecked())
+        self.adjustSize()
+
+    # ------------------------------------------------------------ buscar modelos
+
+    def _fetch(self, combo: QComboBox, url: str, key: str | None, title: str, hint: str):
         try:
-            models = local_provider.list_models(self.local_url.text().strip())
+            models = local_provider.list_models(url, api_key=key)
         except Exception as e:
-            QMessageBox.warning(self, "Modelos locais",
-                                f"Não consegui consultar {self.local_url.text()}.\n"
-                                f"O Ollama/LM Studio está aberto?\n\n{e}")
+            QMessageBox.warning(self, title, f"Não consegui consultar {url}.\n{hint}\n\n{e}")
             return
-        current = self.local_model.currentText()
-        self.local_model.clear()
-        self.local_model.addItems(models)
-        self.local_model.setCurrentText(current if current in models else (models[0] if models else ""))
+        current = combo.currentText()
+        combo.clear()
+        combo.addItems(models)
+        combo.setCurrentText(current if current in models else (models[0] if models else ""))
+        if not models:
+            QMessageBox.information(self, title, "Nenhum modelo encontrado.")
+
+    def _fetch_local_models(self):
+        self._fetch(self.local_model, self.local_url.text().strip(), None, "Modelos locais",
+                    "O Ollama/LM Studio está aberto?")
+
+    def _fetch_cloud_models(self):
+        key = self.cloud_key.text().strip() or self.secrets.get(cloud_key_name(self._service()))
+        if not key:
+            QMessageBox.information(self, "Modelos", "Cole a chave de API primeiro.")
+            return
+        self._fetch(self.cloud_model, self.cloud_url.text().strip(), key, "Modelos",
+                    "Confira a chave e a conexão com a internet.")
+
+    # ------------------------------------------------------------------ salvar
 
     def _save(self):
-        key = self.api_key.text().strip()
-        if key:
-            if not key.startswith("sk-ant-"):
-                QMessageBox.warning(self, "Chave", "A chave do Claude começa com sk-ant-.")
+        claude_key = self.claude_key.text().strip()
+        cloud_key = self.cloud_key.text().strip()
+        if self.use_claude.isChecked() and claude_key and not claude_key.startswith("sk-ant-"):
+            hint = (" Parece uma chave do Google Gemini: escolha a opção 'Outra API na nuvem'."
+                    if claude_key.startswith("AIza") else "")
+            QMessageBox.warning(self, "Chave", "A chave do Claude começa com sk-ant-." + hint)
+            return
+        if self.use_cloud.isChecked():
+            if not self.cloud_url.text().strip():
+                QMessageBox.warning(self, "Configurações", "Informe o endereço da API.")
                 return
-            try:
-                self.secrets.set(ANTHROPIC_KEY, key)
-            except Exception as e:
-                QMessageBox.critical(self, "Chave", f"Não consegui salvar no cofre do Windows:\n{e}")
+            if not self.cloud_model.currentText().strip():
+                QMessageBox.warning(self, "Configurações",
+                                    "Escolha o modelo: cole a chave e clique em 'Buscar modelos'.")
                 return
+            if not cloud_key and not self.secrets.get(cloud_key_name(self._service())):
+                QMessageBox.warning(self, "Chave", "Cole a chave de API do serviço escolhido.")
+                return
+        try:
+            if claude_key and self.use_claude.isChecked():
+                self.secrets.set(ANTHROPIC_KEY, claude_key)
+            if cloud_key and self.use_cloud.isChecked():
+                self.secrets.set(cloud_key_name(self._service()), cloud_key)
+        except Exception as e:
+            QMessageBox.critical(self, "Chave", f"Não consegui salvar no cofre do Windows:\n{e}")
+            return
         s = self.settings
-        s.provider = "local" if self.use_local.isChecked() else "anthropic"
+        s.provider = "local" if self.use_local.isChecked() else "cloud" if self.use_cloud.isChecked() else "anthropic"
         s.anthropic_model = self.claude_model.currentData()
+        s.cloud_service = self._service()
+        s.cloud_base_url = self.cloud_url.text().strip().rstrip("/")
+        s.cloud_model = self.cloud_model.currentText().strip()
         s.local_base_url = self.local_url.text().strip().rstrip("/")
         s.local_model = self.local_model.currentText().strip()
         s.redact_secrets = self.redact.isChecked()

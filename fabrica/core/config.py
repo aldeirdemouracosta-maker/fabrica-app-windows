@@ -32,7 +32,10 @@ APPROVAL_MODES = {
 
 @dataclass
 class Settings:
-    provider: str = "anthropic"          # anthropic | local
+    provider: str = "anthropic"          # anthropic | local | cloud
+    cloud_service: str = "Google Gemini" # serviço da opção "Outra API na nuvem"
+    cloud_base_url: str = "https://generativelanguage.googleapis.com/v1beta/openai"
+    cloud_model: str = ""
     anthropic_model: str = "claude-opus-5"
     local_base_url: str = "http://127.0.0.1:11434/v1"
     local_model: str = "qwen3-coder:30b"

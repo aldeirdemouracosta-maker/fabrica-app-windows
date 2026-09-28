@@ -1,7 +1,8 @@
 """
-Modelo local (Ollama, LM Studio, llama.cpp) pela API compatível com OpenAI.
-Roda 100% no computador: nada sai da máquina e não há custo por uso.
-O modelo precisa suportar chamadas de ferramenta (ex.: qwen3-coder, llama3.1+).
+Modelos pela API compatível com OpenAI:
+- locais (Ollama, LM Studio, llama.cpp): nada sai do computador e não há custo por uso;
+- na nuvem com chave (Google Gemini, OpenAI, OpenRouter, Groq...).
+O modelo precisa suportar chamadas de ferramenta.
 """
 
 from __future__ import annotations
@@ -24,50 +25,78 @@ def _tools():
     }} for s in TOOL_SPECS]
 
 
-def list_models(base_url: str, timeout: float = 5) -> list[str]:
-    r = requests.get(f"{base_url.rstrip('/')}/models", timeout=timeout)
+# Serviços na nuvem com API compatível com OpenAI (endereço base).
+CLOUD_PRESETS = {
+    "Google Gemini": "https://generativelanguage.googleapis.com/v1beta/openai",
+    "OpenAI": "https://api.openai.com/v1",
+    "OpenRouter": "https://openrouter.ai/api/v1",
+    "Groq": "https://api.groq.com/openai/v1",
+}
+KEY_LINKS = {
+    "Google Gemini": "https://aistudio.google.com/apikey",
+    "OpenAI": "https://platform.openai.com/api-keys",
+    "OpenRouter": "https://openrouter.ai/keys",
+    "Groq": "https://console.groq.com/keys",
+}
+
+
+def _headers(api_key: str | None) -> dict:
+    return {"Authorization": f"Bearer {api_key}"} if api_key else {}
+
+
+def list_models(base_url: str, timeout: float = 5, api_key: str | None = None) -> list[str]:
+    r = requests.get(f"{base_url.rstrip('/')}/models", headers=_headers(api_key), timeout=timeout)
     r.raise_for_status()
-    return sorted(m["id"] for m in r.json().get("data", []) if "id" in m)
+    ids = []
+    for m in r.json().get("data", []):
+        mid = m.get("id") if isinstance(m, dict) else None
+        if mid:
+            ids.append(mid.removeprefix("models/"))  # o Gemini devolve "models/gemini-..."
+    return sorted(set(ids))
 
 
 class LocalProvider(Provider):
     is_cloud = False
 
-    def __init__(self, base_url: str, model: str, system_prompt: str, session=None):
+    def __init__(self, base_url: str, model: str, system_prompt: str, session=None,
+                 api_key: str | None = None, label: str = "Local"):
         self.base_url = base_url.rstrip("/")
         self.model = model
-        self.name = f"Local ({model})"
+        self.name = f"{label} ({model})"
+        self.label = label
+        self.is_cloud = bool(api_key)
         self.http = session or requests.Session()
+        if api_key:
+            self.http.headers.update(_headers(api_key))
+        self._stream_options = True
         self.messages: list = [{"role": "system", "content": system_prompt}]
 
     def add_user(self, text: str):
         self.messages.append({"role": "user", "content": text})
 
     def run_turn(self, on_text: Callable[[str], None], should_stop: Callable[[], bool]) -> Turn:
-        payload = {
-            "model": self.model,
-            "messages": self.messages,
-            "tools": _tools(),
-            "stream": True,
-            "stream_options": {"include_usage": True},
-            "temperature": 0.2,
-        }
-        try:
-            resp = self.http.post(f"{self.base_url}/chat/completions", json=payload,
-                                  stream=True, timeout=(10, 600))
-        except requests.RequestException as e:
-            raise ProviderError(
-                f"Não consegui falar com o modelo local em {self.base_url}. "
-                "Confira se o Ollama/LM Studio está aberto."
-            ) from e
+        resp = self._post()
+        if resp.status_code == 400 and self._stream_options:
+            # Alguns serviços não aceitam stream_options; tenta de novo sem.
+            resp.close()
+            self._stream_options = False
+            resp = self._post()
         if resp.status_code >= 400:
-            detail = resp.text[:300]
-            if "tool" in detail.lower():
+            detail = resp.text[:400]
+            resp.close()
+            where = "local" if not self.is_cloud else f"do {self.label}"
+            if resp.status_code in (401, 403):
+                raise ProviderError(f"Chave de API {where} recusada. Confira em Configurações.")
+            if resp.status_code == 429:
+                raise ProviderError(f"Limite de uso {where} atingido. Aguarde um pouco e tente de novo.")
+            if resp.status_code == 404:
+                raise ProviderError(f"Modelo '{self.model}' não encontrado. Use 'Buscar modelos' em Configurações.")
+            if "tool" in detail.lower() or "function" in detail.lower():
                 raise ProviderError(
-                    f"O modelo local '{self.model}' não aceita ferramentas. "
-                    "Use um modelo com suporte (ex.: qwen3-coder, llama3.1)."
+                    f"O modelo '{self.model}' não aceita ferramentas. "
+                    "Escolha outro modelo com suporte a ferramentas (function calling)."
                 )
-            raise ProviderError(f"Modelo local respondeu erro {resp.status_code}: {detail}")
+            raise ProviderError(f"Modelo {where} respondeu erro {resp.status_code}: {detail}")
 
         text_parts: list[str] = []
         calls: dict[int, dict] = {}
@@ -94,11 +123,15 @@ class LocalProvider(Provider):
                         on_text(delta["content"])
                     for tc in delta.get("tool_calls") or []:
                         slot = calls.setdefault(tc.get("index", len(calls)),
-                                                {"id": "", "name": "", "arguments": ""})
+                                                {"id": "", "name": "", "arguments": "", "extra": {}})
                         slot["id"] = tc.get("id") or slot["id"]
                         fn = tc.get("function") or {}
                         slot["name"] = fn.get("name") or slot["name"]
                         slot["arguments"] += fn.get("arguments") or ""
+                        # Campos extras (ex.: assinatura de raciocínio do Gemini) precisam voltar intactos.
+                        for k, v in tc.items():
+                            if k not in ("index", "id", "type", "function"):
+                                slot["extra"][k] = v
                     if choice.get("finish_reason"):
                         finish = choice["finish_reason"]
 
@@ -116,6 +149,7 @@ class LocalProvider(Provider):
             assistant["tool_calls"] = [{
                 "id": c.id, "type": "function",
                 "function": {"name": c.name, "arguments": calls[i]["arguments"] or "{}"},
+                **calls[i]["extra"],
             } for i, c in zip(sorted(calls), tool_calls)]
         self.messages.append(assistant)
 
@@ -125,6 +159,27 @@ class LocalProvider(Provider):
         return Turn(text=text, tool_calls=tool_calls, stop=stop,
                     input_tokens=usage.get("prompt_tokens", 0) or 0,
                     output_tokens=usage.get("completion_tokens", 0) or 0)
+
+    def _post(self):
+        payload = {
+            "model": self.model,
+            "messages": self.messages,
+            "tools": _tools(),
+            "stream": True,
+            "temperature": 0.2,
+        }
+        if self._stream_options:
+            payload["stream_options"] = {"include_usage": True}
+        try:
+            return self.http.post(f"{self.base_url}/chat/completions", json=payload,
+                                  stream=True, timeout=(10, 600))
+        except requests.RequestException as e:
+            if self.is_cloud:
+                raise ProviderError(f"Sem conexão com {self.label}. Verifique a internet.") from e
+            raise ProviderError(
+                f"Não consegui falar com o modelo local em {self.base_url}. "
+                "Confira se o Ollama/LM Studio está aberto."
+            ) from e
 
     def add_tool_results(self, results):
         for tid, out, err in results:

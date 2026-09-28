@@ -109,3 +109,24 @@ def test_import_zip_and_gates_from_window(app, tmp_path, monkeypatch):
         window.go(key)
     window.bg.wait_all()
     window.close()
+
+
+def test_settings_dialog_saves_gemini(app, tmp_path, monkeypatch):
+    monkeypatch.setenv("FABRICA_DATA_DIR", str(tmp_path / "dados"))
+    from fabrica.core.config import Settings
+    from fabrica.core.secrets import cloud_key_name
+    from fabrica.ui.dialogs import SettingsDialog
+
+    kr = MemoryKeyring()
+    secrets = SecretStore(kr)
+    settings = Settings()
+    dlg = SettingsDialog(settings, secrets)
+    dlg.use_cloud.setChecked(True)
+    dlg.cloud_service.setCurrentText("Google Gemini")
+    dlg.cloud_key.setText("AIzaSyTESTE123")
+    dlg.cloud_model.setCurrentText("gemini-modelo-teste")
+    dlg._save()
+    assert settings.provider == "cloud" and settings.cloud_model == "gemini-modelo-teste"
+    assert "generativelanguage.googleapis.com" in settings.cloud_base_url
+    assert secrets.get(cloud_key_name("Google Gemini")) == "AIzaSyTESTE123"
+    assert secrets.get("anthropic_api_key") is None
