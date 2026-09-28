@@ -205,18 +205,43 @@ class SettingsDialog(QDialog):
                     "O Ollama/LM Studio está aberto?")
 
     def _fetch_cloud_models(self):
-        key = self.cloud_key.text().strip() or self.secrets.get(cloud_key_name(self._service()))
+        typed = self.cloud_key.text().strip()
+        problem = self._key_problem(typed, self._service())
+        if problem:
+            QMessageBox.warning(self, "Chave", problem)
+            return
+        key = typed or self.secrets.get(cloud_key_name(self._service()))
         if not key:
             QMessageBox.information(self, "Modelos", "Cole a chave de API primeiro.")
+            return
+        if self._key_problem(key, self._service()):
+            QMessageBox.warning(self, "Chave", "A chave salva é inválida (parece texto colado por engano). "
+                                "Clique em Remover e cole a chave correta.")
             return
         self._fetch(self.cloud_model, self.cloud_url.text().strip(), key, "Modelos",
                     "Confira a chave e a conexão com a internet.")
 
     # ------------------------------------------------------------------ salvar
 
+    def _key_problem(self, key: str, service: str) -> str | None:
+        """Evita salvar texto que não é chave (ex.: um trecho da conversa colado por engano)."""
+        if not key:
+            return None
+        if any(c.isspace() for c in key) or len(key) > 300:
+            return ("Isso não parece uma chave de API: tem espaços ou quebras de linha. "
+                    "Copie de novo só a chave, no site do serviço, e cole aqui.")
+        if service == "Google Gemini" and not key.startswith("AIza"):
+            return "A chave do Google Gemini começa com AIza. Copie-a em aistudio.google.com/apikey."
+        return None
+
     def _save(self):
         claude_key = self.claude_key.text().strip()
         cloud_key = self.cloud_key.text().strip()
+        for key, service in ((claude_key, "Claude"), (cloud_key, self._service())):
+            problem = self._key_problem(key, service)
+            if problem:
+                QMessageBox.warning(self, "Chave", problem)
+                return
         if self.use_claude.isChecked() and claude_key and not claude_key.startswith("sk-ant-"):
             hint = (" Parece uma chave do Google Gemini: escolha a opção 'Outra API na nuvem'."
                     if claude_key.startswith("AIza") else "")

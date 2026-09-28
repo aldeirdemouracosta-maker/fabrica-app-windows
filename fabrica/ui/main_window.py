@@ -1197,6 +1197,9 @@ class MainWindow(QMainWindow):
             key = self.secrets.get(cloud_key_name(s.cloud_service))
             if not key or not s.cloud_model:
                 raise ProviderError(f"Configure a chave e o modelo do {s.cloud_service} em Configurações.")
+            if any(c.isspace() for c in key):
+                raise ProviderError(f"A chave do {s.cloud_service} salva é inválida (tem espaços ou quebras de "
+                                    "linha). Em Configurações, clique em Remover e cole a chave correta.")
             provider = LocalProvider(s.cloud_base_url, s.cloud_model, prompt, api_key=key, label=s.cloud_service)
         else:
             provider = AnthropicProvider(self.secrets.get(ANTHROPIC_KEY) or "", s.anthropic_model, prompt)

@@ -130,3 +130,23 @@ def test_settings_dialog_saves_gemini(app, tmp_path, monkeypatch):
     assert "generativelanguage.googleapis.com" in settings.cloud_base_url
     assert secrets.get(cloud_key_name("Google Gemini")) == "AIzaSyTESTE123"
     assert secrets.get("anthropic_api_key") is None
+
+
+def test_settings_rejects_pasted_text_as_key(app, tmp_path, monkeypatch):
+    monkeypatch.setenv("FABRICA_DATA_DIR", str(tmp_path / "dados"))
+    from PySide6.QtWidgets import QMessageBox
+    from fabrica.core.config import Settings
+    from fabrica.core.secrets import cloud_key_name
+    from fabrica.ui.dialogs import SettingsDialog
+
+    warnings = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: warnings.append(a[2]))
+    secrets = SecretStore(MemoryKeyring())
+    settings = Settings()
+    dlg = SettingsDialog(settings, secrets)
+    dlg.use_cloud.setChecked(True)
+    dlg.cloud_key.setText("Configurações salvas. A próxima mensagem\nVocê: Analise")
+    dlg.cloud_model.setCurrentText("gemini-x")
+    dlg._save()
+    assert warnings and "não parece uma chave" in warnings[0]
+    assert secrets.get(cloud_key_name("Google Gemini")) is None and settings.provider == "anthropic"
