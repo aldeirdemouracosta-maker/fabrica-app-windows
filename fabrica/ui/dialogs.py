@@ -230,6 +230,8 @@ class SettingsDialog(QDialog):
         if problem:
             QMessageBox.warning(self, "Chave", problem)
             return
+        if not self._unusual_format_ok(typed, self._service()):
+            return
         key = typed or self.secrets.get(cloud_key_name(self._service()))
         if not key:
             QMessageBox.information(self, "Modelos", "Cole a chave de API primeiro.")
@@ -250,9 +252,17 @@ class SettingsDialog(QDialog):
         if any(c.isspace() for c in key) or len(key) > 300:
             return ("Isso não parece uma chave de API: tem espaços ou quebras de linha. "
                     "Copie de novo só a chave, no site do serviço, e cole aqui.")
-        if service == "Google Gemini" and not key.startswith("AIza"):
-            return "A chave do Google Gemini começa com AIza. Copie-a em aistudio.google.com/apikey."
         return None
+
+    def _unusual_format_ok(self, key: str, service: str) -> bool:
+        """Formato diferente do habitual só gera uma pergunta: os serviços mudam o formato das chaves."""
+        if service == "Google Gemini" and key and not key.startswith(("AIza", "AQ.")):
+            answer = QMessageBox.question(
+                self, "Chave",
+                "Essa chave não tem o formato habitual do Google Gemini (normalmente começa com AIza).\n"
+                "Se você copiou do aistudio.google.com/apikey, pode estar certa. Usar mesmo assim?")
+            return answer == QMessageBox.Yes
+        return True
 
     def _save(self):
         claude_key = self.claude_key.text().strip()
@@ -262,6 +272,8 @@ class SettingsDialog(QDialog):
             if problem:
                 QMessageBox.warning(self, "Chave", problem)
                 return
+        if self.use_cloud.isChecked() and not self._unusual_format_ok(cloud_key, self._service()):
+            return
         if self.use_claude.isChecked() and claude_key and not claude_key.startswith("sk-ant-"):
             hint = (" Parece uma chave do Google Gemini: escolha a opção 'Outra API na nuvem'."
                     if claude_key.startswith("AIza") else "")

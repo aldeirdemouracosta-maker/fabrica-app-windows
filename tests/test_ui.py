@@ -174,3 +174,23 @@ def test_describe_ollama_load():
     assert "processador" in describe_load({"name": "g", "size": 16 * gb, "size_vram": 0})
     assert "placa de vídeo (rápido)" in describe_load({"name": "g", "size": 16 * gb, "size_vram": 16 * gb})
     assert "50% na placa" in describe_load({"name": "g", "size": 16 * gb, "size_vram": 8 * gb})
+
+
+def test_gemini_key_with_new_format_can_be_saved(app, tmp_path, monkeypatch):
+    monkeypatch.setenv("FABRICA_DATA_DIR", str(tmp_path / "dados"))
+    from PySide6.QtWidgets import QMessageBox
+    from fabrica.core.config import Settings
+    from fabrica.core.secrets import cloud_key_name
+    from fabrica.ui.dialogs import SettingsDialog
+
+    asked = []
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: asked.append(a[2]) or QMessageBox.Yes)
+    secrets = SecretStore(MemoryKeyring())
+    settings = Settings()
+    dlg = SettingsDialog(settings, secrets)
+    dlg.use_cloud.setChecked(True)
+    dlg.cloud_key.setText("XYZnovoformato123456")
+    dlg.cloud_model.setCurrentText("gemini-x")
+    dlg._save()
+    assert asked and settings.provider == "cloud"
+    assert secrets.get(cloud_key_name("Google Gemini")) == "XYZnovoformato123456"
