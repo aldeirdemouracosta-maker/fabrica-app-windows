@@ -40,11 +40,50 @@ KEY_LINKS = {
 }
 
 
+def _short(detail: str) -> str:
+    try:
+        data = json.loads(detail)
+        if isinstance(data, list):
+            data = data[0]
+        return str(data.get("error", {}).get("message") or detail)[:200]
+    except (ValueError, AttributeError, IndexError):
+        return detail[:200]
+
+
 def _headers(api_key: str | None) -> dict:
     return {"Authorization": f"Bearer {api_key}"} if api_key else {}
 
 
+GEMINI_HOST = "generativelanguage.googleapis.com"
+_NOT_FOR_AGENT = ("embedding", "tts", "audio", "live", "image", "imagen", "veo", "aqa", "robotics")
+
+
+def _gemini_models(api_key: str, timeout: float) -> list[str]:
+    """Lista nativa do Gemini: só modelos de conversa (generateContent) úteis para o agente."""
+    ids, token = [], None
+    for _ in range(10):
+        params = {"pageSize": 200, **({"pageToken": token} if token else {})}
+        r = requests.get(f"https://{GEMINI_HOST}/v1beta/models", params=params,
+                         headers={"x-goog-api-key": api_key}, timeout=timeout)
+        r.raise_for_status()
+        data = r.json()
+        for m in data.get("models", []):
+            name = m.get("name", "").removeprefix("models/")
+            methods = m.get("supportedGenerationMethods", [])
+            if name and "generateContent" in methods and not any(w in name for w in _NOT_FOR_AGENT):
+                ids.append(name)
+        token = data.get("nextPageToken")
+        if not token:
+            break
+    return sorted(set(ids), reverse=True)  # versões mais novas primeiro
+
+
 def list_models(base_url: str, timeout: float = 5, api_key: str | None = None) -> list[str]:
+    if api_key and GEMINI_HOST in base_url:
+        try:
+            return _gemini_models(api_key, timeout)
+        except requests.RequestException:
+            pass  # tenta a lista compatível com OpenAI abaixo
     r = requests.get(f"{base_url.rstrip('/')}/models", headers=_headers(api_key), timeout=timeout)
     r.raise_for_status()
     ids = []
@@ -90,7 +129,9 @@ class LocalProvider(Provider):
             if resp.status_code == 429:
                 raise ProviderError(f"Limite de uso {where} atingido. Aguarde um pouco e tente de novo.")
             if resp.status_code == 404:
-                raise ProviderError(f"Modelo '{self.model}' não encontrado. Use 'Buscar modelos' em Configurações.")
+                raise ProviderError(
+                    f"Modelo '{self.model}' não encontrado ou não está mais disponível. Em Configurações, "
+                    f"clique em 'Buscar modelos' e escolha um da lista. (Resposta do serviço: {_short(detail)})")
             if "tool" in detail.lower() or "function" in detail.lower():
                 raise ProviderError(
                     f"O modelo '{self.model}' não aceita ferramentas. "

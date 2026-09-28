@@ -159,3 +159,50 @@ def test_cloud_key_names_are_separate():
     from fabrica.core.secrets import cloud_key_name
     assert cloud_key_name("Google Gemini") == "cloud_key_googlegemini"
     assert cloud_key_name("OpenAI") != cloud_key_name("Groq")
+
+
+def test_gemini_model_list_filters_non_chat(monkeypatch):
+    from fabrica.providers import local_provider
+
+    class R:
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return {"models": [
+                {"name": "models/gemini-9-flash", "supportedGenerationMethods": ["generateContent"]},
+                {"name": "models/gemini-9-pro", "supportedGenerationMethods": ["generateContent"]},
+                {"name": "models/text-embedding-9", "supportedGenerationMethods": ["embedContent"]},
+                {"name": "models/gemini-9-flash-tts", "supportedGenerationMethods": ["generateContent"]},
+            ]}
+
+    calls = []
+    monkeypatch.setattr(local_provider.requests, "get", lambda url, **kw: calls.append((url, kw)) or R())
+    models = local_provider.list_models("https://generativelanguage.googleapis.com/v1beta/openai", api_key="AIzaX")
+    assert models == ["gemini-9-pro", "gemini-9-flash"]
+    assert calls[0][1]["headers"] == {"x-goog-api-key": "AIzaX"}
+
+
+def test_404_message_includes_service_detail():
+    import pytest
+    from fabrica.providers.base import ProviderError
+
+    class Resp:
+        status_code = 404
+        text = '[{"error": {"code": 404, "message": "models/x is not found for API version v1main"}}]'
+
+        def close(self):
+            pass
+
+    class S:
+        headers = {}
+
+        def post(self, *a, **k):
+            return Resp()
+
+    p = LocalProvider("https://generativelanguage.googleapis.com/v1beta/openai", "x", "s", session=S(),
+                      api_key="k", label="Google Gemini")
+    p.add_user("oi")
+    with pytest.raises(ProviderError) as e:
+        p.run_turn(lambda t: None, lambda: False)
+    assert "Buscar modelos" in str(e.value) and "is not found" in str(e.value)

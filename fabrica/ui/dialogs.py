@@ -223,6 +223,14 @@ class SettingsDialog(QDialog):
             QMessageBox.warning(self, "Chave", "A chave do Claude começa com sk-ant-." + hint)
             return
         if self.use_cloud.isChecked():
+            listed = [self.cloud_model.itemText(i) for i in range(self.cloud_model.count())]
+            chosen = self.cloud_model.currentText().strip()
+            if listed and chosen not in listed:
+                answer = QMessageBox.question(
+                    self, "Modelo", f"'{chosen}' não está na lista de modelos da sua chave.\n"
+                    "Ele pode não existir mais. Salvar mesmo assim?")
+                if answer != QMessageBox.Yes:
+                    return
             if not self.cloud_url.text().strip():
                 QMessageBox.warning(self, "Configurações", "Informe o endereço da API.")
                 return
