@@ -245,7 +245,7 @@ class ToolBox:
             raise Cancelled()
         if os.name == "nt":
             argv = ["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
-                    "-Command", command]
+                    "-Command", powershell_command(command)]
             extra = {"creationflags": subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP}
         else:
             argv = ["sh", "-c", command]
@@ -287,6 +287,20 @@ class ToolBox:
             output = f"[início omitido: {len(output) - MAX_OUTPUT} caracteres]\n" + output[-MAX_OUTPUT:]
         suffix = " — interrompido: tempo limite de 5 minutos" if timed_out else ""
         return f"{output}\n[código de saída: {code}{suffix}]"
+
+
+def powershell_command(command: str) -> str:
+    """Ajusta o comando para o PowerShell: saída em UTF-8 e executáveis entre aspas."""
+    stripped = command.lstrip()
+    # No PowerShell, '"C:\\...\\python.exe" -m pytest' é erro de sintaxe; precisa de '&' na frente.
+    if stripped[:1] in ('"', "'"):
+        command = "& " + stripped
+    # Com -Command o PowerShell sairia com 1 em qualquer falha; repassa o código real do programa.
+    return (
+        "[Console]::OutputEncoding = [Text.Encoding]::UTF8; $OutputEncoding = [Text.Encoding]::UTF8\n"
+        + command
+        + "\n$__ok = $?; if (-not $__ok) { if ($LASTEXITCODE) { exit $LASTEXITCODE } else { exit 1 } }"
+    )
 
 
 def _decode(data: bytes) -> str:

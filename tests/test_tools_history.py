@@ -3,7 +3,7 @@ import sys
 import pytest
 
 from fabrica.agent.history import ChangeSet, History, HistoryError, resolve_inside
-from fabrica.agent.tools import Cancelled, ToolBox, ToolError, validate
+from fabrica.agent.tools import Cancelled, ToolBox, ToolError, powershell_command, validate
 
 
 def test_resolve_inside_blocks_escape(tmp_path):
@@ -88,3 +88,16 @@ def test_validate():
     assert validate("read_file", {}) is not None
     assert validate("read_file", None) is not None
     assert validate("inexistente", {}) is not None
+
+
+def test_powershell_command_handles_quoted_executable():
+    cmd = powershell_command('"C:\\Python\\python.exe" -m pytest')
+    assert '\n& "C:\\Python\\python.exe" -m pytest\n' in cmd
+    assert "UTF8" in cmd and "exit $LASTEXITCODE" in cmd
+    assert "\nnpm test\n" in powershell_command("npm test")
+
+
+def test_run_command_accents(tmp_path):
+    tools = ToolBox(tmp_path)
+    out = tools.run_command(f'"{sys.executable}" -c "print(\'ação\')"')
+    assert "ação" in out
