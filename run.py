@@ -1,4 +1,6 @@
-from app.main import main
+import sys
+
+from fabrica.__main__ import main
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

@@ -1,296 +1,67 @@
-# FÁBRICA - APP — Windows v0.1
+# Fábrica App 3.0 — agente de programação para Windows 10 e 11
 
-Protótipo funcional inicial do Fábrica App para Windows 10/11.
+Você descreve a tarefa em português. O agente lê o projeto, edita arquivos, roda testes
+e comandos e corrige o que falhar, até terminar. É a mesma ideia do Codex e do Claude Code,
+numa janela simples em português.
 
-## Objetivo
-Transformar a interface aprovada em uma aplicação real e modular, preparada para:
-- projetos locais;
-- assistente IA local via Ollama/llama.cpp;
-- editor de código;
-- terminal;
-- análise de projeto;
-- gates/testes;
-- sandbox;
-- build/exportação.
+## O que ele faz
 
-## Executar
+- **Trabalha sozinho, em ciclo**: investiga → altera → roda os testes → corrige → resume.
+- **Duas opções de IA**:
+  - **Claude na nuvem** (padrão): o mais capaz, pago por uso. Precisa de uma chave de API.
+  - **Modelo local** (Ollama ou LM Studio): grátis e sem internet. Nada sai do seu PC.
+- **Segurança**:
+  - por padrão, pede sua permissão antes de salvar arquivos ou rodar comandos (o
+    **Modo automático** desliga as perguntas);
+  - cada execução pode ser desfeita inteira em **Desfazer / Histórico**;
+  - o agente não sai da pasta do projeto;
+  - senhas e chaves encontradas nos arquivos são mascaradas antes de ir para a nuvem;
+  - a sua chave de API fica no Gerenciador de Credenciais do Windows, nunca num arquivo.
+- **Controle de gasto**: o gasto do dia aparece na barra inferior, calculado com os tokens
+  reais informados pela API, e você pode definir um limite diário.
+- **Instruções por projeto**: se a pasta tiver um `AGENTS.md` (ou `FABRICA.md`), o agente
+  segue as regras escritas nele.
+
+## Instalar
+
+1. Abra a aba **Actions** do repositório → a execução mais recente de
+   **Testes e instalador Windows** → em **Artifacts**, baixe **FabricaApp-Instalador**.
+2. Descompacte e rode `FabricaApp-Setup-3.0.0.exe`. A instalação não pede senha de
+   administrador.
+
+Para publicar uma versão oficial, crie uma tag, por exemplo `v3.0.0`. O instalador
+aparece em **Releases**.
+
+## Primeiro uso
+
+1. **⚙ Configurações** → cole sua chave do Claude, criada em
+   <https://console.anthropic.com/settings/keys>. Se preferir o modelo local, escolha
+   **Modelo local**, clique em **Buscar modelos** e selecione um modelo com suporte a
+   ferramentas, como `qwen3-coder`.
+2. **📁 Abrir projeto** → escolha a pasta.
+3. Escreva a tarefa e pressione **Ctrl+Enter**.
+
+## Para desenvolvedores
+
 ```powershell
 py -m venv .venv
 .\.venv\Scripts\Activate.ps1
-pip install -r requirements.txt
-python run.py
+pip install -r requirements-dev.txt
+python run.py                 # abre o app
+python -m pytest -q           # testes
+pyinstaller packaging\fabrica.spec   # gera dist\FabricaApp\FabricaApp.exe
 ```
 
-## Estrutura
-- `app/ui`: janela principal e tema.
-- `app/core`: estado e controladores.
-- `app/ai`: integração com IA local.
-- `app/hardware`: telemetria CPU/RAM.
-- `app/terminal`: terminal interno.
-- `app/builders`: build/exportação.
-- `workspace/projetos`: projetos do usuário.
-- `docs/mockup_reference.png`: mockup visual aprovado.
-
-## Estado atual
-Versão v0.1: shell funcional da interface. Os botões principais já têm handlers,
-logs no terminal e estrutura pronta para implementação real por módulos.
-
-
-## v0.2 — Workspace real
-- abertura real de diretórios;
-- importação segura de ZIP;
-- proteção contra Zip Slip;
-- limite de arquivos e tamanho descompactado;
-- detecção automática de stack;
-- detecção de manifests;
-- Explorer preenchido com arquivos reais;
-- checkpoint inicial em `.fabrica/checkpoints/`;
-- testes unitários.
-
-Execute os testes com:
-
-```powershell
-pytest -q
-```
-
-
-## v0.3 — Agente de Engenharia
-O agente agora consegue montar contexto textual do projeto, analisar via Ollama,
-gerar uma proposta de arquivos completos em JSON, mostrar um DIFF e somente aplicar
-as alterações após confirmação do usuário.
-
-Cada aplicação cria backup em `.fabrica/transactions/<id>/`, permitindo rollback.
-O agente não pode escrever fora do projeto nem dentro de `.fabrica`.
-
-
-## v0.4 — Gates reais
-O card **GATES** agora executa verificações reais em thread separada.
-Para Python, o aplicativo roda `compileall` e, quando existe `tests/`, `pytest`.
-Também existe detecção inicial para Node, Rust, C/C++, Java, Go e .NET.
-
-Os gates são definidos pelo próprio aplicativo: a IA não pode injetar comandos
-arbitrários. A execução usa `shell=False`, timeout e diretório de trabalho limitado
-ao projeto.
-
-**Observação:** isto ainda não é uma sandbox de sistema operacional completa.
-
-
-## v0.5 — Execução segura por processo
-Os gates agora rodam sobre uma **cópia temporária do projeto**, com `shell=False`,
-timeout e encerramento da árvore de processos. Assim, testes e builds não modificam
-diretamente o projeto original.
-
-O painel Sandbox foi corrigido para mostrar somente garantias reais:
-**a rede ainda não é bloqueada no nível do Windows** nesta versão.
-
-
-## v0.6 — Controle Windows e Release
-No Windows, a sandbox tenta usar **Job Objects** para controlar o grupo de processos
-e aplicar limite de memória. Há também cancelamento manual dos Gates.
-
-Foi adicionado o primeiro empacotador de release: **Gerar ZIP portátil**, que cria
-o artefato, manifesto e SHA-256 sem incluir `.git`, `.fabrica`, ambientes virtuais
-ou caches.
-
-
-## v0.7 — Editor de Código real
-O Explorer agora abre arquivos no editor interno por duplo clique.
-Há realce de sintaxe leve, busca, linha/coluna, salvamento com checkpoint
-e integração direta **Editor → IA → DIFF**.
-
-Arquivos binários e arquivos de texto maiores que 2 MiB são recusados pelo editor interno.
-
-
-## v0.8 — IA Local ou API com chave
-
-O botão **IA / APIs** permite escolher entre:
-
-- Ollama local;
-- LM Studio local;
-- llama.cpp local;
-- endpoint compatível com OpenAI;
-- API externa com chave.
-
-A chave não é gravada no `ai_profiles.json`. Ela é enviada para o `keyring`,
-que no Windows normalmente utiliza o **Windows Credential Manager**.
-
-A aplicação inteira usa agora um `AIRouter`, então o Agente de Engenharia,
-o Editor e o restante da Fábrica usam automaticamente o perfil ativo.
-
-
-## v0.9 — Descoberta e roteamento de modelos
-O Fábrica App agora descobre automaticamente modelos em **Ollama** e em
-servidores **OpenAI-compatible** (LM Studio, llama.cpp e outros).
-
-Também existe o botão **Modelos por tarefa**, permitindo escolher um perfil/modelo
-diferente para chat, código, análise, interface, correção e tarefas leves.
-
-O `AIRouter` resolve automaticamente qual modelo usar em cada operação.
-
-# v1.0 Alpha
-
-O Fábrica App agora inclui editor com múltiplas abas, integração Gates → Problemas → arquivo/linha, histórico visual de checkpoints e scripts de build para Windows com PyInstaller.
-
-## Gerar executável no Windows
-
-```powershell
-build_scripts\build_windows.ps1
-```
-
-Saída esperada:
-
-```text
-dist\Fabrica-App\Fabrica-App.exe
-```
-
-A compilação do executável Windows deve ser feita no próprio Windows.
-
-
-# v1.1 Preview
-
-Melhorias de produto:
-- logs persistentes;
-- restauração automática de sessão;
-- suporte melhor a DPI;
-- verificação de atualização preparada;
-- instalador Inno Setup preparado.
-
-## Build do instalador
-
-```powershell
-build_scripts\build_installer.ps1
-```
-
-Isso gera o aplicativo com PyInstaller e depois chama o Inno Setup 6.
-
-
-# v1.2 Preview — Primeira inicialização
-
-Agora o Fábrica App possui um assistente de primeira execução que:
-- detecta hardware;
-- procura GPU e Vulkan;
-- procura Ollama, LM Studio e llama.cpp;
-- recomenda um backend local;
-- permite selecionar o perfil de IA inicial;
-- testa a conexão.
-
-Também existe o botão **Sistema** para repetir o diagnóstico a qualquer momento.
-
-
-# v1.3 Preview — Hardware Intelligence
-
-O botão **Hardware IA** agora:
-- consulta modelos Ollama já instalados;
-- estima adequação à RAM/VRAM;
-- recomenda modelos por tarefa;
-- pode aplicar o roteamento automaticamente;
-- executa um benchmark leve e offline de CPU/memória.
-
-As recomendações são heurísticas e explicáveis; o programa não afirma desempenho
-em tokens/s sem medir inferência real.
-
-
-# v1.4 Preview — Benchmark real de IA
-
-O botão **Benchmark IA** mede inferência local de verdade.
-
-Para modelos Ollama:
-- TTFT;
-- duração total;
-- `eval_count`;
-- `eval_duration`;
-- tokens/s real informado pelas métricas do Ollama.
-
-Os resultados ficam em `config/inference_benchmarks.json`.
-
-Também existem três modos automáticos:
-- **Econômico**
-- **Equilibrado**
-- **Máximo**
-
-Cada modo pode atualizar o roteamento de chat, código, análise, UI, correção e tarefas leves.
-
-
-# v1.5 Preview — Benchmark Pro
-
-O benchmark agora roda em thread e não congela a interface.
-
-Recursos:
-- cancelar benchmark;
-- gráfico de histórico de tokens/s;
-- detecção de regressão;
-- exportação de relatório Hardware + IA;
-- histórico persistente de medições.
-
-Quedas de desempenho são comparadas com a média recente e sinalizadas como
-`WARNING` ou `REGRESSION`.
-
-
-# v1.6 Preview — Políticas de IA
-
-O Fábrica App agora possui **Políticas IA** por tarefa:
-- temperatura;
-- limite de geração;
-- contexto desejado;
-- permissão de API externa;
-- fallback opcional.
-
-Também há:
-- orçamento diário opcional;
-- custo estimado por perfil;
-- auditoria local de chamadas;
-- botão **Auditoria IA**.
-
-A auditoria guarda apenas metadados e não grava o conteúdo de prompts ou respostas.
-
-
-# v1.7 Preview — Modos de Privacidade
-
-Agora existem três modos globais:
-- **100% Offline**
-- **Híbrido**
-- **Cloud**
-
-Também há política por projeto, confirmação de chamadas externas e redaction de
-possíveis segredos antes de enviar conteúdo para APIs externas.
-
-
-# v1.8 Preview — Hardening
-
-Nesta versão:
-- configurações usam escrita atômica;
-- backups `.bak` são mantidos;
-- existe tela **Recovery**;
-- encerramentos não limpos são detectados;
-- redaction cobre mais tipos de segredo;
-- confirmação externa foi centralizada para os fluxos comuns.
-
-
-# v1.9 RC — Windows Validation
-
-A aplicação agora possui `validate_windows.py` e o botão **Validar Windows**.
-
-No Windows:
-
-```powershell
-python validate_windows.py
-build_scripts\build_windows.ps1
-build_scripts\build_installer.ps1
-```
-
-O build executa validação estrutural e smoke test do executável gerado.
-A validação real de Win32, Job Objects e Inno Setup só pode ser concluída em Windows.
-
-
-# FÁBRICA - APP 2.0.0 Stable
-
-A linha 2.0 congela o escopo principal do Fábrica App.
-
-Documentação final:
-- `docs/INSTALL-WINDOWS.md`
-- `docs/USER-GUIDE.md`
-- `docs/SECURITY-NOTES.md`
-- `docs/RELEASE-NOTES-2.0.0.md`
-- `docs/RELEASE-CHECKLIST.md`
-
-Antes de distribuir amplamente, execute o checklist em Windows 10/11 real.
+Estrutura:
+
+| Pasta | Conteúdo |
+|---|---|
+| `fabrica/agent/` | ciclo do agente (`agent.py`), ferramentas (`tools.py`), histórico e Desfazer (`history.py`) |
+| `fabrica/providers/` | Claude (`anthropic_provider.py`) e modelo local (`local_provider.py`) |
+| `fabrica/core/` | configurações, cofre da chave, máscara de segredos, controle de gasto |
+| `fabrica/ui/` | janela principal, Configurações e Histórico |
+| `packaging/` | receita do PyInstaller e do instalador (Inno Setup) |
+| `.github/workflows/` | testes no Windows e no Linux, geração do `.exe` e do instalador |
+
+A versão anterior (2.0.3) continua na branch `main`, para consulta. As mudanças e o
+motivo de cada uma estão em [`docs/ANALISE.md`](docs/ANALISE.md).

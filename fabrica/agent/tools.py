@@ -1,0 +1,310 @@
+"""Ferramentas que o agente usa dentro da pasta do projeto."""
+
+from __future__ import annotations
+
+import os
+import re
+import subprocess
+import threading
+import time
+from pathlib import Path
+
+import psutil
+
+from fabrica.agent.history import ChangeSet, resolve_inside
+
+MAX_OUTPUT = 30_000
+MAX_FILE_BYTES = 2 * 1024 * 1024
+COMMAND_TIMEOUT_S = 300
+SKIP_DIRS = {".git", ".fabrica", ".venv", "venv", "env", "node_modules", "__pycache__",
+             ".pytest_cache", ".mypy_cache", "dist", "build", "target", "bin", "obj", ".idea", ".vs"}
+
+READ_ONLY = {"list_dir", "read_file", "search"}
+
+# Formato neutro: cada provedor converte para o seu (Anthropic ou OpenAI).
+TOOL_SPECS = [
+    {
+        "name": "list_dir",
+        "description": "Lista arquivos e pastas do projeto. Use '.' para a raiz. "
+                       "Pastas pesadas (.git, node_modules, .venv, dist...) são omitidas.",
+        "schema": {
+            "type": "object",
+            "properties": {
+                "path": {"type": "string", "description": "Caminho relativo ao projeto."},
+                "recursive": {"type": "boolean", "description": "Incluir subpastas (até 4 níveis)."},
+            },
+            "required": ["path"],
+        },
+    },
+    {
+        "name": "read_file",
+        "description": "Lê um arquivo de texto do projeto. Devolve o conteúdo com números de linha.",
+        "schema": {
+            "type": "object",
+            "properties": {"path": {"type": "string"}},
+            "required": ["path"],
+        },
+    },
+    {
+        "name": "search",
+        "description": "Procura uma expressão regular (sintaxe Python) em todos os arquivos de texto "
+                       "do projeto. Devolve arquivo:linha: trecho.",
+        "schema": {
+            "type": "object",
+            "properties": {"pattern": {"type": "string"}},
+            "required": ["pattern"],
+        },
+    },
+    {
+        "name": "write_file",
+        "description": "Cria um arquivo novo ou substitui um arquivo inteiro. "
+                       "Para mudar só um trecho de um arquivo existente, use edit_file.",
+        "large_input": True,
+        "schema": {
+            "type": "object",
+            "properties": {"path": {"type": "string"}, "content": {"type": "string"}},
+            "required": ["path", "content"],
+        },
+    },
+    {
+        "name": "edit_file",
+        "description": "Troca um trecho exato de um arquivo existente. old_text precisa aparecer "
+                       "exatamente uma vez no arquivo (sem os números de linha do read_file).",
+        "large_input": True,
+        "schema": {
+            "type": "object",
+            "properties": {
+                "path": {"type": "string"},
+                "old_text": {"type": "string"},
+                "new_text": {"type": "string"},
+            },
+            "required": ["path", "old_text", "new_text"],
+        },
+    },
+    {
+        "name": "run_command",
+        "description": "Executa um comando na pasta do projeto (PowerShell no Windows), por exemplo "
+                       "'python -m pytest -q', 'npm test', 'git status'. Limite de 5 minutos, sem "
+                       "entrada interativa. Devolve a saída e o código de término.",
+        "schema": {
+            "type": "object",
+            "properties": {"command": {"type": "string"}},
+            "required": ["command"],
+        },
+    },
+]
+_SPEC_BY_NAME = {s["name"]: s for s in TOOL_SPECS}
+
+
+class ToolError(RuntimeError):
+    pass
+
+
+class Cancelled(Exception):
+    pass
+
+
+def validate(name: str, args) -> str | None:
+    """Confere os campos obrigatórios (a IA pode mandar entrada incompleta)."""
+    spec = _SPEC_BY_NAME.get(name)
+    if spec is None:
+        return f"Ferramenta desconhecida: {name}"
+    if not isinstance(args, dict):
+        return "Entrada inválida: esperado um objeto."
+    for key in spec["schema"]["required"]:
+        if not isinstance(args.get(key), str):
+            return f"Campo obrigatório ausente ou inválido: {key}"
+    return None
+
+
+def truncate(text: str, limit: int = MAX_OUTPUT) -> str:
+    if len(text) <= limit:
+        return text
+    return text[:limit] + f"\n... [saída cortada: {len(text) - limit} caracteres omitidos]"
+
+
+class ToolBox:
+    def __init__(self, project_root: Path):
+        self.root = Path(project_root).resolve()
+        self._cancel = threading.Event()
+        self._proc: subprocess.Popen | None = None
+
+    def cancel(self):
+        self._cancel.set()
+        if self._proc is not None:
+            _kill_tree(self._proc.pid)
+
+    def reset(self):
+        self._cancel.clear()
+
+    def execute(self, changes: ChangeSet, name: str, args: dict) -> str:
+        if name == "list_dir":
+            return self.list_dir(args["path"], bool(args.get("recursive")))
+        if name == "read_file":
+            return self.read_file(args["path"])
+        if name == "search":
+            return self.search(args["pattern"])
+        if name == "write_file":
+            changes.write(args["path"], args["content"])
+            return f"Arquivo salvo: {args['path']} ({len(args['content'])} caracteres)."
+        if name == "edit_file":
+            return self.edit_file(changes, args["path"], args["old_text"], args["new_text"])
+        if name == "run_command":
+            return self.run_command(args["command"])
+        raise ToolError(f"Ferramenta desconhecida: {name}")
+
+    # ---------------------------------------------------------------- leitura
+
+    def _existing(self, rel: str) -> Path:
+        path = resolve_inside(self.root, rel)
+        if not path.exists():
+            raise ToolError(f"Não encontrado: {rel}")
+        return path
+
+    def list_dir(self, rel: str, recursive: bool = False) -> str:
+        start = self._existing(rel or ".")
+        if not start.is_dir():
+            raise ToolError(f"{rel} não é uma pasta.")
+        lines: list[str] = []
+
+        def walk(folder: Path, depth: int):
+            try:
+                entries = sorted(folder.iterdir(), key=lambda p: (p.is_file(), p.name.lower()))
+            except OSError:
+                return
+            for entry in entries:
+                if entry.name in SKIP_DIRS or len(lines) >= 1500:
+                    continue
+                shown = entry.relative_to(self.root).as_posix()
+                lines.append(shown + "/" if entry.is_dir() else shown)
+                if recursive and entry.is_dir() and depth < 4:
+                    walk(entry, depth + 1)
+
+        walk(start, 1)
+        return "\n".join(lines) or "(pasta vazia)"
+
+    def read_file(self, rel: str) -> str:
+        path = self._existing(rel)
+        if path.is_dir():
+            raise ToolError(f"{rel} é uma pasta; use list_dir.")
+        if path.stat().st_size > MAX_FILE_BYTES:
+            raise ToolError("Arquivo maior que 2 MiB.")
+        raw = path.read_bytes()
+        if b"\x00" in raw[:8192]:
+            raise ToolError("Arquivo binário; não pode ser lido como texto.")
+        text = raw.decode("utf-8", errors="replace")
+        if not text:
+            return "(arquivo vazio)"
+        return "\n".join(f"{i:>5}  {line}" for i, line in enumerate(text.splitlines(), 1))
+
+    def search(self, pattern: str) -> str:
+        try:
+            rx = re.compile(pattern)
+        except re.error as e:
+            raise ToolError(f"Expressão regular inválida: {e}") from e
+        hits: list[str] = []
+        for dirpath, dirnames, filenames in os.walk(self.root):
+            dirnames[:] = sorted(d for d in dirnames if d not in SKIP_DIRS)
+            for fname in sorted(filenames):
+                path = Path(dirpath) / fname
+                try:
+                    if path.stat().st_size > MAX_FILE_BYTES:
+                        continue
+                    text = path.read_text(encoding="utf-8")
+                except (OSError, UnicodeDecodeError):
+                    continue
+                rel = path.relative_to(self.root).as_posix()
+                for i, line in enumerate(text.splitlines(), 1):
+                    if rx.search(line):
+                        hits.append(f"{rel}:{i}: {line.strip()[:200]}")
+                        if len(hits) >= 300:
+                            return "\n".join(hits) + "\n(limitado a 300 resultados)"
+        return "\n".join(hits) or "Nenhuma ocorrência."
+
+    # ---------------------------------------------------------------- escrita
+
+    def edit_file(self, changes: ChangeSet, rel: str, old: str, new: str) -> str:
+        path = self._existing(rel)
+        with open(path, encoding="utf-8", newline="") as fh:  # preserva \r\n do Windows
+            current = fh.read()
+        # Tolera finais de linha do Windows no arquivo e \n vindo da IA.
+        if old not in current and "\r\n" in current and "\r\n" not in old:
+            old, new = old.replace("\n", "\r\n"), new.replace("\n", "\r\n")
+        count = current.count(old) if old else 0
+        if count == 0:
+            raise ToolError("old_text não encontrado. Leia o arquivo de novo e copie o trecho exato.")
+        if count > 1:
+            raise ToolError(f"old_text aparece {count} vezes; inclua linhas vizinhas para torná-lo único.")
+        changes.write(rel, current.replace(old, new, 1))
+        return f"Arquivo editado: {rel}"
+
+    # --------------------------------------------------------------- comandos
+
+    def run_command(self, command: str, timeout_s: int = COMMAND_TIMEOUT_S) -> str:
+        if self._cancel.is_set():
+            raise Cancelled()
+        if os.name == "nt":
+            argv = ["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+                    "-Command", command]
+            extra = {"creationflags": subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP}
+        else:
+            argv = ["sh", "-c", command]
+            extra = {"start_new_session": True}
+        env = dict(os.environ)
+        env.update({"PYTHONUNBUFFERED": "1", "CI": "1", "GIT_TERMINAL_PROMPT": "0",
+                    "PYTHONIOENCODING": "utf-8"})
+        env.pop("ANTHROPIC_API_KEY", None)  # a chave do app não vaza para o projeto
+
+        proc = subprocess.Popen(
+            argv, cwd=self.root, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT, env=env, **extra,
+        )
+        self._proc = proc
+        chunks: list[bytes] = []
+        reader = threading.Thread(target=lambda: chunks.extend(iter(lambda: proc.stdout.read(4096), b"")),
+                                  daemon=True)
+        reader.start()
+        deadline = time.monotonic() + timeout_s
+        timed_out = False
+        try:
+            while proc.poll() is None:
+                if self._cancel.is_set():
+                    _kill_tree(proc.pid)
+                    raise Cancelled()
+                if time.monotonic() > deadline:
+                    timed_out = True
+                    _kill_tree(proc.pid)
+                    break
+                time.sleep(0.05)
+            proc.wait(timeout=10)
+            reader.join(timeout=5)
+            code = proc.returncode
+        finally:
+            self._proc = None
+        output = _decode(b"".join(chunks)).strip()
+        if len(output) > MAX_OUTPUT:
+            # Para comandos, o final (onde ficam os erros) é o mais importante.
+            output = f"[início omitido: {len(output) - MAX_OUTPUT} caracteres]\n" + output[-MAX_OUTPUT:]
+        suffix = " — interrompido: tempo limite de 5 minutos" if timed_out else ""
+        return f"{output}\n[código de saída: {code}{suffix}]"
+
+
+def _decode(data: bytes) -> str:
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError:
+        return data.decode("cp1252" if os.name == "nt" else "latin-1", errors="replace")
+
+
+def _kill_tree(pid: int):
+    try:
+        parent = psutil.Process(pid)
+        procs = parent.children(recursive=True) + [parent]
+    except psutil.Error:
+        return
+    for p in procs:
+        try:
+            p.kill()
+        except psutil.Error:
+            pass
+    psutil.wait_procs(procs, timeout=3)

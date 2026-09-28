@@ -1,0 +1,60 @@
+# Análise da versão 2.0.3 e o que mudou na 3.0
+
+## Diagnóstico da 2.0.3
+
+A 2.0.3 tinha bastante infraestrutura: cerca de 7.300 linhas e 106 testes, todos passando.
+O que faz um app ser um "Codex", porém, estava incompleto:
+
+| Ponto | Situação na 2.0.3 | Efeito |
+|---|---|---|
+| Agente | Uma única chamada: envia até 60 mil caracteres de arquivos e pede à IA um JSON com os arquivos **inteiros** reescritos. | Não investiga, não roda testes, não corrige o próprio erro. Não é um agente. |
+| Limite de resposta | `max_tokens` padrão de **1024**. | Arquivos médios ou grandes não cabem; o "Corrigir erros" tende a falhar com JSON cortado. |
+| Interface | Chamadas de IA feitas na thread da janela. | A janela congela durante a resposta da IA. |
+| API na nuvem | Só pelo formato "compatível com OpenAI", sem ferramentas nem streaming. | Não usa os recursos de agente dos provedores. |
+| Custo | Estimado por "caracteres ÷ 4". | O gasto mostrado não é o real. |
+| Painel "Atividade recente" | Texto fixo ("✓ Testes executados", "✖ Erro em ui/main.py"). | Mostra informação falsa ao usuário. |
+| Escopo | Benchmark de hardware, gráficos de tokens/s, detecção de regressão, pacote de suporte, validação de Windows. | Muito código fora do objetivo principal. |
+| Build | Scripts `.bat`/`.ps1` para rodar à mão no Windows. | Não havia build automático nem instalador gerado na nuvem. |
+
+## O que foi mantido (reescrito de forma enxuta)
+
+- Confinamento de caminhos ao projeto e proibição de mexer em `.fabrica`.
+- Backup antes de alterar e Rollback. Agora cada **execução inteira** do agente vira uma
+  entrada no histórico, e qualquer uma pode ser desfeita.
+- Máscara de segredos antes de enviar à nuvem, com mais padrões: chaves `sk-ant-`,
+  `github_pat_`, Slack, senhas em `.env`/JSON/YAML.
+- Chave de API no cofre do Windows (`keyring`).
+- Suporte a modelo local (Ollama/LM Studio) e limite de gasto diário.
+- Escrita atômica das configurações.
+
+## O que é novo na 3.0
+
+1. **Agente de verdade**, em ciclo com ferramentas:
+   - ferramentas: `list_dir`, `read_file`, `search`, `write_file`, `edit_file` (troca de
+     trecho, preservando as quebras de linha do Windows) e `run_command` (PowerShell, com
+     limite de 5 minutos, cancelável, encerrando a árvore de processos);
+   - o mesmo ciclo funciona com o Claude e com modelos locais.
+2. **Claude nativo**, pelo SDK oficial `anthropic`:
+   - respostas em tempo real;
+   - cache de prompt, que reduz o custo das etapas seguintes;
+   - esforço `high`;
+   - troca automática de modelo se um pedido for recusado (`fallbacks`);
+   - repetição automática quando a API está ocupada;
+   - tokens e custo reais.
+3. **Janela que não trava**: o agente roda em segundo plano, com botão **Parar**.
+4. **Permissões**: pergunta antes de editar ou rodar comandos, mostrando o conteúdo. O
+   **Modo automático** faz tudo sem perguntar.
+5. **`AGENTS.md`**: instruções por projeto, como no Codex e no Claude Code.
+6. **Build automático** (GitHub Actions):
+   - testes no Windows e no Linux;
+   - `.exe` com PyInstaller e verificação de que ele abre;
+   - instalador em português (Inno Setup) sem exigir administrador;
+   - publicação em Releases ao criar uma tag.
+
+## Próximos passos sugeridos
+
+- Ícone próprio do app, que ainda não existe; é preciso criar um arquivo `.ico`.
+- Assinatura digital do instalador, para evitar o alerta "Windows protegeu o computador".
+- Visualizar o diff dentro do app antes de aprovar uma edição (hoje o texto antes/depois
+  aparece na janela de permissão).
+- Salvar as conversas para retomá-las depois.

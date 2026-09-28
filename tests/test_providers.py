@@ -1,0 +1,137 @@
+import json
+from types import SimpleNamespace
+
+from fabrica.core.redaction import MASK, redact
+from fabrica.providers.anthropic_provider import AnthropicProvider, request_options, usage_cost
+from fabrica.providers.local_provider import LocalProvider
+
+
+# ---------------------------------------------------------------- Claude
+
+class FakeStream:
+    def __init__(self, message, events):
+        self.message, self.events = message, events
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def __iter__(self):
+        return iter(self.events)
+
+    def get_final_message(self):
+        return self.message
+
+
+class FakeAnthropicClient:
+    def __init__(self, message, events):
+        self.calls = []
+        outer = self
+
+        class Messages:
+            def stream(self, **kwargs):
+                outer.calls.append(kwargs)
+                return FakeStream(message, events)
+
+        self.beta = SimpleNamespace(messages=Messages())
+
+
+def test_anthropic_turn_with_tool_call():
+    usage = SimpleNamespace(input_tokens=100, output_tokens=50,
+                            cache_read_input_tokens=1000, cache_creation_input_tokens=0)
+    content = [
+        SimpleNamespace(type="text", text="Vou ler."),
+        SimpleNamespace(type="tool_use", id="t1", name="read_file", input={"path": "a.py"}),
+    ]
+    message = SimpleNamespace(content=content, stop_reason="tool_use", usage=usage)
+    client = FakeAnthropicClient(message, [SimpleNamespace(type="text", text="Vou ler.")])
+    provider = AnthropicProvider("", "claude-opus-5", "sistema", client=client)
+    provider.add_user("oi")
+    streamed = []
+    turn = provider.run_turn(streamed.append, lambda: False)
+
+    assert streamed == ["Vou ler."]
+    assert turn.stop == "tool_use" and turn.tool_calls[0].args == {"path": "a.py"}
+    assert turn.input_tokens == 1100
+    kwargs = client.calls[0]
+    assert kwargs["fallbacks"] == "default" and kwargs["cache_control"] == {"type": "ephemeral"}
+    assert any(t.get("eager_input_streaming") for t in kwargs["tools"])
+    provider.add_tool_results([("t1", "conteúdo", False)])
+    assert provider.messages[-1]["content"][0]["tool_use_id"] == "t1"
+
+
+def test_request_options_per_model():
+    assert "fallbacks" not in request_options("claude-sonnet-5")
+    assert "output_config" not in request_options("claude-haiku-4-5")
+
+
+def test_usage_cost():
+    usage = SimpleNamespace(input_tokens=1_000_000, output_tokens=1_000_000,
+                            cache_read_input_tokens=0, cache_creation_input_tokens=0)
+    assert usage_cost("claude-opus-5", usage) == 30.0
+
+
+# ---------------------------------------------------------------- Local
+
+class FakeResponse:
+    status_code = 200
+    text = ""
+
+    def __init__(self, chunks):
+        self.lines = [f"data: {json.dumps(c)}" for c in chunks] + ["data: [DONE]"]
+
+    def iter_lines(self, decode_unicode=True):
+        return iter(self.lines)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+
+class FakeSession:
+    def __init__(self, chunks):
+        self.chunks, self.payloads = chunks, []
+
+    def post(self, url, json=None, stream=False, timeout=None):
+        self.payloads.append(json)
+        return FakeResponse(self.chunks)
+
+
+def test_local_provider_assembles_streamed_tool_call():
+    chunks = [
+        {"choices": [{"delta": {"content": "Lendo"}}]},
+        {"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "c1",
+                                                "function": {"name": "read_file", "arguments": '{"pa'}}]}}]},
+        {"choices": [{"delta": {"tool_calls": [{"index": 0, "function": {"arguments": 'th": "a.py"}'}}]},
+                      "finish_reason": "tool_calls"}]},
+        {"choices": [], "usage": {"prompt_tokens": 12, "completion_tokens": 3}},
+    ]
+    session = FakeSession(chunks)
+    provider = LocalProvider("http://x/v1", "qwen", "sistema", session=session)
+    provider.add_user("oi")
+    turn = provider.run_turn(lambda t: None, lambda: False)
+    assert turn.text == "Lendo" and turn.stop == "tool_use"
+    assert turn.tool_calls[0].args == {"path": "a.py"} and turn.tool_calls[0].id == "c1"
+    assert turn.input_tokens == 12
+    assert provider.messages[-1]["tool_calls"][0]["function"]["name"] == "read_file"
+    provider.add_tool_results([("c1", "print()", False)])
+    assert provider.messages[-1] == {"role": "tool", "tool_call_id": "c1", "content": "print()"}
+    provider.truncate_history(0)
+    assert provider.messages[0]["role"] == "system" and len(provider.messages) == 1
+
+
+# ---------------------------------------------------------------- Segredos
+
+def test_redaction():
+    text = ("ANTHROPIC_API_KEY=sk-ant-api03-abcdefghijklmnopqrstuv\n"
+            "token: ghp_abcdefghijklmnopqrstuvwxyz123456\n"
+            'password = "minhaSenhaForte"\n'
+            "nome = 'Maria'\n")
+    masked, count = redact(text)
+    assert count >= 3
+    assert "abcdefghijklmnop" not in masked and "minhaSenhaForte" not in masked
+    assert "nome = 'Maria'" in masked and MASK in masked

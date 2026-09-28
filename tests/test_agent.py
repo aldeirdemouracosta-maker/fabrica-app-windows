@@ -1,70 +1,133 @@
-
-from pathlib import Path
-import tempfile
-
-from app.agent.proposal import parse_proposal, ProposalError
-from app.agent.transaction import ChangeTransaction, TransactionError
-from app.agent.context_builder import ContextBuilder
+from fabrica.agent.agent import Agent, Callbacks, system_prompt
+from fabrica.core.usage import UsageLedger
+from fabrica.providers.base import Provider, ProviderError, ToolCall, Turn
 
 
-def test_parse_valid_proposal():
-    p = parse_proposal('{"summary":"x","changes":[{"path":"a.py","content":"print(2)\\n","reason":"r"}]}')
-    assert p.summary == "x"
-    assert p.changes[0].path == "a.py"
+class ScriptedProvider(Provider):
+    """Provedor falso que devolve voltas pré-definidas e guarda o que recebeu."""
+
+    def __init__(self, turns, is_cloud=True):
+        self.turns = list(turns)
+        self.is_cloud = is_cloud
+        self.model = "claude-opus-5"
+        self.history = []
+
+    def add_user(self, text):
+        self.history.append(("user", text))
+
+    def run_turn(self, on_text, should_stop):
+        turn = self.turns.pop(0)
+        if isinstance(turn, Exception):
+            raise turn
+        on_text(turn.text)
+        self.history.append(("assistant", turn))
+        return turn
+
+    def add_tool_results(self, results):
+        self.history.append(("tools", results))
+
+    def history_len(self):
+        return len(self.history)
+
+    def truncate_history(self, length):
+        del self.history[length:]
 
 
-def test_transaction_apply_and_rollback():
-    with tempfile.TemporaryDirectory() as td:
-        root = Path(td)
-        f = root / "a.py"
-        f.write_text("print(1)\n", encoding="utf-8")
-
-        proposal = parse_proposal(
-            '{"summary":"change","changes":[{"path":"a.py","content":"print(2)\\n"}]}'
-        )
-        tx = ChangeTransaction(root)
-        diff = tx.preview(proposal.changes)
-        assert "-print(1)" in diff
-        assert "+print(2)" in diff
-
-        txid = tx.apply(proposal.changes, proposal.summary)
-        assert f.read_text(encoding="utf-8") == "print(2)\n"
-
-        tx.rollback(txid)
-        assert f.read_text(encoding="utf-8") == "print(1)\n"
+def call(name, **args):
+    return ToolCall(id=f"id-{name}", name=name, args=args)
 
 
-def test_transaction_blocks_escape():
-    with tempfile.TemporaryDirectory() as td:
-        root = Path(td) / "proj"
-        root.mkdir()
-        tx = ChangeTransaction(root)
-        try:
-            tx.validate_relative_path("../escape.txt")
-        except TransactionError:
-            pass
-        else:
-            raise AssertionError("Path traversal deveria ser bloqueado")
+def test_agent_edits_runs_and_finishes(tmp_path):
+    (tmp_path / "app.py").write_text("print('ola')\n", encoding="utf-8")
+    provider = ScriptedProvider([
+        Turn(tool_calls=[call("read_file", path="app.py")], stop="tool_use", cost_usd=0.01),
+        Turn(tool_calls=[call("edit_file", path="app.py", old_text="ola", new_text="olá")],
+             stop="tool_use", cost_usd=0.01),
+        Turn(text="Pronto: corrigi o acento.", stop="end", cost_usd=0.01),
+    ])
+    texts = []
+    agent = Agent(provider, tmp_path, Callbacks(on_text=texts.append), ledger=UsageLedger(tmp_path / "l.json"))
+    result = agent.run("corrija o acento")
+
+    assert result.error is None and not result.stopped
+    assert result.final_text == "Pronto: corrigi o acento."
+    assert result.changed_files == ["app.py"]
+    assert result.change_id is not None
+    assert (tmp_path / "app.py").read_text(encoding="utf-8") == "print('olá')\n"
+    assert round(result.cost_usd, 2) == 0.03
+    tool_results = [h[1] for h in provider.history if h[0] == "tools"]
+    assert "print('ola')" in tool_results[0][0][1]
 
 
-def test_transaction_blocks_fabrica():
-    with tempfile.TemporaryDirectory() as td:
-        root = Path(td)
-        tx = ChangeTransaction(root)
-        try:
-            tx.validate_relative_path(".fabrica/config.json")
-        except TransactionError:
-            pass
-        else:
-            raise AssertionError(".fabrica deveria ser protegida")
+def test_denied_action_is_reported_to_model(tmp_path):
+    provider = ScriptedProvider([
+        Turn(tool_calls=[call("run_command", command="del *")], stop="tool_use"),
+        Turn(text="Ok, não vou rodar.", stop="end"),
+    ])
+    agent = Agent(provider, tmp_path, Callbacks(approve=lambda name, args: False))
+    result = agent.run("apague tudo")
+    tools = [h[1] for h in provider.history if h[0] == "tools"][0]
+    assert tools[0][2] is True and "recusou" in tools[0][1]
+    assert result.change_id is None
 
 
-def test_context_builder_reads_text_files():
-    with tempfile.TemporaryDirectory() as td:
-        root = Path(td)
-        (root / "main.py").write_text("def hello():\\n    return 'oi'\\n", encoding="utf-8")
-        (root / "binary.bin").write_bytes(b"\\x00\\x01\\x02")
-        ctx = ContextBuilder().build(root, "hello")
-        assert "FILE: main.py" in ctx
-        assert "def hello" in ctx
-        assert "binary.bin" not in ctx
+def test_secrets_are_masked_for_cloud(tmp_path):
+    (tmp_path / ".env").write_text("API_KEY=abcdef1234567890\n", encoding="utf-8")
+    provider = ScriptedProvider([
+        Turn(tool_calls=[call("read_file", path=".env")], stop="tool_use"),
+        Turn(text="ok", stop="end"),
+    ])
+    Agent(provider, tmp_path).run("leia o .env")
+    sent = [h[1] for h in provider.history if h[0] == "tools"][0][0][1]
+    assert "abcdef1234567890" not in sent
+
+
+def test_invalid_tool_input_returns_error(tmp_path):
+    provider = ScriptedProvider([
+        Turn(tool_calls=[ToolCall("x", "write_file", {"path": "a.txt"})], stop="tool_use"),
+        Turn(text="ok", stop="end"),
+    ])
+    Agent(provider, tmp_path).run("crie")
+    tools = [h[1] for h in provider.history if h[0] == "tools"][0]
+    assert tools[0][2] is True and "content" in tools[0][1]
+    assert not (tmp_path / "a.txt").exists()
+
+
+def test_api_error_keeps_change_id_for_rollback(tmp_path):
+    provider = ScriptedProvider([
+        Turn(tool_calls=[call("write_file", path="n.txt", content="x")], stop="tool_use"),
+        ProviderError("Sem conexão"),
+    ])
+    result = Agent(provider, tmp_path).run("crie")
+    assert result.error == "Sem conexão"
+    assert result.changed_files == ["n.txt"] and result.change_id
+    assert provider.history == []  # histórico volta ao ponto anterior
+
+
+def test_budget_blocks_cloud_calls(tmp_path):
+    ledger = UsageLedger(tmp_path / "l.json")
+    ledger.record("claude-opus-5", 10, 10, 5.0)
+    provider = ScriptedProvider([Turn(text="nunca", stop="end")])
+    result = Agent(provider, tmp_path, ledger=ledger, daily_budget_usd=1.0).run("oi")
+    assert "Limite diário" in result.error
+
+
+def test_stop_from_callback(tmp_path):
+    provider = ScriptedProvider([
+        Turn(tool_calls=[call("run_command", command="echo 1")], stop="tool_use"),
+    ])
+    holder = {}
+
+    def approve(name, args):
+        holder["agent"].stop()
+        return True
+
+    agent = Agent(provider, tmp_path, Callbacks(approve=approve))
+    holder["agent"] = agent
+    result = agent.run("rode")
+    assert result.stopped
+
+
+def test_system_prompt_includes_project_instructions(tmp_path):
+    (tmp_path / "AGENTS.md").write_text("Use tabs.", encoding="utf-8")
+    assert "Use tabs." in system_prompt(tmp_path)

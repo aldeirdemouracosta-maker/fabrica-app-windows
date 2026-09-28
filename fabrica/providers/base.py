@@ -1,0 +1,51 @@
+"""Interface comum dos provedores de IA usados pelo agente."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Callable
+
+
+@dataclass
+class ToolCall:
+    id: str
+    name: str
+    args: object          # normalmente dict; pode vir inválido da IA
+
+
+@dataclass
+class Turn:
+    text: str = ""
+    tool_calls: list[ToolCall] = field(default_factory=list)
+    # end | tool_use | max_tokens | refusal | pause
+    stop: str = "end"
+    input_tokens: int = 0
+    output_tokens: int = 0
+    cost_usd: float = 0.0
+
+
+class ProviderError(RuntimeError):
+    """Erro já traduzido para o usuário."""
+
+
+class Provider:
+    name = "provedor"
+    model = ""
+    is_cloud = False
+
+    def add_user(self, text: str):
+        raise NotImplementedError
+
+    def run_turn(self, on_text: Callable[[str], None], should_stop: Callable[[], bool]) -> Turn:
+        """Pede a próxima resposta, transmitindo o texto; registra a resposta no histórico."""
+        raise NotImplementedError
+
+    def add_tool_results(self, results: list[tuple[str, str, bool]]):
+        """results: (id da chamada, saída, é_erro)."""
+        raise NotImplementedError
+
+    def history_len(self) -> int:
+        raise NotImplementedError
+
+    def truncate_history(self, length: int):
+        raise NotImplementedError
