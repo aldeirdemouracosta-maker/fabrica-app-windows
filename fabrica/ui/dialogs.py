@@ -26,7 +26,7 @@ class SettingsDialog(QDialog):
         which = QGroupBox("Qual IA o agente usa")
         wl = QVBoxLayout(which)
         self.use_claude = QRadioButton("Claude (Anthropic) — o mais capaz; pago por uso")
-        self.use_cloud = QRadioButton("Outra API na nuvem — Google Gemini (tem plano gratuito), OpenAI, OpenRouter, Groq")
+        self.use_cloud = QRadioButton("Outra API na nuvem — Gemini (plano gratuito), OpenAI, OpenRouter, Groq")
         self.use_local = QRadioButton("Modelo local — Ollama / LM Studio (grátis, sem internet)")
         group = QButtonGroup(self)
         for rb in (self.use_claude, self.use_cloud, self.use_local):
@@ -64,6 +64,7 @@ class SettingsDialog(QDialog):
         self.cloud_link = QLabel()
         self.cloud_link.setOpenExternalLinks(True)
         self.cloud_link.setObjectName("muted")
+        self.cloud_link.setWordWrap(True)
         fetch = QPushButton("Buscar modelos")
         fetch.clicked.connect(self._fetch_cloud_models)
         model_row = QHBoxLayout()
@@ -101,7 +102,7 @@ class SettingsDialog(QDialog):
         # --- Segurança e custo
         safety = QGroupBox("Segurança e custo")
         sf = QFormLayout(safety)
-        self.redact = QCheckBox("Mascarar senhas e chaves antes de enviar para a nuvem")
+        self.redact = QCheckBox("Mascarar senhas e chaves antes de enviar à nuvem")
         self.redact.setChecked(settings.redact_secrets)
         self.budget = QDoubleSpinBox()
         self.budget.setRange(0, 1000)
@@ -148,7 +149,8 @@ class SettingsDialog(QDialog):
 
     @staticmethod
     def _link(url: str) -> QLabel:
-        lbl = QLabel(f'<a href="{url}">Criar uma chave de API</a> — guardada no Gerenciador de Credenciais do Windows.')
+        lbl = QLabel(f'<a href="{url}">Criar uma chave de API</a> — guardada no cofre do Windows.')
+        lbl.setWordWrap(True)
         lbl.setOpenExternalLinks(True)
         lbl.setObjectName("muted")
         return lbl
@@ -175,7 +177,7 @@ class SettingsDialog(QDialog):
         url = KEY_LINKS.get(service)
         extra = " O Gemini tem plano gratuito com limite de uso por minuto/dia." if service == "Google Gemini" else ""
         self.cloud_link.setText((f'<a href="{url}">Criar uma chave de API</a> — ' if url else "")
-                                + "guardada no Gerenciador de Credenciais do Windows." + extra)
+                                + "guardada no cofre do Windows." + extra)
 
     def _show_sections(self):
         self.claude_box.setVisible(self.use_claude.isChecked())
