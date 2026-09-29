@@ -123,6 +123,7 @@ def describe_load(m: dict) -> str:
 
 _THOUGHT_TAGS = re.compile(r"</?(thought|think|thinking)>", re.I)
 MAX_RATE_RETRIES = 4
+RETRY_STATUS = {429, 500, 502, 503, 504}
 
 
 def _retry_delay(resp) -> float:
@@ -159,12 +160,18 @@ class LocalProvider(Provider):
     def run_turn(self, on_text: Callable[[str], None], should_stop: Callable[[], bool]) -> Turn:
         resp = self._post()
         for attempt in range(MAX_RATE_RETRIES):
-            if resp.status_code != 429:
+            if resp.status_code not in RETRY_STATUS:
                 break
-            # Limite por minuto (comum no plano gratuito): espera e tenta de novo sozinho.
-            wait = _retry_delay(resp)
+            # 429 = limite por minuto (comum no plano gratuito); 5xx = serviço sobrecarregado.
+            # Nos dois casos costuma passar sozinho: espera e tenta de novo.
+            if resp.status_code == 429:
+                wait = _retry_delay(resp)
+                reason = f"Limite de uso do {self.label} atingido"
+            else:
+                wait = min(90.0, 10.0 * (2 ** attempt))
+                reason = f"{self.label} sobrecarregado no momento (erro {resp.status_code})"
             resp.close()
-            self.notify(f"Limite de uso do {self.label} atingido; aguardando {wait:.0f} s para continuar "
+            self.notify(f"{reason}; aguardando {wait:.0f} s para continuar "
                         f"(tentativa {attempt + 1} de {MAX_RATE_RETRIES})…")
             end = time.monotonic() + wait
             while time.monotonic() < end:
@@ -186,6 +193,10 @@ class LocalProvider(Provider):
             if resp.status_code == 429:
                 raise ProviderError(f"Limite de uso {where} atingido mesmo após esperar. Aguarde alguns "
                                     "minutos (ou até amanhã, se for o limite diário) e envie 'continue'.")
+            if resp.status_code in (500, 502, 503, 504):
+                raise ProviderError(f"O {self.label} continua sobrecarregado (erro {resp.status_code}). Isso é do "
+                                    "lado do serviço e costuma passar em alguns minutos: aguarde e envie 'continue', "
+                                    "ou escolha outro modelo em Configurações.")
             if resp.status_code == 404:
                 raise ProviderError(
                     f"Modelo '{self.model}' não encontrado ou não está mais disponível. Em Configurações, "

@@ -243,3 +243,39 @@ def test_rate_limit_waits_and_retries():
     assert turn.stop == "end" and S.calls == 2
     assert "aguardando 7 s" in notes[0]
     assert "".join(shown) == "penseiPronto"
+
+
+def test_overloaded_503_is_retried():
+    class Resp503:
+        status_code = 503
+        headers = {}
+        text = '{"error": {"code": 503, "message": "high demand"}}'
+
+        def close(self):
+            pass
+
+    ok = FakeResponse([{"choices": [{"delta": {"content": "ok"}, "finish_reason": "stop"}]}])
+
+    class S:
+        headers = {}
+        calls = 0
+
+        def post(self, *a, **k):
+            S.calls += 1
+            return Resp503() if S.calls < 3 else ok
+
+    p = LocalProvider("https://g/v1beta/openai", "m", "s", session=S(), api_key="k", label="Google Gemini")
+    notes = []
+    p.sleep = lambda sec: None
+    p.notify = notes.append
+    import fabrica.providers.local_provider as lp
+    real = lp.time.monotonic
+    clock = [0.0]
+    lp.time.monotonic = lambda: clock.__setitem__(0, clock[0] + 5) or clock[0]
+    try:
+        p.add_user("oi")
+        turn = p.run_turn(lambda t: None, lambda: False)
+    finally:
+        lp.time.monotonic = real
+    assert turn.text == "ok" and S.calls == 3
+    assert "sobrecarregado" in notes[0] and "erro 503" in notes[0]
