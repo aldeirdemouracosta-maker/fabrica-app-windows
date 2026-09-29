@@ -279,3 +279,32 @@ def test_overloaded_503_is_retried():
         lp.time.monotonic = real
     assert turn.text == "ok" and S.calls == 3
     assert "sobrecarregado" in notes[0] and "erro 503" in notes[0]
+
+
+def test_daily_quota_stops_immediately():
+    import pytest
+    from fabrica.providers.base import ProviderError
+
+    class Resp429:
+        status_code = 429
+        headers = {}
+        text = ('{"error": {"code": 429, "details": [{"violations": [{"quotaId": '
+                '"GenerateRequestsPerDayPerProjectPerModel-FreeTier"}]}, {"retryDelay": "59s"}]}}')
+
+        def close(self):
+            pass
+
+    class S:
+        headers = {}
+        calls = 0
+
+        def post(self, *a, **k):
+            S.calls += 1
+            return Resp429()
+
+    p = LocalProvider("https://g/v1beta/openai", "gemini-x", "s", session=S(), api_key="k", label="Google Gemini")
+    p.sleep = lambda sec: None
+    p.add_user("oi")
+    with pytest.raises(ProviderError) as e:
+        p.run_turn(lambda t: None, lambda: False)
+    assert "cota diária" in str(e.value) and S.calls == 1

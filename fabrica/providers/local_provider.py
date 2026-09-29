@@ -136,6 +136,11 @@ def _retry_delay(resp) -> float:
     return max(2.0, min(90.0, float(m.group(1)))) if m else 30.0
 
 
+def _daily_quota(body: str) -> bool:
+    """O Gemini informa qual cota estourou; 'PerDay' é a diária, que só volta no dia seguinte."""
+    return bool(re.search(r"per\s*day|perday|daily", body, re.I))
+
+
 class LocalProvider(Provider):
     is_cloud = False
 
@@ -165,6 +170,13 @@ class LocalProvider(Provider):
             # 429 = limite por minuto (comum no plano gratuito); 5xx = serviço sobrecarregado.
             # Nos dois casos costuma passar sozinho: espera e tenta de novo.
             if resp.status_code == 429:
+                if _daily_quota(resp.text or ""):
+                    resp.close()
+                    raise ProviderError(
+                        f"A cota diária gratuita do modelo '{self.model}' no {self.label} acabou. "
+                        "Esperar alguns segundos não resolve: ela volta amanhã. Para continuar hoje, "
+                        "escolha outro modelo em Configurações > Buscar modelos (cada modelo tem a própria "
+                        "cota, ex.: um Flash-Lite) ou use o modelo local.")
                 wait = _retry_delay(resp)
                 reason = f"Limite de uso do {self.label} atingido"
             else:
