@@ -308,3 +308,19 @@ def test_daily_quota_stops_immediately():
     with pytest.raises(ProviderError) as e:
         p.run_turn(lambda t: None, lambda: False)
     assert "cota diária" in str(e.value) and S.calls == 1
+
+
+def test_old_tool_outputs_are_compacted_before_sending():
+    session = FakeSession([{"choices": [{"delta": {"content": "ok"}, "finish_reason": "stop"}]}])
+    p = LocalProvider("http://x/v1", "m", "s", session=session)
+    p.add_user("oi")
+    for i in range(10):
+        p.messages.append({"role": "assistant", "content": None, "tool_calls": [
+            {"id": f"c{i}", "type": "function", "function": {"name": "read_file", "arguments": "{}"}}]})
+        p.add_tool_results([(f"c{i}", "x" * 5000, False)])
+    p.run_turn(lambda t: None, lambda: False)
+    sent = [m["content"] for m in session.payloads[0]["messages"] if m["role"] == "tool"]
+    assert len(sent) == 10
+    assert all(len(c) < 800 and "resumida" in c for c in sent[:4])
+    assert all(len(c) == 5000 for c in sent[4:])
+    assert all(len(m["content"]) == 5000 for m in p.messages if m.get("role") == "tool")  # histórico intacto

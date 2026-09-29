@@ -123,6 +123,8 @@ def describe_load(m: dict) -> str:
 
 _THOUGHT_TAGS = re.compile(r"</?(thought|think|thinking)>", re.I)
 MAX_RATE_RETRIES = 4
+KEEP_FULL_TOOL_RESULTS = 6   # saídas de ferramenta mais recentes enviadas completas
+COMPACT_TO = 600
 RETRY_STATUS = {429, 500, 502, 503, 504}
 
 
@@ -284,10 +286,27 @@ class LocalProvider(Provider):
                     input_tokens=usage.get("prompt_tokens", 0) or 0,
                     output_tokens=usage.get("completion_tokens", 0) or 0)
 
+    def _compact_messages(self) -> list:
+        """
+        Economia de tokens: saídas de ferramenta antigas (leituras, comandos) vão resumidas.
+        As mais recentes seguem completas; o histórico guardado não muda.
+        """
+        tool_idx = [i for i, m in enumerate(self.messages) if m.get("role") == "tool"]
+        old = set(tool_idx[:-KEEP_FULL_TOOL_RESULTS])
+        out = []
+        for i, m in enumerate(self.messages):
+            content = m.get("content") or ""
+            if i in old and len(content) > COMPACT_TO:
+                m = {**m, "content": content[:COMPACT_TO]
+                     + f"\n... [saída antiga resumida para economizar: {len(content) - COMPACT_TO} caracteres "
+                       "omitidos; leia de novo se precisar]"}
+            out.append(m)
+        return out
+
     def _post(self):
         payload = {
             "model": self.model,
-            "messages": self.messages,
+            "messages": self._compact_messages(),
             "tools": _tools(),
             "stream": True,
             "temperature": 0.2,
