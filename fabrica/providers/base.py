@@ -49,3 +49,22 @@ class Provider:
 
     def truncate_history(self, length: int):
         raise NotImplementedError
+
+    # Salvar/retomar: a conversa vira JSON puro e volta depois (mesmo após desligar o PC).
+    def export_messages(self) -> list:
+        return _jsonable(getattr(self, "messages", []))
+
+    def import_messages(self, messages: list):
+        self.messages = list(messages)
+
+
+def _jsonable(value):
+    if hasattr(value, "model_dump"):  # blocos de conteúdo do SDK da Anthropic
+        return _jsonable(value.model_dump(mode="json", exclude_none=True))
+    if isinstance(value, dict):
+        return {k: _jsonable(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_jsonable(v) for v in value]
+    if isinstance(value, (str, int, float, bool)) or value is None:
+        return value
+    return str(value)

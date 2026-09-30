@@ -138,6 +138,48 @@ def _retry_delay(resp) -> float:
     return max(2.0, min(90.0, float(m.group(1)))) if m else 30.0
 
 
+_TOOL_NAMES = {s["name"] for s in TOOL_SPECS}
+
+
+def _tool_calls_from_text(text: str) -> list[tuple[str, dict]]:
+    """Recupera chamadas escritas como JSON no texto: {"name": ..., "arguments": {...}}."""
+    body = text.strip()
+    fence = re.search(r"```(?:json)?\s*(.+?)```", body, re.S)
+    if fence:
+        body = fence.group(1).strip()
+    if not body.startswith(("{", "[")):
+        return []
+    try:
+        data = json.loads(body)
+    except ValueError:
+        # Vários objetos seguidos, um por linha.
+        data = []
+        for line in body.splitlines():
+            line = line.strip().rstrip(",")
+            if line.startswith("{"):
+                try:
+                    data.append(json.loads(line))
+                except ValueError:
+                    return []
+    items = data if isinstance(data, list) else [data]
+    out = []
+    for item in items:
+        if not isinstance(item, dict):
+            return []
+        fn = item.get("function") if isinstance(item.get("function"), dict) else item
+        name = fn.get("name")
+        args = fn.get("arguments", fn.get("parameters", {}))
+        if isinstance(args, str):
+            try:
+                args = json.loads(args)
+            except ValueError:
+                return []
+        if name not in _TOOL_NAMES or not isinstance(args, dict):
+            return []
+        out.append((name, args))
+    return out
+
+
 def _daily_quota(body: str) -> bool:
     """O Gemini informa qual cota estourou; 'PerDay' é a diária, que só volta no dia seguinte."""
     return bool(re.search(r"per\s*day|perday|daily", body, re.I))
@@ -270,6 +312,15 @@ class LocalProvider(Provider):
             tool_calls.append(ToolCall(slot["id"] or f"call_{i}", slot["name"], args))
 
         text = "".join(text_parts)
+        if not tool_calls:
+            # Modelos pequenos (ex.: qwen2.5-coder:3b) às vezes escrevem a chamada como texto JSON.
+            recovered = _tool_calls_from_text(text)
+            if recovered:
+                for i, (name, args) in enumerate(recovered):
+                    raw = json.dumps(args, ensure_ascii=False)
+                    calls[i] = {"id": f"txt_{len(self.messages)}_{i}", "name": name, "arguments": raw, "extra": {}}
+                    tool_calls.append(ToolCall(calls[i]["id"], name, args))
+                text = ""
         assistant = {"role": "assistant", "content": text or None}
         if tool_calls:
             assistant["tool_calls"] = [{
@@ -334,3 +385,9 @@ class LocalProvider(Provider):
 
     def truncate_history(self, length: int):
         del self.messages[max(1, length):]
+
+    def export_messages(self) -> list:
+        return super().export_messages()[1:]  # o prompt de sistema é refeito ao retomar
+
+    def import_messages(self, messages: list):
+        self.messages = self.messages[:1] + [m for m in messages if m.get("role") != "system"]

@@ -324,3 +324,23 @@ def test_old_tool_outputs_are_compacted_before_sending():
     assert all(len(c) < 800 and "resumida" in c for c in sent[:4])
     assert all(len(c) == 5000 for c in sent[4:])
     assert all(len(m["content"]) == 5000 for m in p.messages if m.get("role") == "tool")  # histórico intacto
+
+
+def test_tool_call_written_as_text_is_recovered():
+    text = '{\n  "name": "read_file",\n  "arguments": {\n    "path": "tatu-escavador-3/main.py"\n  }\n}'
+    session = FakeSession([{"choices": [{"delta": {"content": text}, "finish_reason": "stop"}]}])
+    p = LocalProvider("http://x/v1", "qwen2.5-coder:3b", "s", session=session)
+    p.add_user("oi")
+    turn = p.run_turn(lambda t: None, lambda: False)
+    assert turn.stop == "tool_use"
+    assert turn.tool_calls[0].name == "read_file"
+    assert turn.tool_calls[0].args == {"path": "tatu-escavador-3/main.py"}
+    assert p.messages[-1]["tool_calls"][0]["function"]["name"] == "read_file"
+
+
+def test_plain_text_is_not_mistaken_for_tool_call():
+    from fabrica.providers.local_provider import _tool_calls_from_text
+    assert _tool_calls_from_text("O projeto está pronto.") == []
+    assert _tool_calls_from_text('{"name": "apagar_tudo", "arguments": {}}') == []
+    fenced = '```json\n{"name": "list_dir", "arguments": {"path": "."}}\n```'
+    assert _tool_calls_from_text(fenced) == [("list_dir", {"path": "."})]

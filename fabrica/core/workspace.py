@@ -118,6 +118,33 @@ def export_zip(project_root: Path, dest_zip: Path) -> tuple[Path, int]:
     return dest_zip, count
 
 
+BUILD_DIRS = ("dist", "build", "out", "release", "bin/Release", "target/release", "publish")
+
+
+def build_output(project_root: Path) -> Path | None:
+    """Pasta com o aplicativo construído (a mais recente), se houver."""
+    root = Path(project_root)
+    found = [root / d for d in BUILD_DIRS if (root / d).is_dir() and any((root / d).iterdir())]
+    return max(found, key=lambda p: p.stat().st_mtime) if found else None
+
+
+def zip_folder(folder: Path, dest_zip: Path, arc_root: str) -> tuple[Path, int]:
+    """Compacta uma pasta inteira (ex.: dist/ com o app pronto)."""
+    folder = Path(folder).resolve()
+    dest_zip = Path(dest_zip)
+    count = 0
+    with zipfile.ZipFile(dest_zip, "w", zipfile.ZIP_DEFLATED) as zf:
+        for dirpath, dirnames, filenames in os.walk(folder):
+            dirnames[:] = sorted(d for d in dirnames if d != "__pycache__")
+            for fname in sorted(filenames):
+                path = Path(dirpath) / fname
+                if path.resolve() == dest_zip.resolve():
+                    continue
+                zf.write(path, Path(arc_root) / path.relative_to(folder))
+                count += 1
+    return dest_zip, count
+
+
 @dataclass
 class ProjectInfo:
     root: Path
