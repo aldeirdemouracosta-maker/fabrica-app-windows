@@ -29,7 +29,14 @@ class Dependency:
 
     @property
     def outdated(self) -> bool:
-        return bool(self.pinned and self.latest and _vkey(self.pinned) < _vkey(self.latest))
+        """Versão fixa antiga, ou faixa que não alcança a nova versão principal (ex.: ^1.2 com 2.0 lançada).
+        Faixas abertas (>=) já instalam a mais recente."""
+        if not (self.pinned and self.latest and _vkey(self.pinned) < _vkey(self.latest)):
+            return False
+        spec = self.spec.strip()
+        if re.match(r"^(==|v?\d)", spec):
+            return True
+        return not spec.startswith(">") and _vkey(self.pinned)[0] < _vkey(self.latest)[0]
 
 
 def _vkey(v: str) -> tuple:

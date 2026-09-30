@@ -90,7 +90,7 @@ def test_security_ignores_safe_code(tmp_path):
 def test_dependencies_versions_and_vulnerabilities(tmp_path):
     (tmp_path / "requirements.txt").write_text("requests==2.20.0\nflask>=3.0  # web\n-e .\n", encoding="utf-8")
     (tmp_path / "package.json").write_text(json.dumps(
-        {"dependencies": {"lodash": "^4.17.4", "local": "file:../x"}, "devDependencies": {"jest": "~29.0.0"}}))
+        {"dependencies": {"lodash": "^3.10.1", "local": "file:../x"}, "devDependencies": {"jest": "~29.0.0"}}))
     http = Http({
         "pypi.org/pypi/requests": {"info": {"version": "2.32.3", "license": "Apache-2.0"}},
         "pypi.org/pypi/flask": {"info": {"version": "3.0.0", "license_expression": "BSD-3-Clause"}},

@@ -31,6 +31,7 @@ from fabrica.providers.base import ProviderError
 from fabrica.ui import theme
 from fabrica.ui.dialogs import SettingsDialog
 from fabrica.ui.editor import EditorTabs
+from fabrica.ui.pages import SUGGEST_PROMPT, FeaturePages
 from fabrica.ui.tasks import Background
 from fabrica.ui.widgets import Banner, Card, ScoreRing, StatusRow, dot_label
 from fabrica.ui.worker import AgentWorker
@@ -53,12 +54,15 @@ QUICK_ACTIONS = {
                        "sem remover funcionalidades. Mostre o que mudou.",
     "Explicar código": "Explique de forma didática o arquivo {file}: o que faz, como funciona, riscos e "
                        "pontos de melhoria. Não altere arquivos.",
+    "Sugestões": SUGGEST_PROMPT,
 }
+READ_ONLY_ACTIONS = {"Analisar projeto", "Explicar código", "Sugestões"}
 NAV = [
     ("inicio", "⌂", "Início"), ("projeto", "▤", "Projeto"), ("conclusao", "◔", "Conclusão"),
-    ("agente", "✦", "Agente IA"), ("seguranca", "⛨", "Execução Segura"), ("alteracoes", "↺", "Alterações"),
-    ("editor", "⌨", "Editor de Código"), ("gates", "✓", "Gates e Testes"), ("sistema", "⚙", "Sistema"),
-    ("config", "☰", "Configuração"),
+    ("agente", "✦", "Agente IA"), ("pendencias", "☑", "Pendências"), ("atualizar", "⟳", "Atualizar Build"),
+    ("analise", "⛊", "Segurança"), ("seguranca", "⛨", "Execução Segura"),
+    ("alteracoes", "↺", "Alterações"), ("editor", "⌨", "Editor de Código"), ("gates", "✓", "Gates e Testes"),
+    ("sistema", "⚙", "Sistema"), ("config", "☰", "Configuração"),
 ]
 PLAN_ICONS = {"concluido": ("✔", theme.GREEN), "em_andamento": ("◐", theme.ACCENT), "pendente": ("○", theme.MUTED)}
 
@@ -71,7 +75,7 @@ def _label(text: str, name: str | None = None, wrap: bool = False) -> QLabel:
     return lbl
 
 
-class MainWindow(QMainWindow):
+class MainWindow(FeaturePages, QMainWindow):
     def __init__(self, settings_store: SettingsStore | None = None, secrets: SecretStore | None = None):
         super().__init__()
         self.store = settings_store or SettingsStore()
@@ -99,6 +103,7 @@ class MainWindow(QMainWindow):
         self._pending_text = ""
         self._local_loaded = False
         self._ollama_note = ""
+        self._init_features()
 
         self.setWindowTitle(f"{APP_NAME} {APP_VERSION}")
         self.setWindowIcon(QIcon(str(theme.ASSETS / "logo.png")))
@@ -129,7 +134,9 @@ class MainWindow(QMainWindow):
         for key, builder in (("inicio", self._page_home), ("projeto", self._page_project),
                              ("conclusao", self._page_conclusion), ("seguranca", self._page_safety),
                              ("alteracoes", self._page_changes), ("editor", self._page_editor),
-                             ("gates", self._page_gates), ("sistema", self._page_system)):
+                             ("gates", self._page_gates), ("sistema", self._page_system),
+                             ("agente", self._page_agent), ("pendencias", self._page_pending),
+                             ("atualizar", self._page_update), ("analise", self._page_security)):
             self.page_index[key] = self.pages.addWidget(builder())
         self.go("inicio")
 
@@ -237,11 +244,6 @@ class MainWindow(QMainWindow):
             self.open_settings()
             self.nav_buttons[self._current_nav].setChecked(True)
             return
-        if key == "agente":
-            self.nav_buttons["agente"].setChecked(True)
-            self._current_nav = "agente"
-            self.prompt.setFocus()
-            return
         self._current_nav = key
         self.nav_buttons[key].setChecked(True)
         self.pages.setCurrentIndex(self.page_index[key])
@@ -249,6 +251,10 @@ class MainWindow(QMainWindow):
             self._reload_changes()
         elif key == "sistema":
             self._refresh_system()
+        elif key == "agente":
+            self.big_prompt.setFocus()
+        elif key == "pendencias" and not self.pending_items:
+            self.refresh_pending()
 
     # ================================================================ assistente
 
@@ -274,12 +280,17 @@ class MainWindow(QMainWindow):
         card.body.addLayout(intro)
 
         grid = QGridLayout()
-        icons = {"Analisar projeto": "👤", "Corrigir erros": "🛠", "Gerar interface": "🖼", "Explicar código": "💬"}
+        icons = {"Analisar projeto": "👤", "Corrigir erros": "🛠", "Gerar interface": "🖼", "Explicar código": "💬",
+                 "Sugestões": "💡"}
         for i, name in enumerate(QUICK_ACTIONS):
             b = QPushButton(f"{icons[name]}  {name}")
             b.setObjectName("action")
             b.clicked.connect(lambda _=False, n=name: self.quick_action(n))
             grid.addWidget(b, i // 2, i % 2)
+        b = QPushButton("☑  Pendências")
+        b.setObjectName("action")
+        b.clicked.connect(lambda: self.go("pendencias"))
+        grid.addWidget(b, len(QUICK_ACTIONS) // 2, len(QUICK_ACTIONS) % 2)
         card.body.addLayout(grid)
 
         self.plan_box = QLabel()
@@ -333,6 +344,18 @@ class MainWindow(QMainWindow):
         ctl.addStretch()
         ctl.addWidget(self.stop_btn)
         card.body.addLayout(ctl)
+        st = QHBoxLayout()
+        self.side_save_btn = QPushButton("💾 Salvar")
+        self.side_save_btn.setToolTip("Salva conversa, plano e fila de tarefas para retomar depois")
+        self.side_save_btn.clicked.connect(lambda: self.save_project_state())
+        self.side_resume_btn = QPushButton("▶ Retomar")
+        self.side_resume_btn.setToolTip("Continua o trabalho salvo: fila pendente ou conversa anterior")
+        self.side_resume_btn.clicked.connect(self.resume_project)
+        self.side_state_lbl = _label("", "muted")
+        st.addWidget(self.side_save_btn)
+        st.addWidget(self.side_resume_btn)
+        st.addWidget(self.side_state_lbl, 1)
+        card.body.addLayout(st)
         lay.addWidget(card, 3)
 
         act = Card("ATIVIDADE RECENTE", "▦")
@@ -490,10 +513,14 @@ class MainWindow(QMainWindow):
         row = QHBoxLayout()
         b1 = QPushButton("▶ Executar verificações (Gates)")
         b1.clicked.connect(self.run_gates)
-        b2 = QPushButton("⇩ Exportar projeto em ZIP")
+        b2 = QPushButton("⇩ Exportar código em ZIP")
         b2.clicked.connect(self.export_project)
-        row.addWidget(b1)
-        row.addWidget(b2)
+        b3 = QPushButton("⇩ Baixar app construído (ZIP)")
+        b3.clicked.connect(self.download_app)
+        b4 = QPushButton("⟳ Atualizar build")
+        b4.clicked.connect(lambda: self.go("atualizar"))
+        for b in (b1, b2, b3, b4):
+            row.addWidget(b)
         row.addStretch()
         lay.addLayout(row)
         self.build_view = QPlainTextEdit()
@@ -520,7 +547,8 @@ class MainWindow(QMainWindow):
         row = QHBoxLayout()
         for text, fn, name in (("🗁  Abrir pasta", self.choose_project, "primary"),
                                ("📁  Importar ZIP", self.choose_zip, "outline"),
-                               ("⇩  Exportar ZIP", self.export_project, None),
+                               ("⇩  Exportar código (ZIP)", self.export_project, None),
+                               ("⇩  Baixar app (ZIP)", self.download_app, None),
                                ("Abrir no Explorer", self.open_in_explorer, None)):
             b = QPushButton(text)
             if name:
@@ -706,10 +734,16 @@ class MainWindow(QMainWindow):
         if not path.is_dir():
             QMessageBox.warning(self, "Projeto", f"Pasta não encontrada:\n{path}")
             return
+        if self.project and self.project != path:
+            self.save_project_state(quiet=True)
         self.project = path
         self.agent = None
         self.gate_results = {}
         self.problems = []
+        self.pending_items = []
+        self.deps_found = []
+        self.security_findings = []
+        self._load_project_state(path)
         self.fs_model.setRootPath(str(path))
         self.fs_model.setNameFilters(["*"])
         for tree in (self.tree, self.editor_tree):
@@ -1255,28 +1289,33 @@ class MainWindow(QMainWindow):
         if name == "Corrigir erros" and self.problems:
             listed = "\n".join(f"- {p.path}:{p.line}: {p.message}" for p in self.problems[:20])
             text += f"\n\nProblemas já detectados:\n{listed}"
-        self.prompt.setPlainText(text)
-        self.send()
+        self.submit(text, read_only=name in READ_ONLY_ACTIONS)
 
     def send(self):
-        if self.thread is not None:
-            return
         text = self.prompt.toPlainText().strip()
-        if not text:
-            return
+        if text and self.submit(text):
+            self.prompt.clear()
+
+    def submit(self, text: str, read_only: bool = False) -> bool:
+        """Manda um pedido ao agente. read_only=True: só analisa, não altera nada nesta tarefa."""
+        if self.thread is not None:
+            QMessageBox.information(self, "Agente", "O agente ainda está trabalhando. Aguarde, clique em Parar "
+                                                    "ou coloque o pedido na fila (página Agente IA).")
+            return False
         if not self.project:
             QMessageBox.information(self, "Agente", "Importe um ZIP ou abra a pasta do projeto primeiro.")
-            return
+            return False
+        shown = text
         if self.agent is None:
             try:
                 self.agent = self._make_agent()
             except ProviderError as e:
                 QMessageBox.warning(self, "Agente", str(e))
                 self.open_settings()
-                return
-        self.agent.read_only = self.settings.approval_mode == "leitura"
-        self.prompt.clear()
-        self._user(text)
+                return False
+            text = self._apply_resume(self.agent, text)
+        self.agent.read_only = self.settings.approval_mode == "leitura" or read_only
+        self._user(shown + ("\n(somente análise: nenhum arquivo será alterado)" if read_only else ""))
         self._set_busy(True)
         self.add_activity("warn", "Agente trabalhando…")
         self.thread = QThread(self)
@@ -1294,6 +1333,7 @@ class MainWindow(QMainWindow):
         self.thread.finished.connect(self._cleanup)
         self.thread.start()
         self._refresh_all()
+        return True
 
     def stop(self):
         if self.worker is not None:
@@ -1307,7 +1347,12 @@ class MainWindow(QMainWindow):
         self.agent = None
         self.chat.clear()
         self.plan_box.hide()
+        self._plan_steps = []
+        self._saved_messages = []
+        self._resume_messages = None
+        self._resume_context = None
         self._system("Nova conversa.")
+        self.save_project_state(quiet=True)
 
     def _set_busy(self, busy: bool):
         self.send_btn.setEnabled(not busy)
@@ -1315,6 +1360,10 @@ class MainWindow(QMainWindow):
         self.new_btn.setEnabled(not busy)
         self.stop_btn.setEnabled(busy)
         self.prompt.setReadOnly(busy)
+        self.big_send.setEnabled(not busy)
+        self.big_stop.setEnabled(busy)
+        self.resume_btn.setEnabled(not busy)
+        self.side_resume_btn.setEnabled(not busy)
         if busy:
             self._busy_since = time.monotonic()
             first_local = self.settings.provider == "local" and not self._local_loaded
@@ -1391,6 +1440,7 @@ class MainWindow(QMainWindow):
         tokens = result.input_tokens + result.output_tokens
         cost = f" • US$ {result.cost_usd:.4f}" if result.cost_usd else ""
         self._system(f"{result.steps} etapa(s) • {tokens:,} tokens{cost}".replace(",", "."))
+        self._task_finished(result)
 
     def _cleanup(self):
         self._set_busy(False)
@@ -1402,6 +1452,7 @@ class MainWindow(QMainWindow):
         self.thread = None
         self._refresh_all()
         self.prompt.setFocus()
+        self._after_cleanup()
 
     # --------------------------------------------------------------- transcrição
 
@@ -1461,6 +1512,7 @@ class MainWindow(QMainWindow):
             self._append_html(f'<br><span style="color:{theme.RED}">  ✖ {html.escape(first[:200])}</span>')
 
     def _plan(self, steps: list):
+        self._plan_steps = list(steps)
         lines = ["<b>PLANO</b>"]
         for st in steps:
             icon, color = PLAN_ICONS.get(st.get("status"), PLAN_ICONS["pendente"])
@@ -1496,6 +1548,7 @@ class MainWindow(QMainWindow):
             self.thread.wait(5000)
         self.cancel_gates()
         self.bg.wait_all(3000)
+        self.save_project_state(quiet=True)
         event.accept()
 
 

@@ -63,8 +63,21 @@ O que faz um app ser um "Codex", porém, estava incompleto:
 - Ícone do aplicativo e do instalador.
 - Removido: "Visual Lab" do mockup, porque não teria função real por trás.
 
+## Versão 3.1 — trabalho contínuo
+
+- Estado do projeto salvo em `.fabrica/estado.json` (conversa, plano, fila, atividades), com
+  salvamento automático e botões Salvar / Retomar projeto. Tarefa interrompida volta para a fila.
+- Página Agente IA em tela cheia, com fila de tarefas processada em ordem.
+- Pendências (arquivos ausentes, TODOs, gates que falharam, itens da Conclusão) com "Resolver".
+- Atualizar Build: dependências x versão mais recente, vulnerabilidades (OSV.dev) e busca de peças
+  em forjas por perfil de uso (Global, Eurásia, FOSS, Self-hosted).
+- Análise de Segurança por severidade; Sugestões e revisões rodam em modo somente leitura.
+- Baixar o app construído em ZIP.
+- Modelos locais pequenos que escrevem a chamada de ferramenta como texto JSON passam a funcionar.
+
 ## Próximos passos sugeridos
 
 - Assinatura digital do instalador, para evitar o alerta "Windows protegeu o computador".
 - Aprovar ou recusar trechos individuais do diff (hoje a revisão é por tarefa inteira).
-- Salvar as conversas para retomá-las depois.
+- Git integrado (commit por tarefa, branch, ver histórico) — hoje o desfazer é pelo histórico próprio.
+- Busca de dependências também em pyproject.toml, Cargo.toml, go.mod e .csproj.
