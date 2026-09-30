@@ -97,8 +97,13 @@ class AnthropicProvider(Provider):
         self.system = system_prompt
         self.messages: list = []
 
-    def add_user(self, text: str):
-        self.messages.append({"role": "user", "content": text})
+    def add_user(self, text: str, images: list[dict] | None = None):
+        if not images:
+            self.messages.append({"role": "user", "content": text})
+            return
+        parts = [{"type": "image", "source": {"type": "base64", "media_type": img["media_type"],
+                                              "data": img["data"]}} for img in images]
+        self.messages.append({"role": "user", "content": parts + [{"type": "text", "text": text}]})
 
     def run_turn(self, on_text: Callable[[str], None], should_stop: Callable[[], bool]) -> Turn:
         try:

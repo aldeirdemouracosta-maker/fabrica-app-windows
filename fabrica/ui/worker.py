@@ -41,10 +41,11 @@ class AgentWorker(QObject):
     approval_needed = Signal(str, str)
     finished = Signal(object)
 
-    def __init__(self, agent: Agent, request: str, auto_approve: bool):
+    def __init__(self, agent: Agent, request: str, auto_approve: bool, images: list[dict] | None = None):
         super().__init__()
         self.agent = agent
         self.request = request
+        self.images = images
         self.auto_approve = auto_approve
         self._answer = False
         self._answered = threading.Event()
@@ -58,7 +59,10 @@ class AgentWorker(QObject):
         )
 
     def run(self):
-        self.finished.emit(self.agent.run(self.request))
+        if self.images:
+            self.finished.emit(self.agent.run(self.request, self.images))
+        else:
+            self.finished.emit(self.agent.run(self.request))
 
     def stop(self):
         self.agent.stop()

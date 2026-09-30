@@ -203,8 +203,14 @@ class LocalProvider(Provider):
         self.sleep = time.sleep
         self.messages: list = [{"role": "system", "content": system_prompt}]
 
-    def add_user(self, text: str):
-        self.messages.append({"role": "user", "content": text})
+    def add_user(self, text: str, images: list[dict] | None = None):
+        if not images:
+            self.messages.append({"role": "user", "content": text})
+            return
+        parts = [{"type": "text", "text": text}] + [
+            {"type": "image_url", "image_url": {"url": f"data:{img['media_type']};base64,{img['data']}"}}
+            for img in images]
+        self.messages.append({"role": "user", "content": parts})
 
     def run_turn(self, on_text: Callable[[str], None], should_stop: Callable[[], bool]) -> Turn:
         resp = self._post()
@@ -257,6 +263,11 @@ class LocalProvider(Provider):
                 raise ProviderError(
                     f"Modelo '{self.model}' não encontrado ou não está mais disponível. Em Configurações, "
                     f"clique em 'Buscar modelos' e escolha um da lista. (Resposta do serviço: {_short(detail)})")
+            if self._has_images() and re.search(r"image|vision|multimodal|imagem", detail, re.I):
+                raise ProviderError(
+                    f"O modelo '{self.model}' não enxerga imagens. Para mockups em imagem use um modelo com "
+                    "visão: Claude, Gemini, ou local gemma3/gemma4, qwen2.5vl, llava. "
+                    f"(Resposta do serviço: {_short(detail)})")
             if "tool" in detail.lower() or "function" in detail.lower():
                 raise ProviderError(
                     f"O modelo '{self.model}' não aceita ferramentas. "
@@ -379,6 +390,10 @@ class LocalProvider(Provider):
         for tid, out, err in results:
             self.messages.append({"role": "tool", "tool_call_id": tid,
                                   "content": ("ERRO: " + out) if err else out})
+
+    def _has_images(self) -> bool:
+        return any(isinstance(m.get("content"), list) and any(c.get("type") == "image_url" for c in m["content"])
+                   for m in self.messages)
 
     def history_len(self) -> int:
         return len(self.messages)

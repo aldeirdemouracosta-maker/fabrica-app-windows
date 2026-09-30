@@ -33,7 +33,8 @@ class Provider:
     model = ""
     is_cloud = False
 
-    def add_user(self, text: str):
+    def add_user(self, text: str, images: list[dict] | None = None):
+        """images: [{"media_type": "image/png", "data": base64}] (mockups, prints de tela)."""
         raise NotImplementedError
 
     def run_turn(self, on_text: Callable[[str], None], should_stop: Callable[[], bool]) -> Turn:
@@ -52,10 +53,26 @@ class Provider:
 
     # Salvar/retomar: a conversa vira JSON puro e volta depois (mesmo após desligar o PC).
     def export_messages(self) -> list:
-        return _jsonable(getattr(self, "messages", []))
+        return _strip_images(_jsonable(getattr(self, "messages", [])))
 
     def import_messages(self, messages: list):
         self.messages = list(messages)
+
+
+IMAGE_PLACEHOLDER = "[imagem anexada nesta mensagem — não fica guardada no estado salvo]"
+
+
+def _strip_images(messages: list) -> list:
+    """Imagens em base64 deixariam o estado salvo enorme; ficam só marcadas."""
+    out = []
+    for m in messages:
+        content = m.get("content") if isinstance(m, dict) else None
+        if isinstance(content, list):
+            content = [{"type": "text", "text": IMAGE_PLACEHOLDER}
+                       if isinstance(c, dict) and c.get("type") in ("image", "image_url") else c for c in content]
+            m = {**m, "content": content}
+        out.append(m)
+    return out
 
 
 def _jsonable(value):

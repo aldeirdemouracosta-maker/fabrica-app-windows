@@ -1,4 +1,4 @@
-# Fábrica App 3.1 — agente de programação para Windows 10 e 11
+# Fábrica App 3.2 — agente de programação para Windows 10 e 11
 
 Você descreve a tarefa em português. O agente lê o projeto, edita arquivos, roda testes
 e comandos e corrige o que falhar, até terminar. É a mesma ideia do Codex e do Claude Code,
@@ -8,8 +8,9 @@ numa janela simples em português.
 
 A interface segue o mockup aprovado (`docs/mockup_reference.png`):
 - **no topo**: status da IA, uso de CPU, RAM e GPU (a GPU só aparece em placas NVIDIA);
-- **à esquerda**: o menu (Início, Projeto, Conclusão, Agente IA, Pendências, Atualizar Build,
-  Segurança, Execução Segura, Alterações, Editor de Código, Gates e Testes, Sistema, Configuração);
+- **à esquerda**: o menu (Início, Projeto, Conclusão, Agente IA, Mockups e UI, Pendências,
+  Atualizar Build, Git e GitHub, Segurança, Execução Segura, Alterações, Editor de Código,
+  Gates e Testes, Sistema, Configuração);
 - **à direita**: o assistente, com ações rápidas, plano da tarefa e atividade recente;
 - **embaixo**: o explorador de arquivos e as abas Terminal, Problemas, Gates, Diff e Build.
 
@@ -42,6 +43,18 @@ reais do seu projeto; nenhum resultado é inventado.
   OneDev, Gogs — informe o endereço do seu servidor). Onde não há API pública, vira link de busca.
 - **Análise de Segurança**: segredos expostos, código arriscado (eval, shell=True, SQL montado com
   texto, innerHTML...) e dependências vulneráveis, por severidade, com revisão e correção pelo agente.
+- **Git e GitHub integrados**: iniciar o Git no projeto, ver o que mudou, commit (e **commit automático
+  a cada tarefa da IA**, só com os arquivos que ela alterou), histórico com o diff de cada versão,
+  **reverter** um commit, branches, enviar (push) e atualizar (pull). Com um token do GitHub (fica no
+  cofre do Windows): **publicar** o projeto num repositório novo, **clonar** um dos seus repositórios,
+  abrir **pull request** e acompanhar os **builds do GitHub Actions**. Precisa do Git para Windows
+  (`winget install --id Git.Git -e`).
+- **Mockups e UI**: importe imagens de mockup (prints, fotos de rascunho, telas de outros apps) ou
+  descreva a tela; a IA gera um **mockup HTML navegável** (abre no navegador, sem internet) em vários
+  estilos (escuro neon, claro, corporativo, Fluent do Windows 11, Material...), **implementa** o mockup
+  no projeto, **compara** com o app atual e revisa **usabilidade e acessibilidade**. No Agente IA dá
+  para **anexar imagens** a qualquer mensagem. Para a IA enxergar imagens, use um modelo com visão
+  (Claude, Gemini, ou local gemma3/gemma4, qwen2.5vl, llava).
 - **Baixar app (ZIP)**: compacta a pasta do app construído (`dist/`, `build/`, `release/`...) ou,
   se ainda não houver build, o código-fonte.
 - **Três opções de IA**:
@@ -63,11 +76,19 @@ reais do seu projeto; nenhum resultado é inventado.
 
 1. Abra a aba **Actions** do repositório → a execução mais recente de
    **Testes e instalador Windows** → em **Artifacts**, baixe **FabricaApp-Instalador**.
-2. Descompacte e rode `FabricaApp-Setup-3.1.0.exe`. A instalação não pede senha de
+2. Descompacte e rode `FabricaApp-Setup-3.2.0.exe`. A instalação não pede senha de
    administrador.
 
-Para publicar uma versão oficial, crie uma tag, por exemplo `v3.1.0`. O instalador
+Para publicar uma versão oficial, crie uma tag, por exemplo `v3.2.0`. O instalador
 aparece em **Releases**.
+
+### Assinatura digital (opcional)
+
+Sem assinatura, o Windows mostra "O Windows protegeu o computador" na primeira execução
+(clique em **Mais informações → Executar assim mesmo**). Para assinar, compre um certificado de
+assinatura de código e crie dois segredos no repositório (Settings → Secrets and variables →
+Actions): `WINDOWS_CERT_PFX` (o arquivo .pfx em base64) e `WINDOWS_CERT_PASSWORD`. O build passa a
+assinar o executável e o instalador sozinho; sem os segredos, esse passo é pulado.
 
 ## Primeiro uso
 

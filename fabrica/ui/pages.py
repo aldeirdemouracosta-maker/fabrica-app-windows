@@ -113,14 +113,24 @@ class FeaturePages:
         row = QHBoxLayout()
         self.big_send = _button("➤ Enviar", self._send_big, "primary")
         row.addWidget(self.big_send)
-        row.addWidget(_button("+ Adicionar à fila", self._queue_from_prompt, "outline",
-                              "A tarefa espera a vez e roda quando você processar a fila."))
+        row.addWidget(_button("+ Fila", self._queue_from_prompt, "outline",
+                              "Adiciona à fila de tarefas: espera a vez e roda quando você processar a fila."))
         row.addWidget(_button("💡 Sugestões", lambda: self.submit(SUGGEST_PROMPT, read_only=True), None,
                               "A IA sugere ajustes e novas construções, sem alterar arquivos."))
+        row.addWidget(_button("📎", self.attach_image, None,
+                              "Anexar imagem: prints de tela, fotos de rascunho ou mockups vão com a próxima mensagem"))
         row.addStretch()
         self.big_stop = _button("■ Parar", self.stop, "danger")
         self.big_stop.setEnabled(False)
         row.addWidget(self.big_stop)
+        card.body.addLayout(row)
+        row = QHBoxLayout()
+        self.attach_lbl = QLabel()
+        self.attach_lbl.setWordWrap(True)
+        row.addWidget(self.attach_lbl, 1)
+        self.attach_clear = _button("✖ tirar anexos", self.clear_attachments)
+        self.attach_clear.hide()
+        row.addWidget(self.attach_clear)
         card.body.addLayout(row)
         ll.addWidget(card)
         split.addWidget(left)
@@ -133,9 +143,9 @@ class FeaturePages:
         self.state_lbl.setWordWrap(True)
         st.body.addWidget(self.state_lbl)
         r = QHBoxLayout()
-        self.save_state_btn = _button("💾 Salvar estado", self.save_project_state, "outline",
+        self.save_state_btn = _button("💾 Salvar", self.save_project_state, "outline",
                                       "Guarda conversa, plano e fila em .fabrica/estado.json do projeto.")
-        self.resume_btn = _button("▶ Retomar projeto", self.resume_project, "primary",
+        self.resume_btn = _button("▶ Retomar", self.resume_project, "primary",
                                   "Continua de onde parou: roda a fila pendente ou retoma a conversa.")
         r.addWidget(self.save_state_btn)
         r.addWidget(self.resume_btn)
@@ -158,7 +168,7 @@ class FeaturePages:
         for text, fn, tip in (("↑", lambda: self._move_task(-1), "Subir"), ("↓", lambda: self._move_task(1), "Descer"),
                               ("↻", self._retry_task, "Refazer (volta para pendente)"),
                               ("✖", self._remove_task, "Remover"),
-                              ("Limpar concluídas", self._clear_done, "")):
+                              ("Limpar ✔", self._clear_done, "Tira da lista as tarefas concluídas")):
             b = _button(text, fn, None, tip)
             r.addWidget(b)
         q.body.addLayout(r)
@@ -172,8 +182,11 @@ class FeaturePages:
 
     def _send_big(self):
         text = self.big_prompt.toPlainText().strip()
-        if text and self.submit(text):
+        if not text and self.attached_images:
+            text = "Veja a(s) imagem(ns) anexada(s) e me diga o que você observa e o que sugere."
+        if text and self.submit(text, images=self.attached_images or None):
             self.big_prompt.clear()
+            self.clear_attachments()
 
     def _queue_from_prompt(self):
         text = self.big_prompt.toPlainText().strip() or self.prompt.toPlainText().strip()

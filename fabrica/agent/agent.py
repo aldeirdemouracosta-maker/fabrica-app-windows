@@ -105,13 +105,16 @@ class Agent:
     def stopping(self) -> bool:
         return self._stop.is_set()
 
-    def run(self, request: str) -> RunResult:
+    def run(self, request: str, images: list[dict] | None = None) -> RunResult:
         self._stop.clear()
         self.tools.reset()
         changes = ChangeSet(self.root, summary=request[:300])
         result = RunResult(change_id=changes.id)
         history_start = self.provider.history_len()
-        self.provider.add_user(self._outgoing(request))
+        if images:
+            self.provider.add_user(self._outgoing(request), images)
+        else:
+            self.provider.add_user(self._outgoing(request))
         bad_json = 0
 
         try:

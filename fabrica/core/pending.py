@@ -44,8 +44,8 @@ def scan_files(root: Path, limit: int = 200) -> list[Pending]:
     out: list[Pending] = []
     seen_missing = set()
     for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = [d for d in dirnames if d not in EXPORT_SKIP]
-        for fname in filenames:
+        dirnames[:] = sorted(d for d in dirnames if d not in EXPORT_SKIP)
+        for fname in sorted(filenames):
             path = Path(dirpath) / fname
             ext = path.suffix.lower()
             if ext not in REF_EXT and ext not in TODO_EXT:
@@ -86,5 +86,10 @@ def scan_files(root: Path, limit: int = 200) -> list[Pending]:
                         out.append(Pending("TODO", f"{t.group(1).upper()}: {note[:120]}", rel, i,
                                            f"Resolva o {t.group(1).upper()} em {rel}, linha {i}: {note}"))
                 if len(out) >= limit:
-                    return out
-    return out
+                    return _ordered(out)
+    return _ordered(out)
+
+
+def _ordered(items: list[Pending]) -> list[Pending]:
+    """Arquivos ausentes primeiro (quebram o app), depois TODOs; mesma ordem em qualquer sistema."""
+    return sorted(items, key=lambda p: (p.kind != "Arquivo ausente", p.path, p.line))

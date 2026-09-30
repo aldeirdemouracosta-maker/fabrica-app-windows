@@ -13,7 +13,7 @@ from PySide6.QtGui import QColor, QDesktopServices, QIcon, QKeySequence, QPixmap
 from PySide6.QtWidgets import (
     QAbstractItemView, QButtonGroup, QCheckBox, QComboBox, QFileDialog, QFileSystemModel, QFrame,
     QGridLayout, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListWidget, QListWidgetItem,
-    QMainWindow, QMessageBox, QPlainTextEdit, QPushButton, QSplitter, QStackedWidget,
+    QMainWindow, QMessageBox, QPlainTextEdit, QPushButton, QScrollArea, QSplitter, QStackedWidget,
     QTableWidget, QTableWidgetItem, QTabWidget, QTextBrowser, QTreeView, QVBoxLayout, QWidget,
 )
 
@@ -31,7 +31,9 @@ from fabrica.providers.base import ProviderError
 from fabrica.ui import theme
 from fabrica.ui.dialogs import SettingsDialog
 from fabrica.ui.editor import EditorTabs
+from fabrica.ui.git_page import GitPage
 from fabrica.ui.pages import SUGGEST_PROMPT, FeaturePages
+from fabrica.ui.studio_page import StudioPage
 from fabrica.ui.tasks import Background
 from fabrica.ui.widgets import Banner, Card, ScoreRing, StatusRow, dot_label
 from fabrica.ui.worker import AgentWorker
@@ -59,8 +61,9 @@ QUICK_ACTIONS = {
 READ_ONLY_ACTIONS = {"Analisar projeto", "Explicar código", "Sugestões"}
 NAV = [
     ("inicio", "⌂", "Início"), ("projeto", "▤", "Projeto"), ("conclusao", "◔", "Conclusão"),
-    ("agente", "✦", "Agente IA"), ("pendencias", "☑", "Pendências"), ("atualizar", "⟳", "Atualizar Build"),
-    ("analise", "⛊", "Segurança"), ("seguranca", "⛨", "Execução Segura"),
+    ("agente", "✦", "Agente IA"), ("studio", "✎", "Mockups e UI"), ("pendencias", "☑", "Pendências"),
+    ("atualizar", "⟳", "Atualizar Build"), ("git", "⎇", "Git e GitHub"), ("analise", "⛊", "Segurança"),
+    ("seguranca", "⛨", "Execução Segura"),
     ("alteracoes", "↺", "Alterações"), ("editor", "⌨", "Editor de Código"), ("gates", "✓", "Gates e Testes"),
     ("sistema", "⚙", "Sistema"), ("config", "☰", "Configuração"),
 ]
@@ -75,7 +78,7 @@ def _label(text: str, name: str | None = None, wrap: bool = False) -> QLabel:
     return lbl
 
 
-class MainWindow(FeaturePages, QMainWindow):
+class MainWindow(FeaturePages, GitPage, StudioPage, QMainWindow):
     def __init__(self, settings_store: SettingsStore | None = None, secrets: SecretStore | None = None):
         super().__init__()
         self.store = settings_store or SettingsStore()
@@ -104,6 +107,8 @@ class MainWindow(FeaturePages, QMainWindow):
         self._local_loaded = False
         self._ollama_note = ""
         self._init_features()
+        self._init_git()
+        self._init_studio()
 
         self.setWindowTitle(f"{APP_NAME} {APP_VERSION}")
         self.setWindowIcon(QIcon(str(theme.ASSETS / "logo.png")))
@@ -125,7 +130,9 @@ class MainWindow(FeaturePages, QMainWindow):
         body.addWidget(self._build_sidebar())
         self.pages = QStackedWidget()
         body.addWidget(self.pages, 1)
-        body.addWidget(self._build_assistant())
+        assistant = _scrollable(self._build_assistant(), horizontal=False)
+        assistant.setFixedWidth(392)
+        body.addWidget(assistant)
         outer.addLayout(body, 1)
         outer.addWidget(self._build_statusbar())
         self.setCentralWidget(root)
@@ -136,8 +143,9 @@ class MainWindow(FeaturePages, QMainWindow):
                              ("alteracoes", self._page_changes), ("editor", self._page_editor),
                              ("gates", self._page_gates), ("sistema", self._page_system),
                              ("agente", self._page_agent), ("pendencias", self._page_pending),
-                             ("atualizar", self._page_update), ("analise", self._page_security)):
-            self.page_index[key] = self.pages.addWidget(builder())
+                             ("atualizar", self._page_update), ("analise", self._page_security),
+                             ("git", self._page_git), ("studio", self._page_studio)):
+            self.page_index[key] = self.pages.addWidget(_scrollable(builder()))
         self.go("inicio")
 
         self.timer = QTimer(self)
@@ -215,6 +223,10 @@ class MainWindow(FeaturePages, QMainWindow):
         lay.setSpacing(4)
         self.nav_group = QButtonGroup(self)
         self.nav_buttons = {}
+        nav = QWidget()
+        nav_lay = QVBoxLayout(nav)
+        nav_lay.setContentsMargins(0, 0, 0, 0)
+        nav_lay.setSpacing(4)
         for key, icon, text in NAV:
             b = QPushButton(f"{icon}   {text}")
             b.setObjectName("nav")
@@ -222,8 +234,9 @@ class MainWindow(FeaturePages, QMainWindow):
             b.clicked.connect(lambda _=False, k=key: self.go(k))
             self.nav_group.addButton(b)
             self.nav_buttons[key] = b
-            lay.addWidget(b)
-        lay.addStretch()
+            nav_lay.addWidget(b)
+        nav_lay.addStretch()
+        lay.addWidget(_scrollable(nav, horizontal=False), 1)
         card = Card()
         logo = QLabel()
         logo.setPixmap(QPixmap(str(theme.ASSETS / "logo.png")).scaled(38, 38, Qt.KeepAspectRatio, Qt.SmoothTransformation))
@@ -255,6 +268,10 @@ class MainWindow(FeaturePages, QMainWindow):
             self.big_prompt.setFocus()
         elif key == "pendencias" and not self.pending_items:
             self.refresh_pending()
+        elif key == "git":
+            self.refresh_git()
+        elif key == "studio":
+            self.refresh_mockups()
 
     # ================================================================ assistente
 
@@ -510,19 +527,15 @@ class MainWindow(FeaturePages, QMainWindow):
     def _tab_build(self) -> QWidget:
         w = QWidget()
         lay = QVBoxLayout(w)
-        row = QHBoxLayout()
-        b1 = QPushButton("▶ Executar verificações (Gates)")
-        b1.clicked.connect(self.run_gates)
-        b2 = QPushButton("⇩ Exportar código em ZIP")
-        b2.clicked.connect(self.export_project)
-        b3 = QPushButton("⇩ Baixar app construído (ZIP)")
-        b3.clicked.connect(self.download_app)
-        b4 = QPushButton("⟳ Atualizar build")
-        b4.clicked.connect(lambda: self.go("atualizar"))
-        for b in (b1, b2, b3, b4):
-            row.addWidget(b)
-        row.addStretch()
-        lay.addLayout(row)
+        grid = QGridLayout()
+        for i, (text, fn) in enumerate((("▶ Verificações (Gates)", self.run_gates),
+                                        ("⟳ Atualizar build", lambda: self.go("atualizar")),
+                                        ("⇩ Código em ZIP", self.export_project),
+                                        ("⇩ App construído (ZIP)", self.download_app))):
+            b = QPushButton(text)
+            b.clicked.connect(fn)
+            grid.addWidget(b, i // 2, i % 2)
+        lay.addLayout(grid)
         self.build_view = QPlainTextEdit()
         self.build_view.setObjectName("console")
         self.build_view.setReadOnly(True)
@@ -760,6 +773,8 @@ class MainWindow(FeaturePages, QMainWindow):
         self.diff_view.clear()
         self._refresh_all()
         self._inspect_async(path)
+        self.refresh_git()
+        self.refresh_mockups()
         # Busca de segredos é rápida e já alimenta o item Segurança.
         self.bg.start(lambda: checks_mod.run_check(checks_mod.Check("Segredos no código", None), path, None),
                       on_done=self._gate_result)
@@ -1296,7 +1311,7 @@ class MainWindow(FeaturePages, QMainWindow):
         if text and self.submit(text):
             self.prompt.clear()
 
-    def submit(self, text: str, read_only: bool = False) -> bool:
+    def submit(self, text: str, read_only: bool = False, images: list[dict] | None = None) -> bool:
         """Manda um pedido ao agente. read_only=True: só analisa, não altera nada nesta tarefa."""
         if self.thread is not None:
             QMessageBox.information(self, "Agente", "O agente ainda está trabalhando. Aguarde, clique em Parar "
@@ -1315,11 +1330,15 @@ class MainWindow(FeaturePages, QMainWindow):
                 return False
             text = self._apply_resume(self.agent, text)
         self.agent.read_only = self.settings.approval_mode == "leitura" or read_only
-        self._user(shown + ("\n(somente análise: nenhum arquivo será alterado)" if read_only else ""))
+        self._last_request = shown
+        note = f"\n(📎 {len(images)} imagem(ns) anexada(s))" if images else ""
+        if read_only:
+            note += "\n(somente análise: nenhum arquivo será alterado)"
+        self._user(shown + note)
         self._set_busy(True)
         self.add_activity("warn", "Agente trabalhando…")
         self.thread = QThread(self)
-        self.worker = AgentWorker(self.agent, text, self.settings.approval_mode == "auto")
+        self.worker = AgentWorker(self.agent, text, self.settings.approval_mode == "auto", images)
         self.worker.moveToThread(self.thread)
         self.thread.started.connect(self.worker.run)
         self.worker.text.connect(self._assistant_text)
@@ -1441,6 +1460,9 @@ class MainWindow(FeaturePages, QMainWindow):
         cost = f" • US$ {result.cost_usd:.4f}" if result.cost_usd else ""
         self._system(f"{result.steps} etapa(s) • {tokens:,} tokens{cost}".replace(",", "."))
         self._task_finished(result)
+        if not result.error and not result.stopped:
+            self.git_after_task(result)
+        self.refresh_mockups()
 
     def _cleanup(self):
         self._set_busy(False)
@@ -1550,6 +1572,18 @@ class MainWindow(FeaturePages, QMainWindow):
         self.bg.wait_all(3000)
         self.save_project_state(quiet=True)
         event.accept()
+
+
+def _scrollable(widget: QWidget, horizontal: bool = True) -> QScrollArea:
+    """Em telas pequenas (1366x768) a página rola em vez de empurrar a janela para fora da tela."""
+    area = QScrollArea()
+    area.setObjectName("pageScroll")
+    area.setWidgetResizable(True)
+    area.setFrameShape(QFrame.NoFrame)
+    if not horizontal:
+        area.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+    area.setWidget(widget)
+    return area
 
 
 def diff_html(diff: str) -> str:

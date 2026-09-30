@@ -56,11 +56,25 @@ jobs:
           $p = Start-Process -FilePath "dist\FabricaApp\FabricaApp.exe" -ArgumentList "--smoke-test" -PassThru -Wait
           if ($p.ExitCode -ne 0) { throw "O executável falhou ao iniciar (código $($p.ExitCode))" }
 
+      - name: Assinar executável (opcional)
+        shell: pwsh
+        env:
+          WINDOWS_CERT_PFX: ${{ secrets.WINDOWS_CERT_PFX }}
+          WINDOWS_CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+        run: packaging\sign.ps1 -Files "dist\FabricaApp\FabricaApp.exe"
+
       - name: Gerar instalador (Inno Setup)
         shell: pwsh
         run: |
           choco install innosetup --no-progress -y
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=${{ steps.versao.outputs.valor }}" packaging\installer.iss
+
+      - name: Assinar instalador (opcional)
+        shell: pwsh
+        env:
+          WINDOWS_CERT_PFX: ${{ secrets.WINDOWS_CERT_PFX }}
+          WINDOWS_CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+        run: packaging\sign.ps1 -Files "packaging\output\*.exe"
 
       - uses: actions/upload-artifact@v4
         with:

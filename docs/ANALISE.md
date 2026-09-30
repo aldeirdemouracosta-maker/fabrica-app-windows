@@ -75,9 +75,18 @@ O que faz um app ser um "Codex", porém, estava incompleto:
 - Baixar o app construído em ZIP.
 - Modelos locais pequenos que escrevem a chamada de ferramenta como texto JSON passam a funcionar.
 
+## Versão 3.2 — Git, GitHub e mockups
+
+- Git e GitHub integrados (commit automático por tarefa, histórico, reverter, branches, push/pull,
+  publicar, clonar, pull request, builds do Actions). O token vai só como cabeçalho, nunca na URL.
+- Estúdio de mockups: gerar mockup HTML por descrição ou imagem, implementar, comparar, revisar
+  usabilidade; imagens anexadas vão ao modelo (Claude, Gemini, Ollama com visão).
+- Assinatura digital opcional do executável e do instalador no build.
+- Janela cabe em telas menores: páginas, menu e assistente rolam quando falta espaço.
+
 ## Próximos passos sugeridos
 
-- Assinatura digital do instalador, para evitar o alerta "Windows protegeu o computador".
+- Pré-visualização do mockup HTML dentro do app (hoje abre no navegador, para o instalador não
+  crescer ~150 MB com o navegador embutido).
 - Aprovar ou recusar trechos individuais do diff (hoje a revisão é por tarefa inteira).
-- Git integrado (commit por tarefa, branch, ver histórico) — hoje o desfazer é pelo histórico próprio.
 - Busca de dependências também em pyproject.toml, Cargo.toml, go.mod e .csproj.
