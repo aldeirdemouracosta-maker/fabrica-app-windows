@@ -47,6 +47,9 @@ jobs:
           $v = (python -c "import fabrica; print(fabrica.APP_VERSION)").Trim()
           "valor=$v" >> $env:GITHUB_OUTPUT
 
+      - name: Avisos de terceiros (licenças das bibliotecas incluídas)
+        run: python packaging/gerar_avisos.py
+
       - name: Gerar executável (PyInstaller)
         run: pyinstaller --noconfirm --clean --distpath dist --workpath build packaging/fabrica.spec
 

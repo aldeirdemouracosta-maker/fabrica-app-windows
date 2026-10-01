@@ -1,0 +1,78 @@
+﻿FÁBRICA APP — CONTRATO DE LICENÇA DE USO DE SOFTWARE (EULA)
+
+Copyright (c) 2026 Aldeir de Moura Costa. Todos os direitos reservados.
+
+Leia com atenção. Ao instalar, copiar ou usar o Fábrica App ("Software"), você ("Usuário")
+concorda com este Contrato. Se não concordar, não instale nem use o Software.
+
+1. TITULARIDADE
+O Software, incluindo código, interface, textos, nomes, marcas e demais elementos, é de
+titularidade exclusiva de Aldeir de Moura Costa ("Licenciante") e é protegido pela Lei
+nº 9.609/1998 (Lei de Software), pela Lei nº 9.610/1998 (Direitos Autorais) e pelos tratados
+internacionais aplicáveis. Este Contrato concede uma licença de uso; não transfere a
+propriedade do Software.
+
+2. LICENÇA CONCEDIDA
+O Licenciante concede ao Usuário uma licença pessoal, não exclusiva, intransferível e
+revogável para instalar e usar o Software em computadores sob seu controle, para fins
+pessoais ou profissionais, nos termos deste Contrato e de eventuais condições comerciais
+acordadas por escrito com o Licenciante.
+
+3. RESTRIÇÕES
+Salvo autorização prévia e por escrito do Licenciante, e ressalvado o que a lei permitir
+expressamente, o Usuário não pode:
+a) copiar, distribuir, vender, alugar, sublicenciar ou disponibilizar o Software a terceiros;
+b) modificar, traduzir, descompilar, fazer engenharia reversa ou criar obras derivadas do
+   Software;
+c) remover ou alterar avisos de direitos autorais, marcas ou deste Contrato;
+d) usar o Software para atividades ilícitas ou que violem direitos de terceiros.
+
+4. SEUS PROJETOS E RESULTADOS
+Os projetos, arquivos e códigos do Usuário, inclusive os criados ou alterados com ajuda do
+Software, pertencem ao Usuário (ou a quem de direito). O Licenciante não reivindica
+nenhum direito sobre eles. Cabe ao Usuário revisar o que for gerado ou alterado antes de
+usar, publicar ou distribuir.
+
+5. SERVIÇOS DE TERCEIROS (INTELIGÊNCIA ARTIFICIAL, GITHUB E OUTROS)
+O Software pode se conectar, por escolha do Usuário, a serviços de terceiros, como
+provedores de inteligência artificial (por exemplo, Anthropic/Claude, Google Gemini,
+OpenAI, OpenRouter, Groq), servidores locais de modelos (Ollama, LM Studio, llama.cpp),
+GitHub e catálogos de pacotes. Esses serviços têm termos, preços e políticas de privacidade
+próprios, que o Usuário deve aceitar diretamente com cada fornecedor. O Licenciante não
+controla esses serviços e não responde por sua disponibilidade, custos ou conteúdo.
+
+6. PRIVACIDADE E DADOS
+As chaves de API e tokens ficam guardados no Gerenciador de Credenciais do Windows do
+próprio Usuário. O Software não envia dados ao Licenciante. O conteúdo enviado aos serviços
+de IA escolhidos pelo Usuário segue as políticas desses serviços; o Software oferece a opção
+de mascarar senhas e chaves encontradas nos arquivos antes do envio.
+
+7. COMPONENTES DE TERCEIROS
+O Software inclui componentes de código aberto, licenciados por seus autores sob licenças
+próprias (como LGPL, MIT, BSD e Apache), listadas no arquivo AVISOS-DE-TERCEIROS.txt que
+acompanha o Software. Nada neste Contrato restringe os direitos que essas licenças concedem
+ao Usuário em relação a esses componentes, inclusive o de substituir as bibliotecas do Qt
+(LGPL) por versões compatíveis.
+
+8. GARANTIA
+O Software é fornecido "no estado em que se encontra". O Licenciante empenha-se para que
+ele funcione conforme descrito, mas não garante que seja livre de erros ou adequado a um fim
+específico. Recomenda-se manter cópias de segurança dos projetos; o Software oferece
+histórico para desfazer alterações, que não substitui um backup.
+
+9. LIMITAÇÃO DE RESPONSABILIDADE
+Na máxima extensão permitida pela lei, o Licenciante não responde por danos indiretos,
+lucros cessantes, perda de dados ou custos de serviços de terceiros decorrentes do uso do
+Software. Nada neste Contrato limita direitos que o Usuário tenha como consumidor nos
+termos do Código de Defesa do Consumidor (Lei nº 8.078/1990).
+
+10. VIGÊNCIA E ENCERRAMENTO
+Esta licença vigora até ser encerrada. Ela termina automaticamente se o Usuário descumprir
+este Contrato. Encerrada a licença, o Usuário deve desinstalar o Software. As seções 1, 4, 8,
+9 e 11 continuam válidas após o encerramento.
+
+11. LEI E FORO
+Este Contrato é regido pelas leis da República Federativa do Brasil. Fica eleito o foro do
+domicílio do Usuário consumidor ou, nos demais casos, o foro do domicílio do Licenciante.
+
+Contato do Licenciante: Aldeir de Moura Costa.

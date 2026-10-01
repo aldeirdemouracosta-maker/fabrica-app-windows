@@ -8,7 +8,7 @@ a = Analysis(
     ["../run.py"],
     pathex=[".."],
     hiddenimports=hidden,
-    datas=[("../fabrica/assets", "fabrica/assets")],
+    datas=[("../fabrica/assets", "fabrica/assets"), ("../fabrica/legal", "fabrica/legal")],
     excludes=["tkinter", "PySide6.QtWebEngineCore", "PySide6.Qt3DCore", "PySide6.QtMultimedia"],
     noarchive=False,
 )
