@@ -91,6 +91,7 @@ class Banner(QFrame):
 
     import_clicked = Signal()
     open_clicked = Signal()
+    new_clicked = Signal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -106,8 +107,8 @@ class Banner(QFrame):
         title.setStyleSheet("font-size: 30pt; font-weight: 800; background: transparent;")
         sub = QLabel("SUA FÁBRICA DE APLICATIVOS POR IA")
         sub.setStyleSheet(f"color: {theme.ACCENT}; font-size: 11pt; font-weight: 700; letter-spacing: 1px; background: transparent;")
-        text = QLabel("Importe um projeto, analise, corrija, teste e gere um release —\n"
-                      "com um agente de IA que trabalha no seu projeto com segurança.")
+        text = QLabel("Importe, abra ou comece um projeto: a assistente analisa, corrige, testa\n"
+                      "e gera o release — trabalhando no seu projeto com segurança.")
         text.setStyleSheet("font-size: 11pt; background: transparent; margin-top: 10px;")
         for w in (hello, title, sub, text):
             lay.addWidget(w)
@@ -119,8 +120,12 @@ class Banner(QFrame):
         self.open_btn = QPushButton("🗁   ABRIR PROJETO")
         self.open_btn.setObjectName("outline")
         self.open_btn.clicked.connect(self.open_clicked)
+        self.new_btn = QPushButton("✚   NOVO PROJETO")
+        self.new_btn.setObjectName("outline")
+        self.new_btn.clicked.connect(self.new_clicked)
         row.addWidget(self.import_btn)
         row.addWidget(self.open_btn)
+        row.addWidget(self.new_btn)
         row.addStretch()
         lay.addLayout(row)
 

@@ -104,6 +104,12 @@ class FeaturePages:
         self.chat_big.setOpenExternalLinks(True)
         self.chat_big.setDocument(self.chat.document())   # mesma conversa do painel lateral
         card.body.addWidget(self.chat_big, 1)
+        self.chips_big = QWidget()          # Sim/Não e próximos passos também em tela cheia
+        self.chips_big_lay = QVBoxLayout(self.chips_big)
+        self.chips_big_lay.setContentsMargins(0, 0, 0, 0)
+        self.chips_big_lay.setSpacing(4)
+        self.chips_big.hide()
+        card.body.addWidget(self.chips_big)
         self.big_prompt = QPlainTextEdit()
         self.big_prompt.setPlaceholderText("Escreva o que a IA deve fazer, dê feedback sobre a última resposta ou "
                                            "adicione à fila...   (Ctrl+Enter envia)")

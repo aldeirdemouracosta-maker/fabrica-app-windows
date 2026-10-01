@@ -1,4 +1,4 @@
-# Fábrica App 3.2 — agente de programação para Windows 10 e 11
+# Fábrica App 3.3 — agente de programação para Windows 10 e 11
 
 Você descreve a tarefa em português. O agente lê o projeto, edita arquivos, roda testes
 e comandos e corrige o que falhar, até terminar. É a mesma ideia do Codex e do Claude Code,
@@ -8,9 +8,13 @@ numa janela simples em português.
 
 A interface segue o mockup aprovado (`docs/mockup_reference.png`):
 - **no topo**: status da IA, uso de CPU, RAM e GPU (a GPU só aparece em placas NVIDIA);
-- **à esquerda**: o menu (Início, Projeto, Conclusão, Agente IA, Mockups e UI, Pendências,
-  Atualizar Build, Git e GitHub, Segurança, Execução Segura, Alterações, Editor de Código,
-  Gates e Testes, Sistema, Configuração);
+- **à esquerda**: o menu enxuto (Início, Projeto, IA, Mockups e UI, Build, Testes, Git e GitHub,
+  Pendências) e o grupo **Mais** (Conclusão, Segurança, Execução Segura, Alterações, Editor,
+  Sistema, Configuração);
+- **Início**: sem projeto, só as boas-vindas com **Importar ZIP / Abrir / Novo projeto** e os
+  recentes; com projeto, o explorador, as abas **DIFF** / Terminal / Problemas / Saída / Build /
+  Atividade e os cartões Conclusão, Execução segura e Gates (a falha aparece em destaque, com
+  "Corrigir com a assistente");
 - **à direita**: o assistente, com ações rápidas, plano da tarefa e atividade recente;
 - **embaixo**: o explorador de arquivos e as abas Terminal, Problemas, Gates, Diff e Build.
 
@@ -27,6 +31,11 @@ reais do seu projeto; nenhum resultado é inventado.
   procura senhas expostas. Os erros viram uma lista clicável que abre o arquivo na linha certa.
 - **Três modos de permissão**, como no Codex: *Somente leitura*, *Perguntar antes* e
   *Automático no projeto*.
+- **Ada, a assistente** (nome editável em Configurações): responde no formato "✓ concluído +
+  resultado real + próximos passos", e os **próximos passos viram botões**. No modo *Perguntar
+  antes*, ela mostra o plano e pergunta "Deseja continuar?"; um clique em **Sim, continuar** aprova
+  as ações daquela tarefa (em vez de uma janela de permissão por arquivo). A ação **Testar** roda os
+  testes de verdade e ela conta o resultado na conversa.
 - **Salvar e retomar o projeto**: conversa, plano e **fila de tarefas** ficam em
   `.fabrica/estado.json` dentro do projeto. O estado é salvo sozinho ao fim de cada tarefa e ao
   fechar o app; ao reabrir o projeto (mesmo depois de desligar o PC) tudo volta, e o botão
@@ -60,7 +69,9 @@ reais do seu projeto; nenhum resultado é inventado.
 - **Três opções de IA**:
   - **Claude na nuvem**: o mais capaz, pago por uso. Precisa de uma chave de API.
   - **Outra API na nuvem**: Google Gemini (tem plano gratuito), OpenAI, OpenRouter ou Groq.
-  - **Modelo local** (Ollama ou LM Studio): grátis e sem internet. Nada sai do seu PC.
+  - **Modelo local** (Ollama, LM Studio ou **llama.cpp**): grátis e sem internet. Nada sai do seu
+    PC. Com o llama.cpp, rode `llama-server -m modelo.gguf --jinja -ngl 99 --port 8080`; o build
+    **Vulkan** acelera placas AMD e Intel.
 - **Segurança**:
   - por padrão, pede sua permissão antes de salvar arquivos ou rodar comandos;
   - cada tarefa pode ser revista (diff) e desfeita inteira em **Alterações**;
@@ -76,10 +87,10 @@ reais do seu projeto; nenhum resultado é inventado.
 
 1. Abra a aba **Actions** do repositório → a execução mais recente de
    **Testes e instalador Windows** → em **Artifacts**, baixe **FabricaApp-Instalador**.
-2. Descompacte e rode `FabricaApp-Setup-3.2.0.exe`. A instalação não pede senha de
+2. Descompacte e rode `FabricaApp-Setup-3.3.0.exe`. A instalação não pede senha de
    administrador.
 
-Para publicar uma versão oficial, crie uma tag, por exemplo `v3.2.0`. O instalador
+Para publicar uma versão oficial, crie uma tag, por exemplo `v3.3.0`. O instalador
 aparece em **Releases**.
 
 ### Assinatura digital (opcional)

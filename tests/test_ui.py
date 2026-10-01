@@ -101,7 +101,7 @@ def test_import_zip_and_gates_from_window(app, tmp_path, monkeypatch):
     window = MainWindow(SettingsStore(tmp_path / "cfg.json"), SecretStore(MemoryKeyring()))
     window.open_project(dest)
     wait_until(app, lambda: window.info is not None)
-    assert "Python" in window.home_stack.text()
+    assert "Python" in window.home_info.text()
     window.run_gates()
     wait_until(app, lambda: window.gates_job is None, timeout=60)
     assert window.gate_results["Segredos no código"].status == "PASS"

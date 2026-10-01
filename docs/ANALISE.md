@@ -84,8 +84,24 @@ O que faz um app ser um "Codex", porém, estava incompleto:
 - Assinatura digital opcional do executável e do instalador no build.
 - Janela cabe em telas menores: páginas, menu e assistente rolam quando falta espaço.
 
+## Versão 3.3 — Ada e o novo layout (mockup 2 + extras do mockup 1)
+
+Do pacote de melhorias (escrito para Delphi, reescrito em Python):
+- aproveitado: menu enxuto com grupo "Mais", Início limpo sem projeto, máquina de estados
+  (início → parado → confirmando → executando → resultado, em `core/appstate.py`), feedback
+  padronizado com até 3 próximos passos, ação "Executar testes";
+- adaptado: a confirmação "Deseja continuar?" vale só no modo Perguntar antes, e o Sim aprova a
+  tarefa inteira; o prompt não diz "IA local", porque o app também usa nuvem;
+- descartado: status inventados ("Sandbox ALL OK", "Acessibilidade OK"), botão Team e janela sem a
+  barra do Windows.
+
+Novidades: assistente Ada (nome configurável), próximos passos clicáveis, cartão de Gates com a
+falha em destaque, Novo/Fechar projeto, servidor llama.cpp (Vulkan/CUDA/CPU) nas opções locais.
+
 ## Próximos passos sugeridos
 
+- Tema claro (botão Tema do mockup 2).
+- Sandbox isolado de verdade (Windows Sandbox, só no Windows Pro) antes de mostrar "Sandbox OK".
 - Pré-visualização do mockup HTML dentro do app (hoje abre no navegador, para o instalador não
   crescer ~150 MB com o navegador embutido).
 - Aprovar ou recusar trechos individuais do diff (hoje a revisão é por tarefa inteira).

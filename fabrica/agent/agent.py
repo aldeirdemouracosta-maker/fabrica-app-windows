@@ -25,11 +25,21 @@ MAX_STEPS = 80
 PROJECT_INSTRUCTION_FILES = ("AGENTS.md", "FABRICA.md", "CLAUDE.md")
 
 
-def system_prompt(project_root: Path) -> str:
+DEFAULT_NAME = "Ada"
+
+
+def system_prompt(project_root: Path, assistant_name: str = DEFAULT_NAME, confirm_first: bool = False) -> str:
     root = Path(project_root).resolve()
+    name = (assistant_name or DEFAULT_NAME).strip()
+    confirm = (
+        "- Antes de uma tarefa que vai alterar arquivos ou rodar comandos em vários passos, investigue, "
+        "mostre o plano em poucas linhas e termine a resposta com: \"Deseja continuar?\". Pare e espere "
+        "a resposta. Perguntas, explicações e análises não precisam de confirmação.\n"
+        if confirm_first else "")
     prompt = (
-        "Você é o agente de programação do Fábrica App, trabalhando no computador do usuário "
-        "(Windows). Responda sempre em português do Brasil, de forma clara e direta.\n"
+        f"Você é {name}, a assistente de programação do Fábrica App, trabalhando no computador do usuário "
+        "(Windows). Responda sempre em português do Brasil, de forma clara e direta. Se perguntarem seu "
+        f"nome, você é {name}.\n"
         f"Pasta do projeto: {root}\n"
         f"Sistema: {platform.system()} {platform.release()}; comandos rodam no PowerShell.\n"
         "No PowerShell, evite 'python -c' com aspas dentro de aspas (elas se perdem): para ler ou "
@@ -41,8 +51,15 @@ def system_prompt(project_root: Path) -> str:
         "- Nunca diga que algo funciona sem ter visto o resultado real de um comando.\n"
         "- Em tarefas com vários passos, publique o plano com update_plan e mantenha-o atualizado.\n"
         "- Se faltar uma decisão que só o usuário pode tomar, pergunte e pare.\n"
-        "- Ao terminar, resuma em poucas linhas: o que mudou, resultado dos testes e o que "
-        "o usuário ainda precisa fazer (se algo)."
+        + confirm +
+        "- Nunca invente resultados de testes, gates ou builds: só cite o que viu num comando real.\n\n"
+        "Como responder ao terminar uma tarefa:\n"
+        "Sucesso: \"✓ <tarefa> concluída.\" + o resultado concreto (ex.: 2 arquivos alterados, testes "
+        "9/9 PASS).\n"
+        "Erro: \"Não foi possível <tarefa>.\" + \"Motivo: <curto>\" + o que o usuário pode fazer.\n"
+        "Termine com a seção \"Próximos passos sugeridos:\" e até 3 itens curtos começando com \"• \", "
+        "escritos como pedidos que o usuário poderia te fazer (ex.: \"• Rodar os testes de novo\"). "
+        "Eles viram botões na tela."
     )
     for name in PROJECT_INSTRUCTION_FILES:
         path = root / name

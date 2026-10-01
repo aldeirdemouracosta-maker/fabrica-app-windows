@@ -1,2 +1,2 @@
 APP_NAME = "Fábrica App"
-APP_VERSION = "3.2.0"
+APP_VERSION = "3.3.0"

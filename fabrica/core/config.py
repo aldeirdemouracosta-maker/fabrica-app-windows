@@ -42,7 +42,8 @@ class Settings:
     approval_mode: str = "manual"        # leitura | manual | auto
     redact_secrets: bool = True          # mascarar segredos antes de enviar à nuvem
     daily_budget_usd: float = 0.0        # 0 = sem limite
-    git_auto_commit: bool = True         # commit automático a cada tarefa do agente (se o projeto usa Git)
+    git_auto_commit: bool = True
+    assistant_name: str = "Ada"          # nome da assistente de IA (editável em Configurações)         # commit automático a cada tarefa do agente (se o projeto usa Git)
     last_project: str = ""
     recent_projects: list[str] = field(default_factory=list)
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import html
+import re
 import platform
 import shutil
 import time
@@ -12,8 +13,9 @@ from PySide6.QtCore import QDir, Qt, QThread, QTimer, QUrl
 from PySide6.QtGui import QColor, QDesktopServices, QIcon, QKeySequence, QPixmap, QShortcut, QTextCursor
 from PySide6.QtWidgets import (
     QAbstractItemView, QButtonGroup, QCheckBox, QComboBox, QFileDialog, QFileSystemModel, QFrame,
-    QGridLayout, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListWidget, QListWidgetItem,
-    QMainWindow, QMessageBox, QPlainTextEdit, QPushButton, QScrollArea, QSplitter, QStackedWidget,
+    QGridLayout, QHBoxLayout, QHeaderView, QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem,
+    QMainWindow, QMenu, QMessageBox, QPlainTextEdit, QProgressBar, QPushButton, QScrollArea, QSplitter,
+    QStackedWidget,
     QTableWidget, QTableWidgetItem, QTabWidget, QTextBrowser, QTreeView, QVBoxLayout, QWidget,
 )
 
@@ -22,6 +24,7 @@ from fabrica.agent.agent import Agent, system_prompt
 from fabrica.agent.history import History, HistoryError
 from fabrica.agent.tools import ToolBox
 from fabrica.core import checks as checks_mod
+from fabrica.core.appstate import AppState
 from fabrica.core import sysinfo
 from fabrica.core.config import APPROVAL_MODES, Settings, SettingsStore, data_dir
 from fabrica.core.secrets import ANTHROPIC_KEY, SecretStore, cloud_key_name
@@ -57,16 +60,31 @@ QUICK_ACTIONS = {
     "Explicar código": "Explique de forma didática o arquivo {file}: o que faz, como funciona, riscos e "
                        "pontos de melhoria. Não altere arquivos.",
     "Sugestões": SUGGEST_PROMPT,
+    "Refatorar": "Refatore {alvo} para ficar mais legível e fácil de manter, sem mudar o comportamento: nomes "
+                 "claros, funções menores, sem duplicação. Rode os testes antes e depois e mostre o que mudou.",
 }
+# (rótulo, ícone, ação) dos botões "Ações da assistente" — mockup 2
+ACTION_TILES = [("Analisar", "🔍", "Analisar projeto"), ("Corrigir", "🛠", "Corrigir erros"),
+                ("Explicar", "💬", "Explicar código"), ("Interface", "🖼", "Gerar interface"),
+                ("Testar", "▶", "testes"), ("Refatorar", "♻", "Refatorar"),
+                ("Sugestões", "💡", "Sugestões"), ("Pendências", "☑", "pendencias")]
+TILE_TIPS = {"Analisar": "Analisa o projeto, sem alterar nada", "Corrigir": "Roda os testes e corrige o que falhar",
+             "Explicar": "Explica o arquivo aberto no editor", "Interface": "Cria ou melhora a interface",
+             "Testar": "Roda os testes de verdade e mostra o resultado", "Refatorar": "Deixa o código mais limpo",
+             "Sugestões": "Ajustes e novas construções sugeridos, sem alterar nada",
+             "Pendências": "Tudo o que falta para o projeto ficar completo"}
 READ_ONLY_ACTIONS = {"Analisar projeto", "Explicar código", "Sugestões"}
-NAV = [
-    ("inicio", "⌂", "Início"), ("projeto", "▤", "Projeto"), ("conclusao", "◔", "Conclusão"),
-    ("agente", "✦", "Agente IA"), ("studio", "✎", "Mockups e UI"), ("pendencias", "☑", "Pendências"),
-    ("atualizar", "⟳", "Atualizar Build"), ("git", "⎇", "Git e GitHub"), ("analise", "⛊", "Segurança"),
-    ("seguranca", "⛨", "Execução Segura"),
-    ("alteracoes", "↺", "Alterações"), ("editor", "⌨", "Editor de Código"), ("gates", "✓", "Gates e Testes"),
-    ("sistema", "⚙", "Sistema"), ("config", "☰", "Configuração"),
+NAV_MAIN = [
+    ("inicio", "⌂", "Início"), ("projeto", "▤", "Projeto"), ("agente", "✦", "IA"),
+    ("studio", "✎", "Mockups e UI"), ("atualizar", "⟳", "Build"), ("gates", "✓", "Testes"),
+    ("git", "⎇", "Git e GitHub"), ("pendencias", "☑", "Pendências"),
 ]
+NAV_MORE = [  # grupo "Mais", recolhido por padrão para o menu ficar limpo
+    ("conclusao", "◔", "Conclusão"), ("analise", "⛊", "Segurança"), ("seguranca", "⛨", "Execução Segura"),
+    ("alteracoes", "↺", "Alterações"), ("editor", "⌨", "Editor"), ("sistema", "⚙", "Sistema"),
+    ("config", "☰", "Configuração"),
+]
+NAV = NAV_MAIN + NAV_MORE
 PLAN_ICONS = {"concluido": ("✔", theme.GREEN), "em_andamento": ("◐", theme.ACCENT), "pendente": ("○", theme.MUTED)}
 
 
@@ -106,6 +124,10 @@ class MainWindow(FeaturePages, GitPage, StudioPage, QMainWindow):
         self._pending_text = ""
         self._local_loaded = False
         self._ollama_note = ""
+        self.appstate = AppState()
+        self._chip_actions: list[tuple[str, object]] = []
+        self._tests_from_chat = False
+        self._last_score: int | None = None
         self._init_features()
         self._init_git()
         self._init_studio()
@@ -130,9 +152,9 @@ class MainWindow(FeaturePages, GitPage, StudioPage, QMainWindow):
         body.addWidget(self._build_sidebar())
         self.pages = QStackedWidget()
         body.addWidget(self.pages, 1)
-        assistant = _scrollable(self._build_assistant(), horizontal=False)
-        assistant.setFixedWidth(392)
-        body.addWidget(assistant)
+        self.assistant_area = _scrollable(self._build_assistant(), horizontal=False)
+        self.assistant_area.setFixedWidth(392)
+        body.addWidget(self.assistant_area)
         outer.addLayout(body, 1)
         outer.addWidget(self._build_statusbar())
         self.setCentralWidget(root)
@@ -147,6 +169,7 @@ class MainWindow(FeaturePages, GitPage, StudioPage, QMainWindow):
                              ("git", self._page_git), ("studio", self._page_studio)):
             self.page_index[key] = self.pages.addWidget(_scrollable(builder()))
         self.go("inicio")
+        self._apply_state()
 
         self.timer = QTimer(self)
         self.timer.timeout.connect(self._tick)
@@ -227,7 +250,14 @@ class MainWindow(FeaturePages, GitPage, StudioPage, QMainWindow):
         nav_lay = QVBoxLayout(nav)
         nav_lay.setContentsMargins(0, 0, 0, 0)
         nav_lay.setSpacing(4)
-        for key, icon, text in NAV:
+        for entry in NAV_MAIN + [None] + NAV_MORE:
+            if entry is None:
+                self.more_btn = QPushButton("⋯   Mais  ▾")
+                self.more_btn.setObjectName("nav")
+                self.more_btn.clicked.connect(lambda: self._toggle_more())
+                nav_lay.addWidget(self.more_btn)
+                continue
+            key, icon, text = entry
             b = QPushButton(f"{icon}   {text}")
             b.setObjectName("nav")
             b.setCheckable(True)
@@ -236,6 +266,7 @@ class MainWindow(FeaturePages, GitPage, StudioPage, QMainWindow):
             self.nav_buttons[key] = b
             nav_lay.addWidget(b)
         nav_lay.addStretch()
+        self._toggle_more(False)
         lay.addWidget(_scrollable(nav, horizontal=False), 1)
         card = Card()
         logo = QLabel()
@@ -245,14 +276,24 @@ class MainWindow(FeaturePages, GitPage, StudioPage, QMainWindow):
         row.addWidget(_label("<b>FÁBRICA</b><br><span style='color:#7fa6bb'>APP</span>"))
         row.addStretch()
         card.body.addLayout(row)
-        quote = _label("“Projetos inacabados também merecem um final.”", wrap=True)
-        quote.setStyleSheet("font-size: 10.5pt;")
-        card.body.addWidget(quote)
+        self.side_ai_lbl = _label("", wrap=True)
+        self.side_ai_lbl.setStyleSheet("font-size: 9pt;")
+        card.body.addWidget(self.side_ai_lbl)
         card.body.addWidget(_label(f"v{APP_VERSION}", "muted"), alignment=Qt.AlignCenter)
         lay.addWidget(card)
         return side
 
+    def _toggle_more(self, show: bool | None = None):
+        keys = [k for k, _, _ in NAV_MORE]
+        if show is None:
+            show = not self.nav_buttons[keys[0]].isVisible()
+        for k in keys:
+            self.nav_buttons[k].setVisible(show)
+        self.more_btn.setText(f"⋯   Mais  {'▴' if show else '▾'}")
+
     def go(self, key: str):
+        if key in {k for k, _, _ in NAV_MORE} and not self.nav_buttons[key].isVisible():
+            self._toggle_more(True)
         if key == "config":
             self.open_settings()
             self.nav_buttons[self._current_nav].setChecked(True)
@@ -260,6 +301,12 @@ class MainWindow(FeaturePages, GitPage, StudioPage, QMainWindow):
         self._current_nav = key
         self.nav_buttons[key].setChecked(True)
         self.pages.setCurrentIndex(self.page_index[key])
+        # Na página IA a conversa já está em tela cheia: o painel lateral sai de cena, e a conversa
+        # (um só documento nas duas telas) volta a quebrar as linhas na largura de quem está visível.
+        self.assistant_area.setVisible(key != "agente")
+        view = self.chat_big if key == "agente" else self.chat
+        view.setLineWrapMode(QTextBrowser.NoWrap)       # trocar o modo força o Qt a refazer as linhas
+        view.setLineWrapMode(QTextBrowser.WidgetWidth)
         if key == "alteracoes":
             self._reload_changes()
         elif key == "sistema":
@@ -280,35 +327,36 @@ class MainWindow(FeaturePages, GitPage, StudioPage, QMainWindow):
         wrap.setFixedWidth(380)
         lay = QVBoxLayout(wrap)
         lay.setContentsMargins(8, 10, 12, 10)
-        lay.setSpacing(10)
+        lay.setSpacing(8)
 
-        card = Card("ASSISTENTE IA", "▣")
+        card = Card("ASSISTENTE IA", "✦")
         self.online_lbl = QLabel()
         card.head.addWidget(self.online_lbl)
-        intro = QHBoxLayout()
-        avatar = QLabel()
-        avatar.setPixmap(QPixmap(str(theme.ASSETS / "avatar.png")).scaled(56, 56, Qt.KeepAspectRatio, Qt.SmoothTransformation))
-        avatar.setAlignment(Qt.AlignTop)
-        intro.addWidget(avatar)
-        bubble = _label("Olá! Sou a Fábrica Intelligence. Posso analisar seu projeto, corrigir problemas, "
-                        "escrever código, rodar testes e explicar tudo. Por onde vamos começar?", wrap=True)
-        bubble.setStyleSheet(f"background: #0b2437; border: 1px solid #1a557a; border-radius: 10px; padding: 10px;")
-        intro.addWidget(bubble, 1)
-        card.body.addLayout(intro)
+        more = QPushButton("⋯")
+        more.setObjectName("icon")
+        more.setToolTip("Mais opções")
+        menu = QMenu(more)
+        menu.addAction("Nova conversa", self.new_conversation)
+        menu.addAction("💾 Salvar estado do projeto", lambda: self.save_project_state())
+        menu.addAction("▶ Retomar projeto", self.resume_project)
+        menu.addSeparator()
+        menu.addAction("Abrir conversa em tela cheia", lambda: self.go("agente"))
+        more.setMenu(menu)
+        card.head.addWidget(more)
 
-        grid = QGridLayout()
-        icons = {"Analisar projeto": "👤", "Corrigir erros": "🛠", "Gerar interface": "🖼", "Explicar código": "💬",
-                 "Sugestões": "💡"}
-        for i, name in enumerate(QUICK_ACTIONS):
-            b = QPushButton(f"{icons[name]}  {name}")
-            b.setObjectName("action")
-            b.clicked.connect(lambda _=False, n=name: self.quick_action(n))
-            grid.addWidget(b, i // 2, i % 2)
-        b = QPushButton("☑  Pendências")
-        b.setObjectName("action")
-        b.clicked.connect(lambda: self.go("pendencias"))
-        grid.addWidget(b, len(QUICK_ACTIONS) // 2, len(QUICK_ACTIONS) % 2)
-        card.body.addLayout(grid)
+        who = QHBoxLayout()
+        avatar = QLabel()
+        avatar.setPixmap(QPixmap(str(theme.ASSETS / "avatar.png")).scaled(58, 58, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+        who.addWidget(avatar)
+        col = QVBoxLayout()
+        col.setSpacing(0)
+        self.ada_name = QLabel()
+        self.ada_name.setStyleSheet("font-size: 14pt; font-weight: 800;")
+        self.ada_role = _label("Assistente de programação: analisa, corrige, testa e explica.", "muted", wrap=True)
+        col.addWidget(self.ada_name)
+        col.addWidget(self.ada_role)
+        who.addLayout(col, 1)
+        card.body.addLayout(who)
 
         self.plan_box = QLabel()
         self.plan_box.setWordWrap(True)
@@ -319,6 +367,8 @@ class MainWindow(FeaturePages, GitPage, StudioPage, QMainWindow):
 
         self.chat = QTextBrowser()
         self.chat.setOpenExternalLinks(True)
+        self.chat.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.chat.setMinimumHeight(140)
         card.body.addWidget(self.chat, 1)
         self.busy_lbl = QLabel()
         self.busy_lbl.setWordWrap(True)
@@ -326,61 +376,76 @@ class MainWindow(FeaturePages, GitPage, StudioPage, QMainWindow):
         self.busy_lbl.hide()
         card.body.addWidget(self.busy_lbl)
 
-        mode_row = QHBoxLayout()
-        mode_row.addWidget(_label("Modo:", "muted"))
-        self.mode_combo = QComboBox()
-        for key, text in APPROVAL_MODES.items():
-            self.mode_combo.addItem(text.split(" — ")[0], key)
-            self.mode_combo.setItemData(self.mode_combo.count() - 1, text, Qt.ToolTipRole)
-        self.mode_combo.setCurrentIndex(self.mode_combo.findData(self.settings.approval_mode))
-        self.mode_combo.currentIndexChanged.connect(self._mode_changed)
-        mode_row.addWidget(self.mode_combo, 1)
-        card.body.addLayout(mode_row)
+        # Botões Sim/Não e próximos passos sugeridos pela Ada
+        self.chips = QWidget()
+        self.chips_lay = QVBoxLayout(self.chips)
+        self.chips_lay.setContentsMargins(0, 0, 0, 0)
+        self.chips_lay.setSpacing(4)
+        self.chips.hide()
+        card.body.addWidget(self.chips)
 
         self.prompt = QPlainTextEdit()
-        self.prompt.setPlaceholderText("Digite sua mensagem...  (Ctrl+Enter envia)")
-        self.prompt.setFixedHeight(70)
+        self.prompt.setFixedHeight(58)
         QShortcut(QKeySequence("Ctrl+Return"), self.prompt, activated=self.send)
         in_row = QHBoxLayout()
         in_row.addWidget(self.prompt, 1)
         self.send_btn = QPushButton("➤")
         self.send_btn.setObjectName("send")
         self.send_btn.setToolTip("Enviar (Ctrl+Enter)")
-        self.send_btn.setFixedSize(46, 70)
+        self.send_btn.setFixedSize(46, 58)
         self.send_btn.clicked.connect(self.send)
         in_row.addWidget(self.send_btn)
         card.body.addLayout(in_row)
-        ctl = QHBoxLayout()
+
+        self.actions_title = _label("", "muted")
+        self.side_state_lbl = _label("", "muted")
+        row = QHBoxLayout()
+        row.addWidget(self.actions_title)
+        row.addStretch()
+        row.addWidget(self.side_state_lbl)
+        card.body.addLayout(row)
+        grid = QGridLayout()
+        grid.setSpacing(6)
+        self.action_tiles = []
+        for i, (label, icon, action) in enumerate(ACTION_TILES):
+            b = QPushButton(f"{icon}\n{label}")
+            b.setObjectName("tile")
+            b.setToolTip(TILE_TIPS.get(label, ""))
+            b.clicked.connect(lambda _=False, a=action: self._tile(a))
+            grid.addWidget(b, i // 4, i % 4)
+            self.action_tiles.append(b)
+        card.body.addLayout(grid)
+
+        row = QHBoxLayout()
+        row.addWidget(_label("Modo:", "muted"))
+        self.mode_combo = QComboBox()
+        for key, text in APPROVAL_MODES.items():
+            self.mode_combo.addItem(text.split(" — ")[0], key)
+            self.mode_combo.setItemData(self.mode_combo.count() - 1, text, Qt.ToolTipRole)
+        self.mode_combo.setCurrentIndex(self.mode_combo.findData(self.settings.approval_mode))
+        self.mode_combo.currentIndexChanged.connect(self._mode_changed)
+        row.addWidget(self.mode_combo, 1)
         self.stop_btn = QPushButton("■ Parar")
         self.stop_btn.setObjectName("danger")
         self.stop_btn.setEnabled(False)
         self.stop_btn.clicked.connect(self.stop)
+        row.addWidget(self.stop_btn)
+        card.body.addLayout(row)
+        st = QHBoxLayout()
         self.new_btn = QPushButton("Nova conversa")
         self.new_btn.clicked.connect(self.new_conversation)
-        ctl.addWidget(self.new_btn)
-        ctl.addStretch()
-        ctl.addWidget(self.stop_btn)
-        card.body.addLayout(ctl)
-        st = QHBoxLayout()
-        self.side_save_btn = QPushButton("💾 Salvar")
-        self.side_save_btn.setToolTip("Salva conversa, plano e fila de tarefas para retomar depois")
+        self.side_save_btn = QPushButton("💾")
+        self.side_save_btn.setToolTip("Salvar estado: conversa, plano e fila de tarefas, para retomar depois")
         self.side_save_btn.clicked.connect(lambda: self.save_project_state())
         self.side_resume_btn = QPushButton("▶ Retomar")
         self.side_resume_btn.setToolTip("Continua o trabalho salvo: fila pendente ou conversa anterior")
         self.side_resume_btn.clicked.connect(self.resume_project)
-        self.side_state_lbl = _label("", "muted")
+        st.addWidget(self.new_btn, 1)
         st.addWidget(self.side_save_btn)
-        st.addWidget(self.side_resume_btn)
-        st.addWidget(self.side_state_lbl, 1)
+        st.addWidget(self.side_resume_btn, 1)
         card.body.addLayout(st)
-        lay.addWidget(card, 3)
-
-        act = Card("ATIVIDADE RECENTE", "▦")
-        self.activity_list = QListWidget()
-        self.activity_list.setSelectionMode(QAbstractItemView.NoSelection)
-        self.activity_list.setStyleSheet("border: none;")
-        act.body.addWidget(self.activity_list)
-        lay.addWidget(act, 1)
+        lay.addWidget(card, 1)
+        self._apply_assistant_name()
         return wrap
 
     # ================================================================ rodapé
@@ -408,89 +473,145 @@ class MainWindow(FeaturePages, GitPage, StudioPage, QMainWindow):
         page = QWidget()
         lay = QVBoxLayout(page)
         lay.setContentsMargins(12, 10, 4, 10)
-        lay.setSpacing(10)
+        self.home_views = QStackedWidget()
+        lay.addWidget(self.home_views)
+
+        # --- sem projeto: só as boas-vindas e como começar
+        hero = QWidget()
+        hl = QVBoxLayout(hero)
+        hl.setContentsMargins(0, 0, 0, 0)
+        hl.setSpacing(10)
         banner = Banner()
         banner.import_clicked.connect(self.choose_zip)
         banner.open_clicked.connect(self.choose_project)
-        lay.addWidget(banner, 5)
-
-        cards = QHBoxLayout()
-        cards.setSpacing(10)
-        # Projeto atual
-        c = Card("PROJETO ATUAL", "▣")
-        self.home_project = _label("<b style='font-size:12pt'>📁 Nenhum projeto</b>")
-        self.home_path = _label("Abra ou importe um projeto.", "muted", wrap=True)
-        self.home_stack = _label("")
-        self.home_status = _label("")
-        for w in (self.home_project, self.home_path, self.home_stack, self.home_status):
-            c.body.addWidget(w)
-        c.body.addStretch()
-        cards.addWidget(c, 3)
-        # Conclusão
-        c = Card("CONCLUSÃO", "◔")
+        banner.new_clicked.connect(self.new_project)
+        hl.addWidget(banner, 3)
         row = QHBoxLayout()
-        self.ring = ScoreRing()
-        row.addWidget(self.ring)
-        col = QVBoxLayout()
-        self.concl_rows = {n: StatusRow(n) for n in ("Estrutura", "Dependências", "Build", "Testes", "Segurança")}
-        for r in self.concl_rows.values():
-            col.addWidget(r)
-        row.addLayout(col, 1)
-        c.body.addLayout(row)
-        cards.addWidget(c, 4)
-        # Execução segura
-        c = Card("EXECUÇÃO SEGURA", "⛨")
-        self.safe_title = _label("")
-        c.body.addWidget(self.safe_title)
-        self.safe_rows = {n: StatusRow(n) for n in ("Restrito à pasta do projeto", "Desfazer por tarefa",
-                                                     "Máscara de segredos", "Permissões")}
-        for r in self.safe_rows.values():
-            c.body.addWidget(r)
+        row.setSpacing(10)
+        c = Card("PROJETOS RECENTES", "↺")
+        self.home_recent = QListWidget()
+        self.home_recent.itemActivated.connect(lambda it: self.open_project(Path(it.data(Qt.UserRole))))
+        self.home_recent.itemDoubleClicked.connect(lambda it: self.open_project(Path(it.data(Qt.UserRole))))
+        c.body.addWidget(self.home_recent)
+        row.addWidget(c, 3)
+        c = Card("COMO COMEÇAR", "✦")
+        self.home_howto = _label("", wrap=True)
+        self.home_howto.setTextFormat(Qt.RichText)
+        c.body.addWidget(self.home_howto)
         c.body.addStretch()
-        cards.addWidget(c, 4)
-        # Gates
-        c = Card("GATES", "✓")
-        self.gates_score = _label("—", "big")
-        c.body.addWidget(self.gates_score)
-        self.gates_list = _label("Ainda não executados.", "muted", wrap=True)
-        self.gates_list.setTextFormat(Qt.RichText)
-        c.body.addWidget(self.gates_list)
-        c.body.addStretch()
-        run = QPushButton("▶ Executar")
-        run.clicked.connect(self.run_gates)
-        c.body.addWidget(run)
-        cards.addWidget(c, 3)
-        lay.addLayout(cards, 3)
+        row.addWidget(c, 2)
+        hl.addLayout(row, 2)
+        self.home_views.addWidget(hero)
 
-        bottom = QHBoxLayout()
-        bottom.setSpacing(10)
+        # --- com projeto: explorador, diff/terminal e os cartões de situação
+        work = QWidget()
+        wl = QVBoxLayout(work)
+        wl.setContentsMargins(0, 0, 0, 0)
+        wl.setSpacing(10)
+        top = QHBoxLayout()
+        self.home_title = _label("", "pageTitle")
+        self.home_badge = QLabel()
+        self.home_info = _label("", "muted")
+        top.addWidget(self.home_title)
+        top.addSpacing(10)
+        top.addWidget(self.home_badge)
+        top.addSpacing(10)
+        top.addWidget(self.home_info, 1)
+        close = QPushButton("Fechar projeto")
+        close.clicked.connect(self.close_project)
+        top.addWidget(close)
+        wl.addLayout(top)
+
+        split = QSplitter(Qt.Horizontal)
         c = Card("EXPLORADOR DE PROJETO", "🔍")
-        refresh = QPushButton("⟳")
+        refresh = QPushButton("↗")
         refresh.setObjectName("icon")
         refresh.setToolTip("Abrir pasta no Explorer do Windows")
         refresh.clicked.connect(self.open_in_explorer)
         c.head.addWidget(refresh)
         self.tree = self._make_tree()
         c.body.addWidget(self.tree)
-        bottom.addWidget(c, 2)
+        split.addWidget(c)
 
         c = Card()
         self.console_tabs = QTabWidget()
-        self.console_tabs.addTab(self._tab_terminal(), "▸ TERMINAL")
+        self.diff_view = QTextBrowser()
+        self.diff_view.setObjectName("console")
+        self.diff_view.setPlaceholderText("Quando a Ada alterar arquivos, o que mudou aparece aqui "
+                                          "(vermelho = removido, verde = adicionado).")
+        self.console_tabs.addTab(self.diff_view, "DIFF")
+        self.console_tabs.addTab(self._tab_terminal(), "TERMINAL")
         self.problems_list = QListWidget()
         self.problems_list.itemDoubleClicked.connect(self._open_problem)
         self.console_tabs.addTab(self.problems_list, "PROBLEMAS")
         self.gates_log = QPlainTextEdit()
         self.gates_log.setObjectName("console")
         self.gates_log.setReadOnly(True)
-        self.console_tabs.addTab(self.gates_log, "GATES")
-        self.diff_view = QTextBrowser()
-        self.diff_view.setObjectName("console")
-        self.console_tabs.addTab(self.diff_view, "DIFF")
-        self.console_tabs.addTab(self._tab_build(), "BUILD")
+        self.console_tabs.addTab(self.gates_log, "SAÍDA")
+        self.build_tab = self._tab_build()
+        self.console_tabs.addTab(self.build_tab, "BUILD")
+        self.activity_list = QListWidget()
+        self.activity_list.setSelectionMode(QAbstractItemView.NoSelection)
+        self.console_tabs.addTab(self.activity_list, "ATIVIDADE")
         c.body.addWidget(self.console_tabs)
-        bottom.addWidget(c, 5)
-        lay.addLayout(bottom, 5)
+        split.addWidget(c)
+        split.setStretchFactor(0, 2)
+        split.setStretchFactor(1, 5)
+        wl.addWidget(split, 1)
+
+        cards = QHBoxLayout()
+        cards.setSpacing(10)
+        c = Card("CONCLUSÃO", "📈")
+        self.concl_big = QLabel()
+        self.concl_bar = QProgressBar()
+        self.concl_bar.setRange(0, 100)
+        self.concl_bar.setTextVisible(False)
+        self.concl_bar.setFixedHeight(8)
+        self.concl_note = _label("", "muted", wrap=True)
+        more = QPushButton("Detalhes")
+        more.clicked.connect(lambda: self.go("conclusao"))
+        for w in (self.concl_big, self.concl_bar, self.concl_note):
+            c.body.addWidget(w)
+        c.body.addStretch()
+        c.body.addWidget(more, alignment=Qt.AlignLeft)
+        cards.addWidget(c, 1)
+
+        c = Card("EXECUÇÃO SEGURA", "⛨")
+        self.safe_big = QLabel()
+        self.safe_sub = _label("", "muted", wrap=True)
+        c.body.addWidget(self.safe_big)
+        c.body.addWidget(self.safe_sub)
+        c.body.addStretch()
+        cards.addWidget(c, 1)
+
+        c = Card("GATES", "✓")
+        self.gates_big = QLabel()
+        self.gates_dots = QLabel()
+        self.gates_dots.setWordWrap(True)
+        self.gates_dots.setTextFormat(Qt.RichText)
+        c.body.addWidget(self.gates_big)
+        c.body.addWidget(self.gates_dots)
+        self.gates_fail = QFrame()
+        self.gates_fail.setObjectName("failBox")
+        fl = QVBoxLayout(self.gates_fail)
+        fl.setContentsMargins(10, 6, 10, 6)
+        self.gates_fail_lbl = QLabel()
+        self.gates_fail_lbl.setWordWrap(True)
+        self.gates_fail_lbl.setTextFormat(Qt.RichText)
+        fix = QPushButton("🛠 Corrigir com a assistente")
+        fix.clicked.connect(lambda: self.quick_action("Corrigir erros"))
+        self.gates_fix_btn = fix
+        fl.addWidget(self.gates_fail_lbl)
+        fl.addWidget(fix, alignment=Qt.AlignLeft)
+        self.gates_fail.hide()
+        c.body.addWidget(self.gates_fail)
+        c.body.addStretch()
+        run = QPushButton("▶ Executar testes")
+        run.clicked.connect(self.run_tests_from_chat)
+        c.body.addWidget(run, alignment=Qt.AlignLeft)
+        cards.addWidget(c, 1)
+        wl.addLayout(cards)
+        self.home_views.addWidget(work)
         return page
 
     def _make_tree(self) -> QTreeView:
@@ -764,9 +885,11 @@ class MainWindow(FeaturePages, GitPage, StudioPage, QMainWindow):
         self.settings.remember_project(str(path))
         self.store.save(self.settings)
         self.info = None
-        self.home_project.setText(f"<b style='font-size:12pt'>📁 {html.escape(path.name)}</b>")
-        self.home_path.setText(str(path))
-        self.home_stack.setText("Analisando o projeto…")
+        self.appstate.open_project()
+        self._chip_actions = []
+        self._apply_state()
+        self.home_title.setText(f"📁 {path.name}")
+        self.home_info.setText("Analisando o projeto…")
         self.log(f"[OK] Projeto aberto: {path}")
         self.add_activity("ok", f"Projeto aberto: {path.name}")
         self.gates_log.clear()
@@ -778,6 +901,55 @@ class MainWindow(FeaturePages, GitPage, StudioPage, QMainWindow):
         # Busca de segredos é rápida e já alimenta o item Segurança.
         self.bg.start(lambda: checks_mod.run_check(checks_mod.Check("Segredos no código", None), path, None),
                       on_done=self._gate_result)
+
+    def close_project(self):
+        if self.thread is not None or self.gates_job is not None:
+            QMessageBox.information(self, "Projeto", "Aguarde a assistente ou os testes terminarem.")
+            return
+        self.save_project_state(quiet=True)
+        self.project = None
+        self.info = None
+        self.agent = None
+        self.gate_results = {}
+        self.problems = []
+        self.settings.last_project = ""
+        self.store.save(self.settings)
+        self.chat.clear()
+        self.plan_box.hide()
+        self.queue = []
+        self._refresh_queue()
+        self._state_loaded_for = None
+        self.appstate.close_project()
+        self._chip_actions = []
+        self._apply_state()
+        self._refresh_all()
+        self.go("inicio")
+
+    def new_project(self):
+        name, ok = QInputDialog.getText(self, "Novo projeto", "Nome do projeto:")
+        name = name.strip()
+        if not ok or not name:
+            return
+        folder = re.sub(r'[<>:"/\\|?*]+', "-", name).strip(" .-") or "novo-projeto"
+        dest = projects_dir() / folder
+        if dest.exists():
+            dest = dest.with_name(f"{folder}-{time.strftime('%Y%m%d-%H%M%S')}")
+        desc, ok = QInputDialog.getMultiLineText(
+            self, "Novo projeto", "O que o aplicativo deve fazer? (opcional)\n"
+            "Se você descrever, a assistente cria a estrutura inicial.")
+        try:
+            dest.mkdir(parents=True)
+            readme = f"# {name}\n\n{desc.strip()}\n" if ok and desc.strip() else f"# {name}\n"
+            (dest / "README.md").write_text(readme, encoding="utf-8")
+        except OSError as e:
+            self._fail("Novo projeto", str(e))
+            return
+        self.add_activity("ok", f"Projeto criado: {dest.name}")
+        self.open_project(dest)
+        if ok and desc.strip():
+            self.submit(f"Crie a estrutura inicial deste projeto novo: {desc.strip()}\n"
+                        "Escolha uma tecnologia simples e adequada (diga qual e por quê), crie os arquivos "
+                        "essenciais, um teste básico e um README com como rodar. Rode o teste no final.")
 
     def _inspect_async(self, path: Path):
         def done(info):
@@ -805,7 +977,7 @@ class MainWindow(FeaturePages, GitPage, StudioPage, QMainWindow):
         self.build_view.appendPlainText(f"ZIP exportado: {path} ({count} arquivos, sem .git/.fabrica/venv/node_modules)")
         self.log(f"[BUILD] ZIP exportado: {path}")
         self.add_activity("ok", f"Projeto exportado ({count} arquivos)")
-        self.console_tabs.setCurrentIndex(4)
+        self.console_tabs.setCurrentWidget(self.build_tab)
 
     def _open_tree_item(self, index):
         path = Path(self.fs_model.filePath(index))
@@ -902,6 +1074,8 @@ class MainWindow(FeaturePages, GitPage, StudioPage, QMainWindow):
 
     def _gates_done(self, _):
         self._gates_finish()
+        if self._tests_from_chat:
+            QTimer.singleShot(0, self._report_tests)
         passed = sum(r.status == "PASS" for r in self.gate_results.values())
         total = sum(r.status != "SKIP" for r in self.gate_results.values())
         status = "ok" if passed == total else "fail"
@@ -910,6 +1084,9 @@ class MainWindow(FeaturePages, GitPage, StudioPage, QMainWindow):
 
     def _gates_error(self, msg: str):
         self._gates_finish()
+        if self._tests_from_chat:
+            self._tests_from_chat = False
+            self._assistant_note("Os testes foram cancelados.")
         self.log(f"[GATES] Interrompido: {msg or 'cancelado'}")
         self.add_activity("warn", "Gates cancelados")
 
@@ -945,20 +1122,30 @@ class MainWindow(FeaturePages, GitPage, StudioPage, QMainWindow):
             item.setToolTip(f"Origem: {p.source}. Duplo clique abre no editor.")
             self.problems_list.addItem(item)
         n = len(self.problems)
-        self.console_tabs.setTabText(1, f"PROBLEMAS ({n})" if n else "PROBLEMAS")
+        self.console_tabs.setTabText(self.console_tabs.indexOf(self.problems_list), f"PROBLEMAS ({n})" if n else "PROBLEMAS")
 
     def _refresh_gates(self):
         results = [r for r in self.gate_results.values() if r.command or r.name == "Segredos no código"]
         counted = [r for r in results if r.status != "SKIP"]
         passed = sum(r.status == "PASS" for r in counted)
-        self.gates_score.setText(f"{passed} / {len(counted)} PASS" if counted else "—")
-        self.gates_score.setStyleSheet(f"color: {theme.GREEN if counted and passed == len(counted) else theme.TEXT};")
-        lines = []
-        for r in results[:6]:
-            color = theme.STATUS_COLORS.get(r.status, theme.MUTED)
-            lines.append(f"<tr><td><span style='color:{color}'>●</span> {html.escape(r.name)}</td>"
-                         f"<td align='right' style='padding-left:8px;color:{color}'><b>{r.status}</b></td></tr>")
-        self.gates_list.setText(f"<table width='100%'>{''.join(lines)}</table>" if lines else "Ainda não executados.")
+        all_ok = bool(counted) and passed == len(counted)
+        color = theme.GREEN if all_ok else theme.YELLOW if counted else theme.MUTED
+        self.gates_big.setText(f"<span style='color:{color};font-size:20pt;font-weight:800'>"
+                               + (f"{passed}/{len(counted)} PASS" if counted else "—") + "</span>")
+        dots = " ".join(f"<span style='color:{theme.STATUS_COLORS.get(r.status, theme.MUTED)}' "
+                        f"title='{html.escape(r.name)}'>●</span>" for r in results)
+        self.gates_dots.setText(dots + (f" <span style='color:{theme.MUTED}'>{len(results)} verificação(ões)</span>"
+                                        if results else f"<span style='color:{theme.MUTED}'>Ainda não executados."
+                                                        "</span>"))
+        failed = [r for r in results if r.status == "FAIL"]
+        if failed:
+            first = failed[0]
+            n_prob = sum(p.source == first.name for p in self.problems)
+            detail = f"{n_prob} problema(s) apontado(s)" if n_prob else "veja a aba SAÍDA"
+            more = f" e mais {len(failed) - 1}" if len(failed) > 1 else ""
+            self.gates_fail_lbl.setText(f"<b style='color:{theme.RED}'>✖ {html.escape(first.name)} FAIL</b>{more}"
+                                        f"<br><span style='color:{theme.MUTED}'>{detail}</span>")
+        self.gates_fail.setVisible(bool(failed))
         self.gates_table.setRowCount(len(results))
         for i, r in enumerate(results):
             for col, value in enumerate((r.name, r.status, f"{r.duration_s}s", r.command or "(interno)")):
@@ -1002,12 +1189,20 @@ class MainWindow(FeaturePages, GitPage, StudioPage, QMainWindow):
         items = self._conclusion_items()
         counted = [s for _, s, _ in items if s in ("PASS", "FAIL", "ATENÇÃO")]
         score = round(100 * sum(s == "PASS" for s in counted) / len(counted)) if counted else None
-        self.ring.set_score(score)
         self.ring_big.set_score(score)
         labels = {"PENDENTE": "Pendente", "ATENÇÃO": "Atenção"}
-        for name, row in self.concl_rows.items():
-            found = next(((s, d) for n, s, d in items if n == name), ("PENDENTE", ""))
-            row.set_status(found[0], labels.get(found[0]))
+        self.concl_big.setText(f"<span style='color:{theme.ACCENT};font-size:26pt;font-weight:800'>"
+                               f"{score if score is not None else '—'}</span>"
+                               f"<span style='color:{theme.MUTED};font-size:13pt'> /100</span>")
+        self.concl_bar.setValue(score or 0)
+        trend = ""
+        if score is not None and self._last_score is not None and score != self._last_score:
+            trend = " • ✓ Melhorando" if score > self._last_score else " • ▼ Piorou"
+        if score is not None:
+            self._last_score = score
+        pend = [n for n, st, _ in items if st in ("PENDENTE", "ATENÇÃO", "FAIL")]
+        self.concl_note.setText(("Falta: " + ", ".join(pend) if pend else "Tudo verificado") + trend
+                                if items else "Abra um projeto.")
         self.concl_table.setRowCount(len(items))
         for i, (name, status, how) in enumerate(items):
             for col, value in enumerate((name, labels.get(status, status), how)):
@@ -1116,6 +1311,7 @@ class MainWindow(FeaturePages, GitPage, StudioPage, QMainWindow):
             self.redact_chk.setChecked(self.settings.redact_secrets)
             self._refresh_all()
             self._slow_tick()
+            self._apply_assistant_name()
             self._system("Configurações salvas. A próxima mensagem começa uma conversa nova.")
 
     def open_help(self):
@@ -1194,14 +1390,19 @@ class MainWindow(FeaturePages, GitPage, StudioPage, QMainWindow):
         s = self.settings
         online = self._ai_online
         if s.provider == "local":
+            from fabrica.providers.local_provider import local_server_name
+            server = local_server_name(s.local_base_url)
             title = "IA LOCAL ATIVA" if online else "IA LOCAL OFFLINE"
-            sub = f"{s.local_model}"
+            side = "IA local ativa" if online else "IA local offline"
+            sub = f"{server} • {s.local_model}"
         elif s.provider == "cloud":
             name = s.cloud_service.upper()
             title = f"{name} ATIVO" if online else f"{name} SEM CHAVE"
+            side = f"{s.cloud_service} {'ativo' if online else 'sem chave'}"
             sub = s.cloud_model or "escolha o modelo"
         else:
             title = "CLAUDE ATIVO" if online else "CLAUDE SEM CHAVE"
+            side = f"Claude {'ativo' if online else 'sem chave'}"
             sub = s.anthropic_model
         color = theme.GREEN if online else theme.YELLOW
         self.ai_pill.setText(f"<span style='color:{color};font-size:14pt'>●</span>&nbsp; "
@@ -1209,16 +1410,18 @@ class MainWindow(FeaturePages, GitPage, StudioPage, QMainWindow):
                              f"<span style='color:{theme.MUTED}'>&nbsp;&nbsp;&nbsp;&nbsp;{html.escape(sub)}</span>")
         self.online_lbl.setText(f"<span style='color:{color}'>●</span> {'Online' if online else 'Offline'}")
         self.sb_ai.setText(f"<span style='color:{color}'>●</span> IA: {'Ativa' if online else 'Indisponível'}")
+        self.side_ai_lbl.setText(f"<span style='color:{color}'>●</span> {html.escape(side)}<br>"
+                                 f"<span style='color:{theme.MUTED}'>{html.escape(sub)}</span>")
 
     def _refresh_all(self):
         s = self.settings
         mode = s.approval_mode
         mode_label = {"leitura": "Somente leitura", "manual": "Perguntar antes", "auto": "Automático"}[mode]
-        self.safe_title.setText(f"<b style='color:{theme.GREEN};font-size:12pt'>✔ Operacional</b>")
-        self.safe_rows["Restrito à pasta do projeto"].set_status("OK")
-        self.safe_rows["Desfazer por tarefa"].set_status("ATIVO")
-        self.safe_rows["Máscara de segredos"].set_status("ATIVO" if s.redact_secrets else "DESLIGADO")
-        self.safe_rows["Permissões"].set_status("ATIVO" if mode != "auto" else "ATENÇÃO", mode_label)
+        safe_color = theme.GREEN if mode != "auto" else theme.YELLOW
+        self.safe_big.setText(f"<span style='color:{safe_color};font-size:20pt;font-weight:800'>"
+                              f"✔ {'ATIVA' if mode != 'auto' else 'AUTOMÁTICA'}</span>")
+        self.safe_sub.setText(f"{mode_label} • só dentro da pasta do projeto • cada tarefa pode ser desfeita"
+                              f" • senhas mascaradas: {'sim' if s.redact_secrets else 'não'}")
         self.sb_safe.setText(f"<span style='color:{theme.GREEN}'>●</span> Execução segura: {mode_label}")
         model = {"local": s.local_model, "cloud": s.cloud_model}.get(s.provider, s.anthropic_model)
         self.sb_mode.setText(f"Modelo: {model}")
@@ -1228,12 +1431,12 @@ class MainWindow(FeaturePages, GitPage, StudioPage, QMainWindow):
         self._refresh_ai()
         info = self.info
         if info:
-            self.home_project.setText(f"<b style='font-size:12pt'>📁 {html.escape(info.name)}</b>")
-            self.home_path.setText(str(info.root))
-            self.home_stack.setText(f"Tipo detectado: <b>{html.escape(info.stack)}</b>")
             busy = self.thread is not None
-            self.home_status.setText(f"Status: <span style='color:{theme.YELLOW}'>"
-                                     f"{'Agente trabalhando' if busy else 'Pronto'}</span>")
+            self.home_title.setText(f"📁 {info.name}")
+            color = theme.ACCENT if busy else theme.GREEN
+            self.home_badge.setText(f"<span style='color:{color}'>● {'Assistente trabalhando' if busy else 'Aberto'}"
+                                    "</span>")
+            self.home_info.setText(f"{info.stack} • {info.file_count} arquivos • {info.root}")
             self.sb_project.setText(f"Projeto: {info.name}")
             self.project_details.setText(
                 f"<b>{html.escape(info.name)}</b><br>{html.escape(str(info.root))}<br><br>"
@@ -1245,6 +1448,19 @@ class MainWindow(FeaturePages, GitPage, StudioPage, QMainWindow):
                 f"Regras para o agente (AGENTS.md): {'sim' if (info.root / 'AGENTS.md').exists() else 'não'}")
         self.recent_list.clear()
         self.recent_list.addItems(s.recent_projects)
+        self.home_recent.clear()
+        for path in s.recent_projects:
+            item = QListWidgetItem(f"📁  {Path(path).name}\n      {path}")
+            item.setData(Qt.UserRole, path)
+            self.home_recent.addItem(item)
+        if not s.recent_projects:
+            self.home_recent.addItem("Nenhum projeto ainda.")
+        name = s.assistant_name or "Ada"
+        self.home_howto.setText(
+            "<p><b>1.</b> Importe um ZIP, abra uma pasta ou crie um projeto novo.</p>"
+            f"<p><b>2.</b> Peça à {html.escape(name)} o que você quer — ela analisa, corrige, testa e explica.</p>"
+            "<p><b>3.</b> Revise o que mudou (aba DIFF), rode os testes e gere o build.</p>"
+            "<p style='color:#7fa6bb'>O trabalho fica salvo: ao reabrir, é só clicar em ▶ Retomar.</p>")
         self._refresh_conclusion()
 
     # ================================================================ atividade
@@ -1275,7 +1491,7 @@ class MainWindow(FeaturePages, GitPage, StudioPage, QMainWindow):
         from fabrica.providers.local_provider import LocalProvider
 
         s = self.settings
-        prompt = system_prompt(self.project)
+        prompt = system_prompt(self.project, s.assistant_name, confirm_first=s.approval_mode == "manual")
         if s.provider == "local":
             provider = LocalProvider(s.local_base_url, s.local_model, prompt)
         elif s.provider == "cloud":
@@ -1295,6 +1511,11 @@ class MainWindow(FeaturePages, GitPage, StudioPage, QMainWindow):
 
     def quick_action(self, name: str):
         text = QUICK_ACTIONS[name]
+        if name == "Refatorar":
+            tab = self.editor.current()
+            alvo = (f"o arquivo {tab.path.relative_to(self.project).as_posix()}" if tab and self.project
+                    else "a parte do projeto que mais precisa (diga qual escolheu e por quê)")
+            text = text.format(alvo=alvo)
         if name == "Explicar código":
             tab = self.editor.current()
             if tab is None or not self.project:
@@ -1311,7 +1532,8 @@ class MainWindow(FeaturePages, GitPage, StudioPage, QMainWindow):
         if text and self.submit(text):
             self.prompt.clear()
 
-    def submit(self, text: str, read_only: bool = False, images: list[dict] | None = None) -> bool:
+    def submit(self, text: str, read_only: bool = False, images: list[dict] | None = None,
+               auto_approve: bool = False) -> bool:
         """Manda um pedido ao agente. read_only=True: só analisa, não altera nada nesta tarefa."""
         if self.thread is not None:
             QMessageBox.information(self, "Agente", "O agente ainda está trabalhando. Aguarde, clique em Parar "
@@ -1338,7 +1560,10 @@ class MainWindow(FeaturePages, GitPage, StudioPage, QMainWindow):
         self._set_busy(True)
         self.add_activity("warn", "Agente trabalhando…")
         self.thread = QThread(self)
-        self.worker = AgentWorker(self.agent, text, self.settings.approval_mode == "auto", images)
+        self.appstate.start()
+        self._chip_actions = []
+        self._apply_state()
+        self.worker = AgentWorker(self.agent, text, self.settings.approval_mode == "auto" or auto_approve, images)
         self.worker.moveToThread(self.thread)
         self.thread.started.connect(self.worker.run)
         self.worker.text.connect(self._assistant_text)
@@ -1372,6 +1597,135 @@ class MainWindow(FeaturePages, GitPage, StudioPage, QMainWindow):
         self._resume_context = None
         self._system("Nova conversa.")
         self.save_project_state(quiet=True)
+
+    # ------------------------------------------------------------ estado da tela
+
+    def _apply_state(self):
+        st = self.appstate
+        if hasattr(self, "home_views"):
+            self.home_views.setCurrentIndex(1 if st.show_workspace else 0)
+        enabled = st.actions_enabled and self.project is not None and self.thread is None
+        for b in getattr(self, "action_tiles", []):
+            b.setEnabled(enabled)
+        self._render_chips()
+
+    def _render_chips(self):
+        for box, lay in ((self.chips, self.chips_lay), (getattr(self, "chips_big", None), getattr(self, "chips_big_lay", None))):
+            if box is not None:
+                self._fill_chips(box, lay)
+        for view in (self.chat, getattr(self, "chat_big", None)):
+            if view is not None:
+                bar = view.verticalScrollBar()
+                QTimer.singleShot(0, lambda b=bar: b.setValue(b.maximum()))
+
+    def _fill_chips(self, box: QWidget, lay: QVBoxLayout):
+        while lay.count():
+            w = lay.takeAt(0).widget()
+            if w:
+                w.hide()          # some na hora; senão fica desenhado embaixo dos novos até ser apagado
+                w.setParent(None)
+                w.deleteLater()
+        busy = self.thread is not None
+        shown = False
+        if self.appstate.awaiting_confirmation and not busy:
+            row = QWidget()
+            rl = QHBoxLayout(row)
+            rl.setContentsMargins(0, 0, 0, 0)
+            yes = QPushButton("✔ Sim, continuar")
+            yes.setObjectName("yes")
+            yes.setToolTip("A assistente segue o plano; as ações desta tarefa ficam aprovadas.")
+            yes.clicked.connect(self.confirm_yes)
+            no = QPushButton("✖ Não")
+            no.clicked.connect(self.confirm_no)
+            rl.addWidget(yes, 1)
+            rl.addWidget(no)
+            lay.addWidget(row)
+            shown = True
+        if not busy:
+            for label, fn in self._chip_actions[:3]:
+                b = QPushButton(f"→  {label}")
+                b.setObjectName("chip")
+                b.setToolTip(label)
+                b.clicked.connect(lambda _=False, f=fn: f())
+                lay.addWidget(b)
+                shown = True
+        box.setVisible(shown)
+
+    def confirm_yes(self):
+        auto = self.settings.approval_mode != "leitura"
+        self.submit("Sim, pode continuar.", auto_approve=auto)
+
+    def confirm_no(self):
+        self.appstate.cancel()
+        self._chip_actions = []
+        self._system("Ok, não vou continuar. Diga o que prefere fazer.")
+        self._apply_state()
+
+    def _tile(self, action: str):
+        if action == "testes":
+            self.run_tests_from_chat()
+        elif action == "pendencias":
+            self.go("pendencias")
+        else:
+            self.quick_action(action)
+
+    def _apply_assistant_name(self):
+        name = html.escape(self.settings.assistant_name or "Ada")
+        self.ada_name.setText(name)
+        self.prompt.setPlaceholderText(f"Pergunte algo à {self.settings.assistant_name or 'Ada'}…  (Ctrl+Enter envia)")
+        self.actions_title.setText(f"Ações da {name}")
+
+    def run_tests_from_chat(self):
+        """Roda os testes de verdade (Gates) e a assistente conta o resultado na conversa."""
+        if not self.project:
+            QMessageBox.information(self, "Testes", "Abra um projeto primeiro.")
+            return
+        if self.gates_job is not None:
+            return
+        self._user("Executar os testes")
+        self._tests_from_chat = True
+        self._chip_actions = []
+        self._apply_state()
+        self.console_tabs.setCurrentWidget(self.gates_log)
+        self.run_gates()
+        if self.gates_job is None:
+            self._tests_from_chat = False
+
+    def _report_tests(self):
+        self._tests_from_chat = False
+        counted = [r for r in self.gate_results.values() if r.status != "SKIP"]
+        passed = [r for r in counted if r.status == "PASS"]
+        failed = [r for r in counted if r.status == "FAIL"]
+        if not counted:
+            self._assistant_note("Não foi possível executar os testes.\nMotivo: não encontrei verificações para "
+                                 "este tipo de projeto.\n\nAlternativas:\n• Peça para eu criar testes\n"
+                                 "• Abra Testes para ver o que é verificado")
+            self._chip_actions = [("Criar testes automatizados para o projeto",
+                                   lambda: self.submit("Crie testes automatizados para este projeto e rode-os."))]
+        elif failed:
+            names = ", ".join(r.name for r in failed[:3])
+            self._assistant_note(f"Testes executados: {len(passed)}/{len(counted)} PASS.\n"
+                                 f"Falharam: {names}. {len(self.problems)} problema(s) apontado(s).")
+            self._chip_actions = [("Corrigir os erros automaticamente", lambda: self.quick_action("Corrigir erros")),
+                                  ("Ver os detalhes das falhas", lambda: self.go("gates")),
+                                  ("Rodar os testes de novo", self.run_tests_from_chat)]
+        else:
+            self._assistant_note(f"✓ Testes concluídos com sucesso: {len(passed)}/{len(counted)} PASS.")
+            self._chip_actions = [("Gerar o build", lambda: self.go("atualizar")),
+                                  ("Fazer commit desta versão", lambda: self.go("git")),
+                                  ("Sugerir melhorias", lambda: self.quick_action("Sugestões"))]
+        self._apply_state()
+
+    def _assistant_note(self, text: str):
+        """Mensagem da assistente que não passou pela IA (ex.: resultado real dos testes)."""
+        self._flush_text()
+        self._assistant_open = False
+        self._append_html(self._speaker_html() + html.escape(text).replace("\n", "<br>") + "<br>")
+
+    def _speaker_html(self) -> str:
+        name = html.escape(self.settings.assistant_name or "Ada")
+        return (f'<br><b style="color:{theme.ACCENT}">{name}</b> '
+                f'<span style="color:{theme.MUTED};font-size:8pt">{time.strftime("%H:%M")}</span><br>')
 
     def _set_busy(self, busy: bool):
         self.send_btn.setEnabled(not busy)
@@ -1451,7 +1805,7 @@ class MainWindow(FeaturePages, GitPage, StudioPage, QMainWindow):
             self.add_activity("ok", f"Alteração aplicada ({len(result.changed_files)} arquivo(s))")
             try:
                 self.diff_view.setHtml(diff_html(History(self.project).diff(result.change_id)))
-                self.console_tabs.setCurrentIndex(3)
+                self.console_tabs.setCurrentWidget(self.diff_view)
             except HistoryError:
                 pass
             self.editor.reload_from_disk()
@@ -1460,6 +1814,8 @@ class MainWindow(FeaturePages, GitPage, StudioPage, QMainWindow):
         cost = f" • US$ {result.cost_usd:.4f}" if result.cost_usd else ""
         self._system(f"{result.steps} etapa(s) • {tokens:,} tokens{cost}".replace(",", "."))
         self._task_finished(result)
+        self.appstate.finish(not result.error and not result.stopped, result.final_text)
+        self._chip_actions = [(step, lambda st=step: self.submit(st)) for step in self.appstate.next_steps]
         if not result.error and not result.stopped:
             self.git_after_task(result)
         self.refresh_mockups()
@@ -1474,6 +1830,7 @@ class MainWindow(FeaturePages, GitPage, StudioPage, QMainWindow):
         self.thread = None
         self._refresh_all()
         self.prompt.setFocus()
+        self._apply_state()
         self._after_cleanup()
 
     # --------------------------------------------------------------- transcrição
@@ -1487,7 +1844,10 @@ class MainWindow(FeaturePages, GitPage, StudioPage, QMainWindow):
     def _user(self, text: str):
         self._assistant_open = False
         body = html.escape(text).replace("\n", "<br>")
-        self._append_html(f'<br><div style="background:#0f2d44;padding:8px"><b>Você:</b> {body}</div><br>')
+        self._append_html(
+            '<br><table width="100%" cellspacing="0" cellpadding="8"><tr><td width="14%"></td>'
+            f'<td bgcolor="#0f2d44">{body}<br><span style="color:{theme.MUTED};font-size:8pt">'
+            f'Você · {time.strftime("%H:%M")}</span></td></tr></table>')
 
     def _assistant_text(self, delta: str):
         if not delta:
@@ -1504,7 +1864,7 @@ class MainWindow(FeaturePages, GitPage, StudioPage, QMainWindow):
         if not self._pending_text:
             return
         if not self._assistant_open:
-            self._append_html(f'<br><b style="color:{theme.ACCENT}">Fábrica:</b> ')
+            self._append_html(self._speaker_html())
             self._assistant_open = True
         self.chat.moveCursor(QTextCursor.End)
         self.chat.insertPlainText(self._pending_text)

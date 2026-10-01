@@ -34,6 +34,24 @@ CLOUD_PRESETS = {
     "OpenRouter": "https://openrouter.ai/api/v1",
     "Groq": "https://api.groq.com/openai/v1",
 }
+LOCAL_SERVERS = {
+    "Ollama": "http://127.0.0.1:11434/v1",
+    "LM Studio": "http://127.0.0.1:1234/v1",
+    "llama.cpp (llama-server)": "http://127.0.0.1:8080/v1",
+}
+LLAMA_CPP_HINT = ("llama.cpp: rode  llama-server -m modelo.gguf --jinja -ngl 99 --port 8080  "
+                  "(o --jinja liga as ferramentas; baixe o build Vulkan para placas AMD/Intel, CUDA para NVIDIA).")
+
+
+def local_server_name(base_url: str) -> str:
+    """Nome amigável do servidor local pelo endereço (porta padrão de cada um)."""
+    url = (base_url or "").rstrip("/")
+    for name, preset in LOCAL_SERVERS.items():
+        if url == preset or url.split("://")[-1].split("/")[0].endswith(":" + preset.rsplit(":", 1)[-1].split("/")[0]):
+            return name.split(" (")[0]
+    return "servidor local"
+
+
 KEY_LINKS = {
     "Google Gemini": "https://aistudio.google.com/apikey",
     "OpenAI": "https://platform.openai.com/api-keys",

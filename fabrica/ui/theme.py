@@ -50,6 +50,15 @@ QPushButton#nav:checked {{ background: qlineargradient(x1:0,y1:0,x2:1,y2:0, stop
     border-left: 3px solid {ACCENT}; font-weight: 700; }}
 QPushButton#icon {{ background: transparent; border: none; padding: 4px 8px; color: {TEXT}; }}
 QPushButton#icon:hover {{ color: {ACCENT}; }}
+QPushButton#tile {{ background: #0b2437; border: 1px solid #1a557a; border-radius: 9px; padding: 6px 2px;
+    font-size: 8.5pt; min-height: 44px; }}
+QPushButton#tile:hover {{ border-color: {ACCENT}; background: #0e2d45; }}
+QPushButton#chip {{ text-align: left; background: rgba(34,184,255,18); border: 1px solid #1a6a99; border-radius: 11px;
+    padding: 3px 10px; color: {TEXT}; }}
+QPushButton#chip:hover {{ border-color: {ACCENT}; }}
+QPushButton#yes {{ background: #0f4d3a; border: 1px solid {GREEN}; font-weight: 700; }}
+QFrame#failBox {{ background: #2a1016; border: 1px solid {RED}; border-radius: 8px; }}
+QFrame#failBox QLabel {{ background: transparent; }}
 QPushButton#send {{ background: {ACCENT_2}; border: none; font-size: 14pt; padding: 6px 12px; }}
 QLineEdit, QPlainTextEdit, QTextBrowser, QListWidget, QTreeView, QTableWidget, QComboBox, QDoubleSpinBox {{
     background: #081623; border: 1px solid {BORDER}; border-radius: 7px; padding: 5px;

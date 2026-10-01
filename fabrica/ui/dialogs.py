@@ -8,7 +8,7 @@ from PySide6.QtWidgets import (
 from fabrica.core.config import Settings
 from fabrica.core.secrets import ANTHROPIC_KEY, SecretStore, cloud_key_name
 from fabrica.providers import anthropic_provider, local_provider
-from fabrica.providers.local_provider import CLOUD_PRESETS, KEY_LINKS
+from fabrica.providers.local_provider import CLOUD_PRESETS, KEY_LINKS, LLAMA_CPP_HINT, LOCAL_SERVERS
 from fabrica.ui.tasks import Background
 
 OTHER = "Outro serviço"
@@ -29,7 +29,7 @@ class SettingsDialog(QDialog):
         wl = QVBoxLayout(which)
         self.use_claude = QRadioButton("Claude (Anthropic) — o mais capaz; pago por uso")
         self.use_cloud = QRadioButton("Outra API na nuvem — Gemini (plano gratuito), OpenAI, OpenRouter, Groq")
-        self.use_local = QRadioButton("Modelo local — Ollama / LM Studio (grátis, sem internet)")
+        self.use_local = QRadioButton("Modelo local — Ollama, LM Studio ou llama.cpp (grátis, sem internet)")
         group = QButtonGroup(self)
         for rb in (self.use_claude, self.use_cloud, self.use_local):
             group.addButton(rb)
@@ -93,13 +93,31 @@ class SettingsDialog(QDialog):
         fetch = QPushButton("Buscar modelos")
         fetch.clicked.connect(self._fetch_local_models)
         model_row.addWidget(fetch)
-        hint = QLabel("Ollama: http://127.0.0.1:11434/v1 • LM Studio: http://127.0.0.1:1234/v1\n"
-                      "Use um modelo com suporte a ferramentas, ex.: qwen3-coder, llama3.1.")
+        self.local_server = QComboBox()
+        self.local_server.addItems(list(LOCAL_SERVERS) + ["Outro endereço"])
+        current = next((n for n, u in LOCAL_SERVERS.items() if u == settings.local_base_url.rstrip("/")),
+                       "Outro endereço")
+        self.local_server.setCurrentText(current)
+        self.local_server.currentTextChanged.connect(
+            lambda name: name in LOCAL_SERVERS and self.local_url.setText(LOCAL_SERVERS[name]))
+        hint = QLabel("Use um modelo com suporte a ferramentas, ex.: qwen3-coder, qwen2.5-coder, llama3.1.\n"
+                      + LLAMA_CPP_HINT)
         hint.setObjectName("muted")
+        hint.setWordWrap(True)
+        lf.addRow("Servidor:", self.local_server)
         lf.addRow("Endereço:", self.local_url)
         lf.addRow("Modelo:", model_row)
         lf.addRow("", hint)
         layout.addWidget(self.local_box)
+
+        # --- Assistente
+        ada = QGroupBox("Assistente")
+        af = QFormLayout(ada)
+        self.assistant_name = QLineEdit(settings.assistant_name)
+        self.assistant_name.setMaxLength(24)
+        self.assistant_name.setPlaceholderText("Ada")
+        af.addRow("Nome da assistente:", self.assistant_name)
+        layout.addWidget(ada)
 
         # --- Segurança e custo
         safety = QGroupBox("Segurança e custo")
@@ -315,5 +333,6 @@ class SettingsDialog(QDialog):
         s.local_base_url = self.local_url.text().strip().rstrip("/")
         s.local_model = self.local_model.currentText().strip()
         s.redact_secrets = self.redact.isChecked()
+        s.assistant_name = self.assistant_name.text().strip() or "Ada"
         s.daily_budget_usd = self.budget.value()
         self.accept()
