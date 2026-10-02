@@ -1,4 +1,4 @@
-# Fábrica App 3.3 — agente de programação para Windows 10 e 11
+# Fábrica App 3.4 — agente de programação para Windows 10 e 11
 
 Você descreve a tarefa em português. O agente lê o projeto, edita arquivos, roda testes
 e comandos e corrige o que falhar, até terminar. É a mesma ideia do Codex e do Claude Code,
@@ -83,14 +83,56 @@ reais do seu projeto; nenhum resultado é inventado.
 - **Instruções por projeto**: se a pasta tiver um `AGENTS.md` (ou `FABRICA.md`), o agente
   segue as regras escritas nele.
 
+## Modo terminal (Linux) — estilo Codex, com IA local
+
+O mesmo motor também roda **só no terminal**, sem interface gráfica, com a **IA local como padrão**
+(na primeira vez ele procura Ollama, llama.cpp ou LM Studio rodando no computador).
+
+```
+$ cd meu-projeto
+$ fabrica
+╭───────────────────────────────────────────────╮
+│ ✦ Fábrica App — terminal 3.4.0                 │
+│ IA: Ollama • qwen2.5-coder:7b (local)  ● online │
+╰───────────────────────────────────────────────╯
+› corrija os testes que estão falhando
+☰ Plano (0/2)
+• Rodando python3 -m pytest -q
+  └ ✖ código 1
+• Editando src/app.py
+  -     return a - b
+  +     return a + b
+• Rodando python3 -m pytest -q
+  └ ✔ ok (código 0)
+Ada › ✓ Correção concluída. Testes 1/1 PASS.
+── Trabalhou 12s • 5 etapa(s) • 750 tokens ──
+Próximos passos: [1] Ver o diff completo  [2] Fazer commit
+```
+
+- **Instalar**: em Actions → Artifacts, baixe **FabricaTerminal-Linux**, descompacte e rode
+  `./instalar-terminal.sh` (copia o comando para `~/.local/bin`). Ou, com Python 3.11+:
+  `pipx install .` dentro da pasta do código.
+- **Uso**: `fabrica` (conversa), `fabrica "pedido"` (conversa começando pelo pedido),
+  `fabrica exec "pedido" --auto` (uma tarefa e sai; `--json` dá um evento por linha, para scripts),
+  `fabrica modelos`.
+- **Escolher a IA** (vale só para aquela execução): `--local`, `--servidor ollama|llama.cpp|lmstudio`,
+  `--url http://pc:8080/v1`, `-m modelo`, `--claude`, `--nuvem gemini|openai|openrouter|groq`.
+- **Na conversa**: `/ia`, `/modelos`, `/chave`, `/modo leitura|manual|auto`, `/diff`, `/desfazer`,
+  `/historico`, `/testes`, `/status`, `/commit`, `/retomar`, `/nova`, `!comando`, `/sair`;
+  digite o número para seguir um dos próximos passos sugeridos. **Ctrl+C** interrompe a tarefa.
+- **Chaves de API** (só para a nuvem): ficam no cofre do sistema; em servidor sem cofre, num arquivo
+  só seu (permissão 600), ou em variáveis de ambiente (`GEMINI_API_KEY`, `ANTHROPIC_API_KEY`...).
+- O estado (`.fabrica/estado.json`) e o histórico de alterações são os mesmos do app de janela:
+  dá para começar no Windows e continuar no Linux.
+
 ## Instalar
 
 1. Abra a aba **Actions** do repositório → a execução mais recente de
    **Testes e instalador Windows** → em **Artifacts**, baixe **FabricaApp-Instalador**.
-2. Descompacte e rode `FabricaApp-Setup-3.3.0.exe`. A instalação não pede senha de
+2. Descompacte e rode `FabricaApp-Setup-3.4.0.exe`. A instalação não pede senha de
    administrador.
 
-Para publicar uma versão oficial, crie uma tag, por exemplo `v3.3.0`. O instalador
+Para publicar uma versão oficial, crie uma tag, por exemplo `v3.4.0`. O instalador
 aparece em **Releases**.
 
 ### Assinatura digital (opcional)

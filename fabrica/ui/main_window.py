@@ -1487,23 +1487,11 @@ class MainWindow(FeaturePages, GitPage, StudioPage, QMainWindow):
     # ================================================================ agente
 
     def _make_agent(self) -> Agent:
-        from fabrica.providers.anthropic_provider import AnthropicProvider
-        from fabrica.providers.local_provider import LocalProvider
+        from fabrica.agent.factory import make_provider
 
         s = self.settings
         prompt = system_prompt(self.project, s.assistant_name, confirm_first=s.approval_mode == "manual")
-        if s.provider == "local":
-            provider = LocalProvider(s.local_base_url, s.local_model, prompt)
-        elif s.provider == "cloud":
-            key = self.secrets.get(cloud_key_name(s.cloud_service))
-            if not key or not s.cloud_model:
-                raise ProviderError(f"Configure a chave e o modelo do {s.cloud_service} em Configurações.")
-            if any(c.isspace() for c in key):
-                raise ProviderError(f"A chave do {s.cloud_service} salva é inválida (tem espaços ou quebras de "
-                                    "linha). Em Configurações, clique em Remover e cole a chave correta.")
-            provider = LocalProvider(s.cloud_base_url, s.cloud_model, prompt, api_key=key, label=s.cloud_service)
-        else:
-            provider = AnthropicProvider(self.secrets.get(ANTHROPIC_KEY) or "", s.anthropic_model, prompt)
+        provider = make_provider(s, self.secrets, prompt)
         agent = Agent(provider, self.project, redact_secrets=s.redact_secrets,
                       ledger=self.ledger, daily_budget_usd=s.daily_budget_usd)
         agent.read_only = s.approval_mode == "leitura"

@@ -127,7 +127,8 @@ def build(roots=ROOTS) -> str:
              "O Fábrica App é software proprietário de Aldeir de Moura Costa (veja LICENCA.txt).",
              "Ele inclui os componentes de código aberto abaixo, cada um sob a sua própria licença.",
              "Essas licenças valem para os respectivos componentes e prevalecem sobre a LICENCA.txt",
-             "no que se refere a eles.", platform_note(), "", "=" * 78, "", QT_LGPL, STATIC, "=" * 78,
+             "no que se refere a eles.", platform_note(), "", "=" * 78, "",
+             QT_LGPL if "PySide6" in roots else "", STATIC, "=" * 78,
              "RESUMO", "=" * 78]
     for d in dists:
         md = d.metadata

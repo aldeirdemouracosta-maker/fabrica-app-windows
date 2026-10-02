@@ -1,7 +1,7 @@
 ; Instalador do Fábrica App (Inno Setup 6).
-; Uso: iscc /DAppVersion=3.3.0 packaging\installer.iss
+; Uso: iscc /DAppVersion=3.4.0 packaging\installer.iss
 #ifndef AppVersion
-  #define AppVersion "3.3.0"
+  #define AppVersion "3.4.0"
 #endif
 
 [Setup]

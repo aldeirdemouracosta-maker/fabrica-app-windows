@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "fabrica-app"
+dynamic = ["version"]
+description = "Assistente de programação com IA (local ou na nuvem): janela no Windows e terminal no Linux."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "Proprietário — veja fabrica/legal/LICENCA.txt" }
+authors = [{ name = "Aldeir de Moura Costa" }]
+# O terminal não precisa do Qt: instale com  pipx install .  (ou .[janela] para o app de janela)
+dependencies = ["anthropic>=1.8,<2", "requests>=2.32,<3", "psutil>=6,<8", "keyring>=25,<26"]
+
+[project.optional-dependencies]
+janela = ["PySide6>=6.8,<7"]
+
+[project.scripts]
+fabrica = "fabrica.cli.main:main"
+
+[project.gui-scripts]
+fabrica-app = "fabrica.__main__:main"
+
+[tool.setuptools.dynamic]
+version = { attr = "fabrica.APP_VERSION" }
+
+[tool.setuptools.packages.find]
+include = ["fabrica*"]
+
+[tool.setuptools.package-data]
+fabrica = ["assets/*", "legal/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

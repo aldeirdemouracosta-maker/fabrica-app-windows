@@ -89,3 +89,46 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: packaging/output/*.exe
+
+  terminal-linux:
+    needs: testes
+    # 22.04: o binário roda também em distribuições um pouco mais antigas (glibc 2.35+)
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements-cli.txt "pyinstaller>=6.10,<7"
+
+      - name: Avisos de terceiros (bibliotecas do terminal)
+        run: python packaging/gerar_avisos.py --terminal
+
+      - name: Gerar binário do terminal (PyInstaller)
+        run: pyinstaller --noconfirm --clean --distpath dist --workpath build packaging/fabrica-cli.spec
+
+      - name: Testar se o binário roda
+        run: |
+          ./dist/fabrica --versao
+          ./dist/fabrica --ajuda > /dev/null
+
+      - name: Empacotar
+        id: pacote
+        run: |
+          V=$(python -c "import fabrica; print(fabrica.APP_VERSION)")
+          D=fabrica-terminal-$V
+          mkdir -p "pacote/$D"
+          cp dist/fabrica packaging/instalar-terminal.sh fabrica/legal/*.txt "pacote/$D/"
+          tar -czf "FabricaTerminal-Linux-$V.tar.gz" -C pacote "$D"
+          echo "arquivo=FabricaTerminal-Linux-$V.tar.gz" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FabricaTerminal-Linux
+          path: ${{ steps.pacote.outputs.arquivo }}
+
+      - name: Publicar versão (tags v*)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: ${{ steps.pacote.outputs.arquivo }}

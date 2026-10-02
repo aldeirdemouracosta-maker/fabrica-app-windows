@@ -1,30 +1,11 @@
 from __future__ import annotations
 
-import json
 import threading
 
 from PySide6.QtCore import QObject, Signal
 
 from fabrica.agent.agent import Agent, Callbacks
-
-
-def describe_action(name: str, args: dict) -> str:
-    if name == "run_command":
-        return args.get("command", "")
-    if name == "search":
-        return args.get("pattern", "")
-    if "path" in args:
-        return args["path"]
-    return json.dumps(args, ensure_ascii=False)[:200]
-
-
-def approval_detail(name: str, args: dict) -> str:
-    if name == "write_file":
-        return f"{args['path']}\n\n{args['content'][:4000]}"
-    if name == "edit_file":
-        return (f"{args['path']}\n\n--- antes ---\n{args['old_text'][:2000]}"
-                f"\n\n--- depois ---\n{args['new_text'][:2000]}")
-    return describe_action(name, args)
+from fabrica.agent.describe import approval_detail, describe_action  # noqa: F401 (reexportados)
 
 
 class AgentWorker(QObject):

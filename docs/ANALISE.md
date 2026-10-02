@@ -98,6 +98,17 @@ Do pacote de melhorias (escrito para Delphi, reescrito em Python):
 Novidades: assistente Ada (nome configurável), próximos passos clicáveis, cartão de Gates com a
 falha em destaque, Novo/Fechar projeto, servidor llama.cpp (Vulkan/CUDA/CPU) nas opções locais.
 
+## Versão 3.4 — modo terminal (estilo Codex) e licença
+
+- Comando `fabrica` para Linux (e qualquer sistema com Python): conversa no terminal com indicador
+  de progresso, saída dos comandos, trecho editado, plano, resumo com tempo/etapas/tokens e próximos
+  passos numerados; `fabrica exec` para scripts (com `--json`). IA local por padrão.
+- Núcleo compartilhado com o app de janela (`agent/factory.py`, `agent/describe.py`); no Linux os
+  comandos rodam no bash; chaves com alternativa a cofre (variáveis de ambiente / arquivo 600).
+- Comandos do agente sem `.pyc` (corrige o caso raro de o Python rodar a versão antiga de um
+  arquivo editado no mesmo segundo do último teste).
+- Licença proprietária (EULA) no instalador e avisos de terceiros gerados no build.
+
 ## Próximos passos sugeridos
 
 - Tema claro (botão Tema do mockup 2).

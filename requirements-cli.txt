@@ -1,0 +1,5 @@
+# Só o modo terminal (sem interface gráfica)
+anthropic>=1.8,<2
+requests>=2.32,<3
+psutil>=6,<8
+keyring>=25,<26

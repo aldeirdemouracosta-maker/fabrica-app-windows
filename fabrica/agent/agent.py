@@ -8,6 +8,7 @@ Toda alteração de arquivo fica numa ChangeSet, desfeita por inteiro no Rollbac
 
 from __future__ import annotations
 
+import os
 import platform
 import threading
 import time
@@ -28,6 +29,16 @@ PROJECT_INSTRUCTION_FILES = ("AGENTS.md", "FABRICA.md", "CLAUDE.md")
 DEFAULT_NAME = "Ada"
 
 
+def _shell_hint() -> str:
+    if os.name == "nt":
+        return (f"Sistema: {platform.system()} {platform.release()}; comandos rodam no PowerShell.\n"
+                "No PowerShell, evite 'python -c' com aspas dentro de aspas (elas se perdem): para ler ou "
+                "procurar, use read_file e search; para lógica maior, crie um script com write_file e "
+                "rode-o.\n\n")
+    return (f"Sistema: {platform.system()} {platform.release()}; comandos rodam no bash. Use python3 "
+            "(não 'python') se o projeto não tiver um ambiente virtual próprio.\n\n")
+
+
 def system_prompt(project_root: Path, assistant_name: str = DEFAULT_NAME, confirm_first: bool = False) -> str:
     root = Path(project_root).resolve()
     name = (assistant_name or DEFAULT_NAME).strip()
@@ -38,12 +49,10 @@ def system_prompt(project_root: Path, assistant_name: str = DEFAULT_NAME, confir
         if confirm_first else "")
     prompt = (
         f"Você é {name}, a assistente de programação do Fábrica App, trabalhando no computador do usuário "
-        "(Windows). Responda sempre em português do Brasil, de forma clara e direta. Se perguntarem seu "
+        f"({platform.system()}). Responda sempre em português do Brasil, de forma clara e direta. Se perguntarem seu "
         f"nome, você é {name}.\n"
         f"Pasta do projeto: {root}\n"
-        f"Sistema: {platform.system()} {platform.release()}; comandos rodam no PowerShell.\n"
-        "No PowerShell, evite 'python -c' com aspas dentro de aspas (elas se perdem): para ler ou "
-        "procurar, use read_file e search; para lógica maior, crie um script com write_file e rode-o.\n\n"
+        + _shell_hint() +
         "Como trabalhar:\n"
         "- Investigue o projeto com as ferramentas antes de alterar algo.\n"
         "- Faça mudanças focadas no pedido e preserve o estilo do código existente.\n"

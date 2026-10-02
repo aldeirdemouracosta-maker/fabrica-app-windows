@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 import re
 import subprocess
 import threading
@@ -105,7 +106,7 @@ TOOL_SPECS = [
     },
     {
         "name": "run_command",
-        "description": "Executa um comando na pasta do projeto (PowerShell no Windows), por exemplo "
+        "description": "Executa um comando na pasta do projeto (PowerShell no Windows, bash no Linux), por exemplo "
                        "'python -m pytest -q', 'npm test', 'git status'. Limite de 5 minutos, sem "
                        "entrada interativa. Devolve a saída e o código de término.",
         "schema": {
@@ -279,11 +280,13 @@ class ToolBox:
                     "-Command", powershell_command(command)]
             extra = {"creationflags": subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP}
         else:
-            argv = ["sh", "-c", command]
+            argv = [shutil.which("bash") or "sh", "-c", command]
             extra = {"start_new_session": True}
         env = dict(os.environ)
+        # PYTHONDONTWRITEBYTECODE: sem .pyc, uma edição feita no mesmo segundo do último teste (e com o
+        # mesmo tamanho) não faz o Python rodar a versão antiga do arquivo.
         env.update({"PYTHONUNBUFFERED": "1", "CI": "1", "GIT_TERMINAL_PROMPT": "0",
-                    "PYTHONIOENCODING": "utf-8"})
+                    "PYTHONIOENCODING": "utf-8", "PYTHONDONTWRITEBYTECODE": "1"})
         env.pop("ANTHROPIC_API_KEY", None)  # a chave do app não vaza para o projeto
 
         proc = subprocess.Popen(
