@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import os
 import platform
+import re
 import threading
 import time
 from dataclasses import dataclass, field
@@ -23,6 +24,21 @@ from fabrica.core.usage import UsageLedger
 from fabrica.providers.base import Provider, ProviderError
 
 MAX_STEPS = 80
+# Pedidos que exigem mexer em arquivos (para perceber quando a IA só "mostrou" o código).
+_ACTION_REQUEST = re.compile(r"\b(cri[ae]r?|fa[cç]a|ger[ae]r?|adicion[ae]r?|implement[ae]r?|corrij[ae]|corrigir|"
+                             r"escrev[ae]r?|mont[ae]r?|atualiz[ae]r?|refator[ae]r?|alter[ae]r?|mud[ae]r?|"
+                             r"constru[ai]r?|edit[ae]r?|salv[ae]r?|ajust[ae]r?)\b", re.I)
+_FILE_IN_TEXT = re.compile(r"\b[\w./-]+\.(py|js|mjs|ts|tsx|jsx|html|css|json|sh|md|java|go|rs|cs|php|rb|c|cpp|h|"
+                           r"kt|toml|yaml|yml|txt)\b")
+NUDGE = ("Você mostrou o código, mas não criou nem alterou nenhum arquivo. Use agora a ferramenta "
+         "write_file (ou edit_file) para gravar cada arquivo, depois rode os testes com run_command e "
+         "só então responda com o resultado real.")
+
+
+def shows_code_instead_of_writing(request: str, answer: str) -> bool:
+    """A IA respondeu com blocos de código e nomes de arquivo, mas o pedido era para fazer algo."""
+    return bool(_ACTION_REQUEST.search(request or "") and "```" in (answer or "")
+                and _FILE_IN_TEXT.search(answer or ""))
 PROJECT_INSTRUCTION_FILES = ("AGENTS.md", "FABRICA.md", "CLAUDE.md")
 
 
@@ -55,6 +71,8 @@ def system_prompt(project_root: Path, assistant_name: str = DEFAULT_NAME, confir
         + _shell_hint() +
         "Como trabalhar:\n"
         "- Investigue o projeto com as ferramentas antes de alterar algo.\n"
+        "- Para criar ou alterar arquivos use SEMPRE write_file ou edit_file, e rode os testes com "
+        "run_command. Nunca apenas mostre o código na resposta esperando que o usuário copie.\n"
         "- Faça mudanças focadas no pedido e preserve o estilo do código existente.\n"
         "- Depois de alterar código, rode os testes ou o build e corrija o que falhar.\n"
         "- Nunca diga que algo funciona sem ter visto o resultado real de um comando.\n"
@@ -137,6 +155,8 @@ class Agent:
         changes = ChangeSet(self.root, summary=request[:300])
         result = RunResult(change_id=changes.id)
         history_start = self.provider.history_len()
+        used_tools = False
+        nudged = False
         if images:
             self.provider.add_user(self._outgoing(request), images)
         else:
@@ -174,8 +194,17 @@ class Agent:
                 if turn.stop == "pause":
                     continue
                 if not turn.tool_calls:
+                    if (not used_tools and not nudged and not self.read_only
+                            and shows_code_instead_of_writing(request, turn.text)):
+                        # Modelos locais pequenos às vezes "explicam" em vez de agir: pede uma vez.
+                        nudged = True
+                        self.cb.on_notice("A IA mostrou o código em vez de criar os arquivos; pedindo para "
+                                          "ela gravar e testar.")
+                        self.provider.add_user(NUDGE)
+                        continue
                     result.final_text = turn.text
                     break
+                used_tools = used_tools or any(c.name != "update_plan" for c in turn.tool_calls)
                 if turn.stop == "max_tokens":
                     # Entrada cortada no meio: não executa, pede para dividir.
                     self.provider.add_tool_results([

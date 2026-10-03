@@ -298,6 +298,9 @@ class LocalProvider(Provider):
         finish = "stop"
         usage = {}
         with resp:
+            # O Ollama manda "text/event-stream" sem charset; sem isto o requests decodifica como
+            # latin-1 e os acentos viram "mÃ©dia". O streaming da API é sempre UTF-8.
+            resp.encoding = "utf-8"
             for raw in resp.iter_lines(decode_unicode=True):
                 if should_stop():
                     return Turn(stop="cancelled")

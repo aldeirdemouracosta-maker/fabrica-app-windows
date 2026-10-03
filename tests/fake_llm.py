@@ -67,7 +67,8 @@ class FakeLLM:
                 self.end_headers()
 
                 def send(obj):
-                    self.wfile.write(f"data: {json.dumps(obj)}\n\n".encode())
+                    # acentos sem escape e sem charset no cabeçalho, exatamente como o Ollama
+                    self.wfile.write(f"data: {json.dumps(obj, ensure_ascii=False)}\n\n".encode("utf-8"))
                     self.wfile.flush()
 
                 for word in turn["text"].split(" ") if turn["text"] else []:

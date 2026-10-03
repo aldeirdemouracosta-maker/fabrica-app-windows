@@ -244,3 +244,53 @@ def test_exec_fixes_missing_model_too(project, capsys):
         model = llm.requests[0]["model"]
     assert code == 0 and model == "qwen2.5-coder:7b"
     assert "usando 'qwen2.5-coder:7b'" in capsys.readouterr().out
+
+
+USER_CASE_ANSWER = """Claro! Vou criar um script Python que calcula a média de uma lista e incluir um teste.
+
+### Passo 1: Criar o script Python
+
+Vou criar um arquivo chamado `media.py` com a função `calcular_media`.
+
+```python
+def calcular_media(lista):
+    return sum(lista) / len(lista) if lista else 0
+```
+"""
+
+
+def test_model_that_only_shows_code_is_asked_to_write_files(project, capsys):
+    """Caso real (qwen2.5-coder:7b): respondeu com o código no texto, sem usar ferramentas."""
+    media = "def calcular_media(lista):\n    return sum(lista) / len(lista) if lista else 0\n"
+    teste = ("from media import calcular_media\n\n"
+             "def test_media():\n    assert calcular_media([1, 2, 3]) == 2\n")
+    turns = [
+        text_turn(USER_CASE_ANSWER),
+        tool_turn("write_file", {"path": "media.py", "content": media}),
+        tool_turn("write_file", {"path": "test_media.py", "content": teste}),
+        tool_turn("run_command", {"command": f"{sys.executable} -m pytest -q -p no:cacheprovider test_media.py"}),
+        text_turn("✓ Script criado.\nmedia.py e test_media.py; testes 1/1 PASS.\n\n"
+                  "Próximos passos sugeridos:\n• Adicionar mais testes"),
+    ]
+    with FakeLLM(turns) as llm:
+        code = main(["-C", str(project), "--url", llm.url, "-m", "qwen2.5-coder:7b", "--auto", "--sem-cor",
+                     "exec", "crie um script python que calcula a média de uma lista, com um teste"])
+        nudge = llm.requests[1]["messages"][-1]["content"]
+    out = capsys.readouterr().out
+    assert code == 0
+    assert (project / "media.py").exists() and (project / "test_media.py").exists()
+    assert "pedindo para ela gravar e testar" in out and "write_file" in nudge
+    assert "a média de uma lista" in out and "mÃ©dia" not in out          # acentos corretos
+    assert "✔ ok (código 0)" in out and "✓ Script criado." in out
+
+
+def test_no_nudge_for_explanations_or_read_only(project):
+    from fabrica.agent.agent import shows_code_instead_of_writing
+    code_answer = "O arquivo `app.py` faz isto:\n```python\nprint(1)\n```"
+    assert not shows_code_instead_of_writing("explique o arquivo app.py", code_answer)
+    assert shows_code_instead_of_writing("crie o app.py", code_answer)
+    assert not shows_code_instead_of_writing("crie o app.py", "Pronto, sem código.")
+    with FakeLLM([text_turn(USER_CASE_ANSWER)]) as llm:
+        main(["-C", str(project), "--url", llm.url, "-m", "x", "--modo", "leitura", "--sem-cor",
+              "exec", "crie um script"])
+        assert len(llm.requests) == 1                                    # modo leitura: não insiste
