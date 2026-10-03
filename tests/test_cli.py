@@ -219,3 +219,28 @@ def test_secrets_fallback_file_when_no_keyring(tmp_path, monkeypatch):
     assert store.get("cloud_key_openai") == "sk-env"
     store.delete("cloud_key_googlegemini")
     assert store.get("cloud_key_googlegemini") is None
+
+
+def test_missing_model_is_replaced_by_installed_one(project):
+    """Caso real: config com qwen3-coder:30b, mas o Ollama só tem qwen2.5-coder:7b."""
+    with FakeLLM([text_turn("oi")], models=["qwen2.5-coder:7b"]) as llm:
+        s, out = _session(project, llm.url, ["/sair"])
+        s.settings.local_model = "qwen3-coder:30b"
+        s.repl()
+    text = out.getvalue()
+    assert "não está instalado; usando 'qwen2.5-coder:7b'" in text
+    assert "qwen2.5-coder:7b (local)  ● online" in text
+    assert SettingsStore().load().local_model == "qwen2.5-coder:7b"
+
+
+def test_exec_fixes_missing_model_too(project, capsys):
+    store = SettingsStore()
+    st = store.load()
+    st.provider, st.local_model = "local", "qwen3-coder:30b"
+    with FakeLLM([text_turn("feito")], models=["qwen2.5-coder:7b"]) as llm:
+        st.local_base_url = llm.url
+        store.save(st)
+        code = main(["-C", str(project), "--sem-cor", "exec", "oi"])
+        model = llm.requests[0]["model"]
+    assert code == 0 and model == "qwen2.5-coder:7b"
+    assert "usando 'qwen2.5-coder:7b'" in capsys.readouterr().out

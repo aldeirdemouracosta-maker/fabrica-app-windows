@@ -308,8 +308,36 @@ class Session:
         return f"Conversa retomada ({state.summary()})."
 
     # ------------------------------------------------------------------ comandos
+    def autofix_local_model(self) -> str | None:
+        """Se o servidor ou o modelo configurado não existem, usa o que está instalado (e avisa)."""
+        s = self.settings
+        if s.provider != "local":
+            return None
+        try:
+            models = local_provider.list_models(s.local_base_url, timeout=3)
+        except Exception:
+            found = detect_local_server(timeout=2)
+            if not found:
+                return None
+            name, url, models = found
+            s.local_base_url = url
+            note = f"Servidor local encontrado: {name}."
+        else:
+            note = ""
+        if models and s.local_model not in models:
+            old = s.local_model
+            s.local_model = pick_model(models, old)
+            note += (f" O modelo '{old}' não está instalado; usando '{s.local_model}' "
+                     "(troque com /ia ollama <modelo>).")
+        if not note:
+            return None
+        self.store.save(s)
+        self._drop_agent_keep_context()
+        return note.strip()
+
     def banner(self):
         con = self.con
+        fixed = self.autofix_local_model()
         info = inspect_project(self.root)
         online, why = self.ai_online()
         dot = con.c("● online", "green") if online else con.c("○ " + why, "yellow")
@@ -319,6 +347,8 @@ class Session:
                 f"Modo: {MODE_NAMES[self.settings.approval_mode]} • /ajuda mostra os comandos"]
         for r in box(con, rows):
             con.line(r)
+        if fixed:
+            con.line(con.c(f"  ℹ {fixed}", "cyan"))
         if not (self.root / ".git").exists():
             con.line(con.c("  Dica: este projeto não usa Git; com /commit dá para guardar versões.", "gray"))
         state = load_state(self.root)

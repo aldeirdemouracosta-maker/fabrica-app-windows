@@ -95,7 +95,7 @@ def _apply_flags(session, args, first_run: bool):
 
     s = session.settings
     if first_run and not (args.claude or args.nuvem):
-        found = detect_local_server()
+        found = detect_local_server(timeout=3)
         s.provider = "local"
         if found:
             _, s.local_base_url, models = found
@@ -187,6 +187,9 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.cmd == "exec":
         session.interactive = False
+        fixed = None if args.modelo else session.autofix_local_model()
+        if fixed and not json_mode:
+            con.line(con.c(f"ℹ {fixed}", "cyan"))
         if session.settings.approval_mode == "manual" and not sys.stdin.isatty():
             session.settings.approval_mode = "leitura"
             con.line(con.c("Sem terminal para perguntar permissões: rodando em modo leitura "

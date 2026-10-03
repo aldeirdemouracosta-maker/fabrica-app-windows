@@ -92,7 +92,7 @@ O mesmo motor também roda **só no terminal**, sem interface gráfica, com a **
 $ cd meu-projeto
 $ fabrica
 ╭───────────────────────────────────────────────╮
-│ ✦ Fábrica App — terminal 3.4.0                 │
+│ ✦ Fábrica App — terminal 3.4.1                 │
 │ IA: Ollama • qwen2.5-coder:7b (local)  ● online │
 ╰───────────────────────────────────────────────╯
 › corrija os testes que estão falhando
@@ -129,10 +129,10 @@ Próximos passos: [1] Ver o diff completo  [2] Fazer commit
 
 1. Abra a aba **Actions** do repositório → a execução mais recente de
    **Testes e instalador Windows** → em **Artifacts**, baixe **FabricaApp-Instalador**.
-2. Descompacte e rode `FabricaApp-Setup-3.4.0.exe`. A instalação não pede senha de
+2. Descompacte e rode `FabricaApp-Setup-3.4.1.exe`. A instalação não pede senha de
    administrador.
 
-Para publicar uma versão oficial, crie uma tag, por exemplo `v3.4.0`. O instalador
+Para publicar uma versão oficial, crie uma tag, por exemplo `v3.4.1`. O instalador
 aparece em **Releases**.
 
 ### Assinatura digital (opcional)
