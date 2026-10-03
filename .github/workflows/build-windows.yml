@@ -109,8 +109,8 @@ jobs:
 
       - name: Testar se o binário roda
         run: |
-          ./dist/fabrica --versao
-          ./dist/fabrica --ajuda > /dev/null
+          ./dist/fabrica/fabrica --versao
+          ./dist/fabrica/fabrica --ajuda > /dev/null
 
       - name: Empacotar
         id: pacote
@@ -118,7 +118,11 @@ jobs:
           V=$(python -c "import fabrica; print(fabrica.APP_VERSION)")
           D=fabrica-terminal-$V
           mkdir -p "pacote/$D"
-          cp dist/fabrica packaging/instalar-terminal.sh fabrica/legal/*.txt "pacote/$D/"
+          cp -r dist/fabrica "pacote/$D/programa"
+          cp packaging/instalar-terminal.sh fabrica/legal/*.txt "pacote/$D/"
+          # teste do instalador num HOME vazio, como na máquina do usuário
+          HOME="$RUNNER_TEMP/casa" sh "pacote/$D/instalar-terminal.sh"
+          "$RUNNER_TEMP/casa/.local/bin/fabrica" --versao
           tar -czf "FabricaTerminal-Linux-$V.tar.gz" -C pacote "$D"
           echo "arquivo=FabricaTerminal-Linux-$V.tar.gz" >> "$GITHUB_OUTPUT"
 

@@ -92,7 +92,7 @@ O mesmo motor também roda **só no terminal**, sem interface gráfica, com a **
 $ cd meu-projeto
 $ fabrica
 ╭───────────────────────────────────────────────╮
-│ ✦ Fábrica App — terminal 3.4.2                 │
+│ ✦ Fábrica App — terminal 3.4.3                 │
 │ IA: Ollama • qwen2.5-coder:7b (local)  ● online │
 ╰───────────────────────────────────────────────╯
 › corrija os testes que estão falhando
@@ -110,7 +110,8 @@ Próximos passos: [1] Ver o diff completo  [2] Fazer commit
 ```
 
 - **Instalar**: em Actions → Artifacts, baixe **FabricaTerminal-Linux**, descompacte e rode
-  `./instalar-terminal.sh` (copia o comando para `~/.local/bin`). Ou, com Python 3.11+:
+  `./instalar-terminal.sh` (instala em `~/.local/share/fabrica-terminal` e cria o comando em
+  `~/.local/bin/fabrica`; rodar de novo atualiza por cima com segurança). Ou, com Python 3.11+:
   `pipx install .` dentro da pasta do código.
 - **Uso**: `fabrica` (conversa), `fabrica "pedido"` (conversa começando pelo pedido),
   `fabrica exec "pedido" --auto` (uma tarefa e sai; `--json` dá um evento por linha, para scripts),
@@ -129,10 +130,10 @@ Próximos passos: [1] Ver o diff completo  [2] Fazer commit
 
 1. Abra a aba **Actions** do repositório → a execução mais recente de
    **Testes e instalador Windows** → em **Artifacts**, baixe **FabricaApp-Instalador**.
-2. Descompacte e rode `FabricaApp-Setup-3.4.2.exe`. A instalação não pede senha de
+2. Descompacte e rode `FabricaApp-Setup-3.4.3.exe`. A instalação não pede senha de
    administrador.
 
-Para publicar uma versão oficial, crie uma tag, por exemplo `v3.4.2`. O instalador
+Para publicar uma versão oficial, crie uma tag, por exemplo `v3.4.3`. O instalador
 aparece em **Releases**.
 
 ### Assinatura digital (opcional)

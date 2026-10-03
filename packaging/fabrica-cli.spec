@@ -1,5 +1,7 @@
 # -*- mode: python ; coding: utf-8 -*-
-# Gera dist/fabrica (binário único do modo terminal, sem Qt).
+# Gera dist/fabrica/ (pasta com o executável "fabrica" e a subpasta _internal), sem Qt.
+# Formato pasta, não arquivo único: não descompacta nada em /tmp a cada execução (mais rápido e
+# sem o erro "Failed to extract libpython" quando /tmp está cheio ou com restos antigos).
 # Rodar a partir da raiz: pyinstaller packaging/fabrica-cli.spec
 from PyInstaller.utils.hooks import collect_submodules
 
@@ -16,4 +18,5 @@ a = Analysis(
     noarchive=False,
 )
 pyz = PYZ(a.pure)
-exe = EXE(pyz, a.scripts, a.binaries, a.datas, [], name="fabrica", console=True, upx=False)
+exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="fabrica", console=True, upx=False)
+coll = COLLECT(exe, a.binaries, a.datas, upx=False, name="fabrica")
