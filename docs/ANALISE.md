@@ -124,10 +124,20 @@ Comparação com Claude Code, Codex CLI, OpenCode, Aider, Goose e agentes locais
 - O tamanho do contexto do Ollama não muda pela API compatível com OpenAI (vem de
   `OLLAMA_CONTEXT_LENGTH`), por isso o "contexto adaptativo" virou o resumo automático.
 
+## Versão 3.6 — perguntas, modo plano e contexto também na janela
+
+- Ferramenta `ask_user`: a assistente pergunta no meio da tarefa (opções numeradas no terminal,
+  caixa de diálogo na janela); sem resposta (ou em `fabrica exec`) ela segue pela opção mais segura.
+- `/plano <pedido>` no terminal: só leitura, plano numerado e "Executar este plano?" antes de mudar
+  algo. (Na janela, o modo "Perguntar antes" já faz a assistente mostrar o plano e pedir "Deseja
+  continuar?".)
+- O resumo da conversa agora fica no próprio agente (`Agent.compact`), usado pelo terminal e pela
+  janela: acima de 80% do contexto a conversa é resumida antes do próximo pedido.
+- `@arquivo` também no chat da janela (módulo comum `agent/mentions.py`).
+
 ## Próximos passos sugeridos
 
-- Terminal: ferramenta para a IA perguntar algo no meio da tarefa; modo plano (só planeja e espera
-  aprovação); `web_fetch`; depois subagentes, MCP, ganchos e comandos personalizados (4.0).
+- Terminal: `web_fetch`; depois subagentes, MCP, ganchos e comandos personalizados (4.0).
 
 - Tema claro (botão Tema do mockup 2).
 - Sandbox isolado de verdade (Windows Sandbox, só no Windows Pro) antes de mostrar "Sandbox OK".

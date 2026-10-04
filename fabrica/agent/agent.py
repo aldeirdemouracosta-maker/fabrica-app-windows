@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Callable
 
 from fabrica.agent.history import ChangeSet
+from fabrica.core.state import ProjectState, resume_prompt
 from fabrica.agent.tools import READ_ONLY, Cancelled, ToolBox, normalize_call, truncate, validate
 from fabrica.core.redaction import redact
 from fabrica.core.usage import UsageLedger
@@ -29,6 +30,14 @@ MAX_STEPS = 80
 # barrada (com aviso para a IA mudar de abordagem); depois de LOOP_STOP bloqueios a tarefa para.
 REPEAT_BLOCK = 3
 LOOP_STOP = 3
+READ_ONLY_REASON = ("Bloqueado: o usuário escolheu o modo Somente leitura. Não altere arquivos nem rode comandos; "
+                    "apenas analise e explique.")
+COMPACT_REQUEST = (
+    "Resuma a nossa conversa até aqui para continuarmos depois sem perder o fio. Em no máximo 15 linhas, "
+    "em português: o objetivo do usuário, o que já foi feito (arquivos criados ou alterados e resultado dos "
+    "testes), decisões tomadas e o que falta. Não use ferramentas; responda só com o resumo.")
+NO_ANSWER = ("O usuário não pôde responder agora. Siga pela opção mais segura e diga no final qual escolheu, "
+             "ou pare e explique o que precisa decidir.")
 # Pedidos que exigem mexer em arquivos (para perceber quando a IA só "mostrou" o código).
 _ACTION_REQUEST = re.compile(r"\b(cri[ae]r?|fa[cç]a|ger[ae]r?|adicion[ae]r?|implement[ae]r?|corrij[ae]|corrigir|"
                              r"escrev[ae]r?|mont[ae]r?|atualiz[ae]r?|refator[ae]r?|alter[ae]r?|mud[ae]r?|"
@@ -82,7 +91,8 @@ def system_prompt(project_root: Path, assistant_name: str = DEFAULT_NAME, confir
         "- Depois de alterar código, rode os testes ou o build e corrija o que falhar.\n"
         "- Nunca diga que algo funciona sem ter visto o resultado real de um comando.\n"
         "- Em tarefas com vários passos, publique o plano com update_plan e mantenha-o atualizado.\n"
-        "- Se faltar uma decisão que só o usuário pode tomar, pergunte e pare.\n"
+        "- Se faltar uma decisão que só o usuário pode tomar, pergunte com ask_user (com opções curtas) "
+        "em vez de adivinhar.\n"
         + confirm +
         "- Nunca invente resultados de testes, gates ou builds: só cite o que viu num comando real.\n\n"
         "Como responder ao terminar uma tarefa:\n"
@@ -112,6 +122,8 @@ class Callbacks:
     on_tool_result: Callable[[str, bool, str], None] = lambda name, ok, output: None
     on_notice: Callable[[str], None] = lambda msg: None
     on_plan: Callable[[list], None] = lambda steps: None
+    # (pergunta, opções) -> resposta do usuário ("" = sem resposta)
+    ask: Callable[[str, list], str] = lambda question, options: ""
     # (nome da ferramenta, argumentos) -> True para permitir
     approve: Callable[[str, dict], bool] = lambda name, args: True
 
@@ -143,6 +155,8 @@ class Agent:
         self.ledger = ledger
         self.daily_budget = daily_budget_usd
         self.read_only = False
+        self.read_only_reason = READ_ONLY_REASON
+        self.pending_context = ""     # resumo da conversa compactada, vai junto do próximo pedido
         self._stop = threading.Event()
         self._repeats: dict[str, int] = {}
         self._loop_blocks = 0
@@ -164,6 +178,9 @@ class Agent:
         self._loop_blocks = 0
         changes = ChangeSet(self.root, summary=request[:300])
         result = RunResult(change_id=changes.id)
+        if self.pending_context:
+            request = f"{self.pending_context}\n\nPedido atual:\n{request}"
+            self.pending_context = ""
         history_start = self.provider.history_len()
         used_tools = False
         nudged = False
@@ -252,6 +269,13 @@ class Agent:
         if name == "update_plan":
             self.cb.on_plan(args["steps"])
             return call.id, "Plano atualizado e exibido ao usuário.", False
+        if name == "ask_user":
+            raw = args.get("options") if isinstance(args.get("options"), list) else []
+            options = [str(o) for o in raw if str(o).strip()][:6]
+            answer = (self.cb.ask(args["question"], options) or "").strip()
+            if self._stop.is_set():
+                raise Cancelled()
+            return call.id, (f"Resposta do usuário: {answer}" if answer else NO_ANSWER), False
         repeated = self._repeated(name, args)
         if repeated:
             self.cb.on_notice(f"A IA pediu a mesma ação pela {repeated}ª vez ({name}); barrada.")
@@ -261,8 +285,7 @@ class Agent:
         self.cb.on_tool(name, args)
         if name not in READ_ONLY and self.read_only:
             self.cb.on_tool_result(name, False, "Bloqueado: modo somente leitura.")
-            return call.id, ("Bloqueado: o usuário escolheu o modo Somente leitura. Não altere arquivos "
-                             "nem rode comandos; apenas analise e explique."), True
+            return call.id, self.read_only_reason, True
         if name not in READ_ONLY and not self.cb.approve(name, args):
             self.cb.on_tool_result(name, False, "Recusado pelo usuário.")
             return call.id, "O usuário recusou esta ação. Pergunte como ele prefere seguir.", True
@@ -279,6 +302,34 @@ class Agent:
         output = truncate(output)
         self.cb.on_tool_result(name, ok, output)
         return call.id, self._outgoing(output), not ok
+
+    def has_history(self) -> bool:
+        return bool(self.provider.export_messages())
+
+    def compact(self, plan: list | None = None) -> bool:
+        """
+        Troca a conversa por um resumo feito pela própria IA (sem IA, se ela falhar), liberando o contexto.
+        O resumo vai junto do próximo pedido. Devolve False se não havia conversa.
+        """
+        if not self.has_history():
+            return False
+        start = self.provider.history_len()
+        summary = ""
+        try:
+            self.provider.add_user(COMPACT_REQUEST)
+            turn = self.provider.run_turn(lambda t: None, self._stop.is_set)
+            if not turn.tool_calls and turn.stop != "cancelled":
+                summary = (turn.text or "").strip()
+        except Exception:
+            summary = ""
+        self.provider.truncate_history(start)
+        if not summary:
+            summary = resume_prompt(ProjectState(messages=self.provider.export_messages(), plan=plan or []))
+        steps = "".join(f"\n- [{p.get('status', 'pendente')}] {p.get('text', '')}" for p in plan or [])
+        self.provider.truncate_history(0)
+        self.pending_context = ("Resumo da conversa até aqui (compactada para liberar contexto):\n" + summary
+                                + (f"\nPlano atual:{steps}" if steps else ""))
+        return True
 
     def _repeated(self, name: str, args: dict) -> int:
         """Quantas vezes a mesma chamada já apareceu, se for para barrar; 0 se pode seguir."""

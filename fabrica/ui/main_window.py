@@ -39,6 +39,8 @@ from fabrica.ui.pages import SUGGEST_PROMPT, FeaturePages
 from fabrica.ui.studio_page import StudioPage
 from fabrica.ui.tasks import Background
 from fabrica.ui.widgets import Banner, Card, ScoreRing, StatusRow, dot_label
+from fabrica.agent.mentions import expand_mentions
+from fabrica.core.config import AUTO_COMPACT_AT, context_limit
 from fabrica.ui.worker import AgentWorker
 
 TOOL_LABELS = {
@@ -107,6 +109,7 @@ class MainWindow(FeaturePages, GitPage, StudioPage, QMainWindow):
         self.project: Path | None = None
         self.info = None
         self.agent: Agent | None = None
+        self._context_used = 0           # tokens da conversa na última volta (resumo automático em 80%)
         self.thread: QThread | None = None
         self.worker: AgentWorker | None = None
         self.gates_job = None
@@ -1531,6 +1534,9 @@ class MainWindow(FeaturePages, GitPage, StudioPage, QMainWindow):
             QMessageBox.information(self, "Agente", "Importe um ZIP ou abra a pasta do projeto primeiro.")
             return False
         shown = text
+        text, attached = expand_mentions(self.project, text)
+        compact = (self.agent is not None and
+                   self._context_used >= AUTO_COMPACT_AT * context_limit(self.settings))
         if self.agent is None:
             try:
                 self.agent = self._make_agent()
@@ -1542,6 +1548,8 @@ class MainWindow(FeaturePages, GitPage, StudioPage, QMainWindow):
         self.agent.read_only = self.settings.approval_mode == "leitura" or read_only
         self._last_request = shown
         note = f"\n(📎 {len(images)} imagem(ns) anexada(s))" if images else ""
+        if attached:
+            note += "\n(📎 anexado: " + ", ".join(attached) + ")"
         if read_only:
             note += "\n(somente análise: nenhum arquivo será alterado)"
         self._user(shown + note)
@@ -1551,7 +1559,10 @@ class MainWindow(FeaturePages, GitPage, StudioPage, QMainWindow):
         self.appstate.start()
         self._chip_actions = []
         self._apply_state()
-        self.worker = AgentWorker(self.agent, text, self.settings.approval_mode == "auto" or auto_approve, images)
+        self.worker = AgentWorker(self.agent, text, self.settings.approval_mode == "auto" or auto_approve, images,
+                                  compact_first=compact, plan=self._plan_steps)
+        if compact:
+            self._context_used = 0
         self.worker.moveToThread(self.thread)
         self.thread.started.connect(self.worker.run)
         self.worker.text.connect(self._assistant_text)
@@ -1560,6 +1571,7 @@ class MainWindow(FeaturePages, GitPage, StudioPage, QMainWindow):
         self.worker.notice.connect(self._system)
         self.worker.plan.connect(self._plan)
         self.worker.approval_needed.connect(self._approval)
+        self.worker.question_needed.connect(self._question)
         self.worker.finished.connect(self._finished)
         self.worker.finished.connect(self.thread.quit)
         self.thread.finished.connect(self._cleanup)
@@ -1577,6 +1589,7 @@ class MainWindow(FeaturePages, GitPage, StudioPage, QMainWindow):
         if self.thread is not None:
             return
         self.agent = None
+        self._context_used = 0
         self.chat.clear()
         self.plan_box.hide()
         self._plan_steps = []
@@ -1774,7 +1787,23 @@ class MainWindow(FeaturePages, GitPage, StudioPage, QMainWindow):
         if self.worker is not None:
             self.worker.answer(box.clickedButton() is allow)
 
+    def _question(self, question: str, options: list):
+        """A assistente pergunta algo no meio da tarefa."""
+        self._flush_text()
+        self._set_phase("Aguardando sua resposta")
+        title = f"{self.settings.assistant_name or 'Ada'} pergunta"
+        if options:
+            answer, ok = QInputDialog.getItem(self, title, question, options, 0, True)
+        else:
+            answer, ok = QInputDialog.getText(self, title, question)
+        answer = answer.strip() if ok else ""
+        self._system(f"{question}\nSua resposta: {answer or '(sem resposta; a assistente decide)'}")
+        if self.worker is not None:
+            self.worker.answer_text(answer)
+
     def _finished(self, result):
+        if result.last_input_tokens:
+            self._context_used = result.last_input_tokens
         self._flush_text()
         self._assistant_open = False
         # remove o "Agente trabalhando…"

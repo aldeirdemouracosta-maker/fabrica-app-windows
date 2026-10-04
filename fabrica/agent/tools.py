@@ -23,7 +23,7 @@ COMMAND_TIMEOUT_S = 300
 SKIP_DIRS = {".git", ".fabrica", ".venv", "venv", "env", "node_modules", "__pycache__",
              ".pytest_cache", ".mypy_cache", "dist", "build", "target", "bin", "obj", ".idea", ".vs"}
 
-READ_ONLY = {"list_dir", "read_file", "search", "glob", "update_plan"}
+READ_ONLY = {"list_dir", "read_file", "search", "glob", "update_plan", "ask_user"}
 
 # Formato neutro: cada provedor converte para o seu (Anthropic ou OpenAI).
 TOOL_SPECS = [
@@ -118,6 +118,21 @@ TOOL_SPECS = [
         },
     },
     {
+        "name": "ask_user",
+        "description": "Faz uma pergunta ao usuário e espera a resposta. Use só quando faltar uma decisão que "
+                       "só ele pode tomar (ex.: qual biblioteca usar, se pode apagar algo). Dê opções curtas "
+                       "quando houver.",
+        "schema": {
+            "type": "object",
+            "properties": {
+                "question": {"type": "string"},
+                "options": {"type": "array", "items": {"type": "string"},
+                            "description": "Respostas sugeridas (opcional)."},
+            },
+            "required": ["question"],
+        },
+    },
+    {
         "name": "run_command",
         "description": "Executa um comando na pasta do projeto (PowerShell no Windows, bash no Linux), por exemplo "
                        "'python -m pytest -q', 'npm test', 'git status'. Limite de 5 minutos, sem "
@@ -143,6 +158,7 @@ TOOL_ALIASES = {
     "bash": "run_command", "shell": "run_command", "run": "run_command", "exec": "run_command",
     "execute": "run_command", "execute_command": "run_command", "terminal": "run_command",
     "todo_write": "update_plan", "plan": "update_plan", "set_plan": "update_plan",
+    "ask": "ask_user", "ask_question": "ask_user", "question": "ask_user", "ask_followup_question": "ask_user",
 }
 # Nomes de campo alternativos -> nosso nome.
 ARG_ALIASES = {
@@ -153,6 +169,8 @@ ARG_ALIASES = {
     "command": ("cmd", "bash", "shell", "script"),
     "pattern": ("query", "regex", "glob", "expression", "term"),
     "steps": ("plan", "todos", "items", "tasks"),
+    "question": ("prompt", "message", "text", "q"),
+    "options": ("choices", "answers", "suggestions"),
 }
 
 
@@ -289,8 +307,8 @@ class ToolBox:
             return self.edit_file(changes, args["path"], args["old_text"], args["new_text"])
         if name == "run_command":
             return self.run_command(args["command"])
-        if name == "update_plan":
-            return "Plano atualizado e exibido ao usuário."
+        if name in ("update_plan", "ask_user"):
+            raise ToolError(f"{name} é tratado pelo agente.")
         raise ToolError(f"Ferramenta desconhecida: {name}")
 
     # ---------------------------------------------------------------- leitura

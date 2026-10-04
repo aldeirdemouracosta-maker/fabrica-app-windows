@@ -135,5 +135,5 @@ def test_context_command_and_manual_compact(project):  # noqa: F811
     assert "Nada para compactar." in text
     assert "4.096 de 16.384 tokens (25%)" in text and "4.096 de 8.192 tokens (50%)" in text
     assert "Use: /contexto" in text and s.settings.context_tokens == 8192
-    assert "Conversa compactada (o contexto estava em 50%)." in text and s.agent is None
-    assert "resumo curto" in s._resume_context
+    assert "Conversa compactada (o contexto estava em 50%)." in text
+    assert "resumo curto" in s.agent.pending_context and not s.agent.has_history()

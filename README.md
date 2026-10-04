@@ -92,7 +92,7 @@ O mesmo motor também roda **só no terminal**, sem interface gráfica, com a **
 $ cd meu-projeto
 $ fabrica
 ╭───────────────────────────────────────────────╮
-│ ✦ Fábrica App — terminal 3.5.0                 │
+│ ✦ Fábrica App — terminal 3.6.0                 │
 │ IA: Ollama • qwen2.5-coder:7b (local)  ● online │
 ╰───────────────────────────────────────────────╯
 › corrija os testes que estão falhando
@@ -120,11 +120,14 @@ Próximos passos: [1] Ver o diff completo  [2] Fazer commit
   `--url http://pc:8080/v1`, `-m modelo`, `--claude`, `--nuvem gemini|openai|openrouter|groq`.
 - **Na conversa**: `/ia`, `/modelos`, `/chave`, `/modo leitura|manual|auto`, `/diff`, `/desfazer`,
   `/historico`, `/testes`, `/status`, `/commit`, `/retomar`, `/nova`, `/compactar`, `/contexto`,
+  `/plano <pedido>` (a IA só investiga e mostra o plano; você aprova antes de ela mudar algo),
   `!comando`, `/sair`; digite o número para seguir um dos próximos passos sugeridos. **Tab** completa
   comandos e arquivos; `@arquivo` no pedido anexa o arquivo. **Ctrl+C** interrompe a tarefa.
 - **Contexto**: quando a conversa passa de 80% do contexto da IA, ela é resumida sozinha
   (`/compactar` faz na hora). Na IA local, informe o mesmo tamanho do servidor:
   `/contexto 16384` se o Ollama usa `OLLAMA_CONTEXT_LENGTH=16384`.
+- **Perguntas**: quando falta uma decisão sua, a Ada pergunta no meio da tarefa (com opções
+  numeradas); no app de janela a pergunta abre numa caixa. Em `fabrica exec` ela decide sozinha.
 - **Modelos pequenos**: o Fábrica entende nomes de ferramenta e JSON "quase certos" e barra a
   mesma ação repetida várias vezes, parando a tarefa se a IA ficar em ciclo.
 - **Chaves de API** (só para a nuvem): ficam no cofre do sistema; em servidor sem cofre, num arquivo
@@ -136,10 +139,10 @@ Próximos passos: [1] Ver o diff completo  [2] Fazer commit
 
 1. Abra a aba **Actions** do repositório → a execução mais recente de
    **Testes e instalador Windows** → em **Artifacts**, baixe **FabricaApp-Instalador**.
-2. Descompacte e rode `FabricaApp-Setup-3.5.0.exe`. A instalação não pede senha de
+2. Descompacte e rode `FabricaApp-Setup-3.6.0.exe`. A instalação não pede senha de
    administrador.
 
-Para publicar uma versão oficial, crie uma tag, por exemplo `v3.5.0`. O instalador
+Para publicar uma versão oficial, crie uma tag, por exemplo `v3.6.0`. O instalador
 aparece em **Releases**.
 
 ### Assinatura digital (opcional)

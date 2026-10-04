@@ -54,6 +54,15 @@ class Settings:
         self.recent_projects = items[:8]
 
 
+AUTO_COMPACT_AT = 0.8      # fração do contexto que dispara o resumo automático da conversa
+
+
+def context_limit(settings: Settings) -> int:
+    if settings.context_tokens > 0:
+        return settings.context_tokens
+    return 16_384 if settings.provider == "local" else 128_000
+
+
 class SettingsStore:
     def __init__(self, path: Path | None = None):
         self.path = Path(path) if path else data_dir() / "configuracoes.json"

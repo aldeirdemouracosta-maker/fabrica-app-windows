@@ -8,21 +8,21 @@ from __future__ import annotations
 import html
 import os
 import queue
-import re
 import threading
 import time
 from pathlib import Path
 
 from fabrica import APP_NAME, APP_VERSION
-from fabrica.agent.agent import Agent, Callbacks, RunResult, system_prompt
+from fabrica.agent.agent import READ_ONLY_REASON, Agent, Callbacks, RunResult, system_prompt
 from fabrica.agent.factory import make_provider
 from fabrica.agent.history import History, HistoryError, resolve_inside
+from fabrica.agent.mentions import expand_mentions
 from fabrica.agent.tools import ToolBox
 from fabrica.cli.render import Console, JsonReporter, Reporter, box, colored_diff, diff_stats, fmt_int
 from fabrica.core import checks as checks_mod
 from fabrica.core import gitops
 from fabrica.core.appstate import next_steps
-from fabrica.core.config import APPROVAL_MODES, Settings, SettingsStore, data_dir
+from fabrica.core.config import AUTO_COMPACT_AT, APPROVAL_MODES, Settings, SettingsStore, context_limit, data_dir
 from fabrica.core.secrets import ANTHROPIC_KEY, SecretStore, cloud_key_name
 from fabrica.core.state import ProjectState, load_state, resume_prompt, save_state
 from fabrica.core.usage import UsageLedger
@@ -51,6 +51,7 @@ Escreva o que quer em português e pressione Enter (termine a linha com \\ para 
   /historico             tarefas registradas               /testes          roda os testes do projeto
   /status                projeto, Git, IA e gasto          /commit [msg]    commit no Git
   /retomar               continua a conversa salva         /nova            começa conversa nova
+  /plano <pedido>        a IA só investiga e mostra o plano; você aprova antes de ela mudar algo
   /compactar             resume a conversa para liberar contexto (automático quando enche)
   /contexto [tokens]     quanto do contexto da IA já foi usado (e muda o tamanho)
   @arquivo               no pedido, anexa o arquivo (ex.: "explique @src/main.py"); Tab completa
@@ -59,18 +60,9 @@ Escreva o que quer em português e pressione Enter (termine a linha com \\ para 
 
 
 COMMANDS = ["/ia", "/modelos", "/chave", "/modo", "/diff", "/desfazer", "/historico", "/testes", "/status",
-            "/commit", "/retomar", "/nova", "/compactar", "/contexto", "/salvar", "/ajuda", "/sair"]
+            "/commit", "/retomar", "/nova", "/compactar", "/contexto", "/plano", "/salvar", "/ajuda", "/sair"]
 COMMAND_ARGS = {"/ia": ["local", "ollama", "llama.cpp", "lmstudio", "claude", "gemini", "openai", "openrouter", "groq"],
                 "/modo": ["leitura", "manual", "auto"]}
-AUTO_COMPACT_AT = 0.8      # fração do contexto que dispara o resumo automático
-MENTION = re.compile(r"(?<![\w@])@([\w./\\-]+)")
-MAX_MENTION_CHARS = 20_000
-COMPACT_REQUEST = (
-    "Resuma a nossa conversa até aqui para continuarmos depois sem perder o fio. Em no máximo 15 linhas, "
-    "em português: o objetivo do usuário, o que já foi feito (arquivos criados ou alterados e resultado dos "
-    "testes), decisões tomadas e o que falta. Não use ferramentas; responda só com o resumo.")
-
-
 def detect_local_server(timeout: float = 1.0) -> tuple[str, str, list[str]] | None:
     """Procura um servidor de IA local rodando nas portas padrão."""
     for name, url in local_provider.LOCAL_SERVERS.items():
@@ -89,6 +81,14 @@ def pick_model(models: list[str], current: str = "") -> str:
         return next(m for m in models if m.split(":")[0] == current.split(":")[0])
     coder = [m for m in models if "coder" in m.lower() or "code" in m.lower()]
     return (coder or models or [""])[0]
+
+
+PLAN_REQUEST = ("MODO PLANO: investigue o projeto só com ferramentas de leitura e apresente um plano numerado "
+                "e curto para o pedido abaixo (arquivos que vai mudar, comandos que vai rodar, riscos). Não altere "
+                "nada e não rode comandos agora: o usuário vai aprovar o plano antes.\n\nPedido: ")
+PLAN_BLOCKED = ("Bloqueado: estamos no modo plano. Ainda não altere arquivos nem rode comandos; termine de "
+                "investigar e apresente o plano para o usuário aprovar.")
+PLAN_GO = "Plano aprovado. Execute o plano agora, passo a passo, e rode os testes no final."
 
 
 class Session:
@@ -209,13 +209,15 @@ class Session:
         return agent
 
     # ------------------------------------------------------------------ tarefas
-    def run_task(self, text: str) -> RunResult:
+    def run_task(self, text: str, plan_only: bool = False) -> RunResult:
         shown = text
         if self.agent is not None and self.context_used >= AUTO_COMPACT_AT * self.context_limit():
             self.rep.on_info(f"O contexto da IA está quase cheio ({self.context_percent()}%); "
                                "resumindo a conversa antes de seguir.")
             self.compact()
-        text, attached = self.expand_mentions(text)
+        text, attached = expand_mentions(self.root, text)
+        if plan_only:
+            text = PLAN_REQUEST + text
         if attached:
             self.rep.on_info("Anexado: " + ", ".join(attached))
         if self.agent is None:
@@ -225,7 +227,8 @@ class Session:
                 self._resume_context = None
         agent = self.agent
         mode = self.settings.approval_mode
-        agent.read_only = mode == "leitura"
+        agent.read_only = mode == "leitura" or plan_only
+        agent.read_only_reason = PLAN_BLOCKED if plan_only and mode != "leitura" else READ_ONLY_REASON
         self._approve_all = mode == "auto"
         while not self._answers.empty():
             self._answers.get_nowait()
@@ -237,6 +240,7 @@ class Session:
             on_notice=rep.on_notice,
             on_plan=self._plan,
             approve=self._approve_from_worker,
+            ask=self._ask_from_worker,
         )
         rep.task_start(shown)
         box: list[RunResult] = []
@@ -246,7 +250,10 @@ class Session:
         while worker.is_alive():
             try:
                 name, args = self._requests.get(timeout=0.1)
-                self._answers.put(self._ask_approval(name, args))
+                if name == "ask_user":
+                    self._answers.put(self._answer_question(*args))
+                else:
+                    self._answers.put(self._ask_approval(name, args))
             except queue.Empty:
                 pass
             except (KeyboardInterrupt, EOFError):
@@ -307,74 +314,50 @@ class Session:
     # ------------------------------------------------------------------ estado salvo
     # ------------------------------------------------------------------ contexto
     def context_limit(self) -> int:
-        if self.settings.context_tokens > 0:
-            return self.settings.context_tokens
-        return 16_384 if self.settings.provider == "local" else 128_000
+        return context_limit(self.settings)
 
     def context_percent(self) -> int:
         return min(100, round(100 * self.context_used / max(1, self.context_limit())))
 
-    def expand_mentions(self, text: str) -> tuple[str, list[str]]:
-        """Troca @arquivo pelo conteúdo do arquivo (anexado no fim do pedido)."""
-        attached, blocks = [], []
-        for rel in dict.fromkeys(m.rstrip(".,;:!?") for m in MENTION.findall(text)):
-            try:
-                path = resolve_inside(self.root, rel)
-            except (HistoryError, ValueError, OSError):
-                continue
-            if not path.is_file():
-                continue
-            try:
-                body = path.read_text(encoding="utf-8")
-            except (OSError, UnicodeDecodeError):
-                continue
-            if len(body) > MAX_MENTION_CHARS:
-                body = body[:MAX_MENTION_CHARS] + f"\n... [cortado: {len(body) - MAX_MENTION_CHARS} caracteres]"
-            attached.append(rel)
-            blocks.append(f"Arquivo {rel}:\n```\n{body}\n```")
-        if not blocks:
-            return text, []
-        return text + "\n\n" + "\n\n".join(blocks), attached
-
     def compact(self) -> str:
-        """Pede à IA um resumo da conversa e recomeça com ele (libera o contexto)."""
+        """Pede à IA um resumo da conversa e segue só com ele (libera o contexto)."""
         agent = self.agent
-        if agent is None or agent.provider.history_len() == 0:
+        if agent is None or not agent.has_history():
             return "Nada para compactar."
-        provider = agent.provider
-        start = provider.history_len()
-        cancel = threading.Event()
-        box: list[str] = []
-
-        def work():
-            try:
-                provider.add_user(COMPACT_REQUEST)
-                turn = provider.run_turn(lambda t: None, cancel.is_set)
-                box.append("" if turn.tool_calls else turn.text.strip())
-            except Exception:
-                box.append("")
-
+        box: list[bool] = []
         self.con.status("resumindo a conversa…")
-        worker = threading.Thread(target=work, daemon=True)
+        worker = threading.Thread(target=lambda: box.append(agent.compact(self.plan)), daemon=True)
         worker.start()
         try:
             while worker.is_alive():
                 worker.join(0.1)
-        except KeyboardInterrupt:
-            cancel.set()
-            worker.join(5)
+        except KeyboardInterrupt:      # sem esperar a IA: resumo simples
+            agent.stop()
+            worker.join(10)
         self.con.status(None)
-        summary = box[0] if box else ""
-        if not summary:  # IA não resumiu (ou foi interrompida): resumo simples, sem IA
-            provider.truncate_history(start)
-            summary = resume_prompt(ProjectState(messages=provider.export_messages(), plan=self.plan))
-        plan = "".join(f"\n- [{p.get('status', 'pendente')}] {p.get('text', '')}" for p in self.plan)
-        self._resume_context = ("Resumo da conversa até aqui (compactada para liberar contexto):\n"
-                                + summary + (f"\nPlano atual:{plan}" if plan else ""))
-        self._resume_messages = None
-        self.agent = None
         before, self.context_used = self.context_percent(), 0
         return f"Conversa compactada (o contexto estava em {before}%)."
+
+    def _ask_from_worker(self, question: str, options: list) -> str:
+        if not self.interactive or isinstance(self.rep, JsonReporter):
+            return ""                   # fabrica exec: ninguém para responder
+        self._requests.put(("ask_user", (question, options)))
+        answer = self._answers.get()
+        return answer if isinstance(answer, str) else ""
+
+    def _answer_question(self, question: str, options: list) -> str:
+        con = self.con
+        con.status(None)
+        self.rep._end_text()
+        con.line(con.c("? ", "yellow", "bold") + con.c(question, "bold"))
+        for i, opt in enumerate(options, 1):
+            con.line(f"  {con.c(f'[{i}]', 'cyan')} {opt}")
+        hint = "número ou sua resposta" if options else "sua resposta"
+        ans = self.input(con.c(f"  ({hint}; Enter = deixar a IA decidir) › ", "yellow")).strip()
+        if ans.isdigit() and options and 1 <= int(ans) <= len(options):
+            ans = options[int(ans) - 1]
+        con.status("Continuando")
+        return ans
 
     def save(self):
         try:
@@ -530,6 +513,18 @@ class Session:
                 self._resume_messages = None
                 self.plan = []
                 con.line("Conversa nova.")
+            elif cmd == "plano":
+                if not args:
+                    con.line("Use: /plano <pedido>   (ex.: /plano adicionar login com senha)")
+                    return True
+                result = self.run_task(line.split(None, 1)[1], plan_only=True)
+                if result.error or result.stopped:
+                    return True
+                ans = self.input(con.c("Executar este plano? [s/N] ", "yellow", "bold")).strip().lower()
+                if ans in ("s", "sim", "y", "yes"):
+                    self.run_task(PLAN_GO)
+                else:
+                    con.line(con.c("Plano não executado. Peça ajustes ou siga com outro pedido.", "gray"))
             elif cmd == "compactar":
                 con.line(self.compact())
             elif cmd == "contexto":
