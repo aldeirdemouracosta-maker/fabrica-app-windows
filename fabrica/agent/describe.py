@@ -8,7 +8,7 @@ import json
 def describe_action(name: str, args: dict) -> str:
     if name == "run_command":
         return args.get("command", "")
-    if name == "search":
+    if name in ("search", "glob"):
         return args.get("pattern", "")
     if "path" in args:
         return args["path"]

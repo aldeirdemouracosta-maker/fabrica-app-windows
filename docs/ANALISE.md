@@ -109,7 +109,25 @@ falha em destaque, Novo/Fechar projeto, servidor llama.cpp (Vulkan/CUDA/CPU) nas
   arquivo editado no mesmo segundo do último teste).
 - Licença proprietária (EULA) no instalador e avisos de terceiros gerados no build.
 
+## Versão 3.5 — terminal mais robusto com modelos locais pequenos
+
+Comparação com Claude Code, Codex CLI, OpenCode, Aider, Goose e agentes locais em Python
+(local-cli, local-claude-code). Foram aproveitadas só ideias, sem copiar código:
+
+- Nome de ferramenta e de campo tolerantes (`bash`, `Read`, `str_replace`, `file_path`, `cmd`...) e
+  JSON quase certo consertado (vírgula sobrando, aspas simples, chave faltando, `<tool_call>` do Qwen).
+- Ação repetida: na 3ª chamada idêntica a ação é barrada e a IA é avisada; após 3 bloqueios a tarefa
+  para. Gravar ou editar um arquivo zera a contagem (reler e testar de novo continuam valendo).
+- Ferramenta `glob` (achar arquivos por padrão, com `**`).
+- `/compactar` e resumo automático quando a conversa passa de 80% do contexto; `/contexto [tokens]`.
+- `@arquivo` no pedido anexa o arquivo; Tab completa comandos, argumentos de `/ia` e `/modo` e caminhos.
+- O tamanho do contexto do Ollama não muda pela API compatível com OpenAI (vem de
+  `OLLAMA_CONTEXT_LENGTH`), por isso o "contexto adaptativo" virou o resumo automático.
+
 ## Próximos passos sugeridos
+
+- Terminal: ferramenta para a IA perguntar algo no meio da tarefa; modo plano (só planeja e espera
+  aprovação); `web_fetch`; depois subagentes, MCP, ganchos e comandos personalizados (4.0).
 
 - Tema claro (botão Tema do mockup 2).
 - Sandbox isolado de verdade (Windows Sandbox, só no Windows Pro) antes de mostrar "Sandbox OK".

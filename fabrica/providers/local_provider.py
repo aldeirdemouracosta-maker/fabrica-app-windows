@@ -14,7 +14,7 @@ from typing import Callable
 
 import requests
 
-from fabrica.agent.tools import TOOL_SPECS
+from fabrica.agent.tools import TOOL_SPECS, repair_json, tool_name
 from fabrica.providers.base import Provider, ProviderError, ToolCall, Turn
 
 _STOP = {"stop": "end", "tool_calls": "tool_use", "length": "max_tokens",
@@ -156,43 +156,39 @@ def _retry_delay(resp) -> float:
     return max(2.0, min(90.0, float(m.group(1)))) if m else 30.0
 
 
-_TOOL_NAMES = {s["name"] for s in TOOL_SPECS}
-
-
 def _tool_calls_from_text(text: str) -> list[tuple[str, dict]]:
     """Recupera chamadas escritas como JSON no texto: {"name": ..., "arguments": {...}}."""
     body = text.strip()
+    tagged = re.findall(r"<tool_call>\s*(.+?)\s*(?:</tool_call>|$)", body, re.S)
+    if tagged:  # formato nativo do Qwen, quando o servidor não converte
+        body = "\n".join(t.strip() for t in tagged)
     fence = re.search(r"```(?:json)?\s*(.+?)```", body, re.S)
     if fence:
         body = fence.group(1).strip()
     if not body.startswith(("{", "[")):
         return []
-    try:
-        data = json.loads(body)
-    except ValueError:
+    data = repair_json(body)
+    if data is None:
         # Vários objetos seguidos, um por linha.
         data = []
         for line in body.splitlines():
             line = line.strip().rstrip(",")
             if line.startswith("{"):
-                try:
-                    data.append(json.loads(line))
-                except ValueError:
+                item = repair_json(line)
+                if item is None:
                     return []
+                data.append(item)
     items = data if isinstance(data, list) else [data]
     out = []
     for item in items:
         if not isinstance(item, dict):
             return []
         fn = item.get("function") if isinstance(item.get("function"), dict) else item
-        name = fn.get("name")
-        args = fn.get("arguments", fn.get("parameters", {}))
+        name = tool_name(fn.get("name") or fn.get("tool"))
+        args = fn.get("arguments", fn.get("parameters", fn.get("args", fn.get("input", {}))))
         if isinstance(args, str):
-            try:
-                args = json.loads(args)
-            except ValueError:
-                return []
-        if name not in _TOOL_NAMES or not isinstance(args, dict):
+            args = repair_json(args)
+        if name is None or not isinstance(args, dict):
             return []
         out.append((name, args))
     return out
@@ -340,7 +336,7 @@ class LocalProvider(Provider):
             try:
                 args = json.loads(slot["arguments"] or "{}")
             except ValueError:
-                args = None  # inválido: o agente devolve erro ao modelo
+                args = repair_json(slot["arguments"])  # None se não tiver conserto: o agente devolve erro
             tool_calls.append(ToolCall(slot["id"] or f"call_{i}", slot["name"], args))
 
         text = "".join(text_parts)

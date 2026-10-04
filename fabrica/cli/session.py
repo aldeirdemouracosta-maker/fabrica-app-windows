@@ -8,6 +8,7 @@ from __future__ import annotations
 import html
 import os
 import queue
+import re
 import threading
 import time
 from pathlib import Path
@@ -15,7 +16,7 @@ from pathlib import Path
 from fabrica import APP_NAME, APP_VERSION
 from fabrica.agent.agent import Agent, Callbacks, RunResult, system_prompt
 from fabrica.agent.factory import make_provider
-from fabrica.agent.history import History, HistoryError
+from fabrica.agent.history import History, HistoryError, resolve_inside
 from fabrica.agent.tools import ToolBox
 from fabrica.cli.render import Console, JsonReporter, Reporter, box, colored_diff, diff_stats, fmt_int
 from fabrica.core import checks as checks_mod
@@ -50,8 +51,24 @@ Escreva o que quer em português e pressione Enter (termine a linha com \\ para 
   /historico             tarefas registradas               /testes          roda os testes do projeto
   /status                projeto, Git, IA e gasto          /commit [msg]    commit no Git
   /retomar               continua a conversa salva         /nova            começa conversa nova
+  /compactar             resume a conversa para liberar contexto (automático quando enche)
+  /contexto [tokens]     quanto do contexto da IA já foi usado (e muda o tamanho)
+  @arquivo               no pedido, anexa o arquivo (ex.: "explique @src/main.py"); Tab completa
   !comando               roda um comando no shell, na pasta do projeto
   /sair                  sai (Ctrl+D também)"""
+
+
+COMMANDS = ["/ia", "/modelos", "/chave", "/modo", "/diff", "/desfazer", "/historico", "/testes", "/status",
+            "/commit", "/retomar", "/nova", "/compactar", "/contexto", "/salvar", "/ajuda", "/sair"]
+COMMAND_ARGS = {"/ia": ["local", "ollama", "llama.cpp", "lmstudio", "claude", "gemini", "openai", "openrouter", "groq"],
+                "/modo": ["leitura", "manual", "auto"]}
+AUTO_COMPACT_AT = 0.8      # fração do contexto que dispara o resumo automático
+MENTION = re.compile(r"(?<![\w@])@([\w./\\-]+)")
+MAX_MENTION_CHARS = 20_000
+COMPACT_REQUEST = (
+    "Resuma a nossa conversa até aqui para continuarmos depois sem perder o fio. Em no máximo 15 linhas, "
+    "em português: o objetivo do usuário, o que já foi feito (arquivos criados ou alterados e resultado dos "
+    "testes), decisões tomadas e o que falta. Não use ferramentas; responda só com o resumo.")
 
 
 def detect_local_server(timeout: float = 1.0) -> tuple[str, str, list[str]] | None:
@@ -95,6 +112,7 @@ class Session:
         self.last_change: str | None = None
         self.plan: list = []
         self.next_steps: list[str] = []
+        self.context_used = 0         # tokens da conversa na última volta da IA
 
     # ------------------------------------------------------------------ IA
     def provider_label(self) -> str:
@@ -192,6 +210,14 @@ class Session:
 
     # ------------------------------------------------------------------ tarefas
     def run_task(self, text: str) -> RunResult:
+        shown = text
+        if self.agent is not None and self.context_used >= AUTO_COMPACT_AT * self.context_limit():
+            self.rep.on_info(f"O contexto da IA está quase cheio ({self.context_percent()}%); "
+                               "resumindo a conversa antes de seguir.")
+            self.compact()
+        text, attached = self.expand_mentions(text)
+        if attached:
+            self.rep.on_info("Anexado: " + ", ".join(attached))
         if self.agent is None:
             self.agent = self._make_agent()
             if self._resume_context:
@@ -212,7 +238,7 @@ class Session:
             on_plan=self._plan,
             approve=self._approve_from_worker,
         )
-        rep.task_start(text)
+        rep.task_start(shown)
         box: list[RunResult] = []
         worker = threading.Thread(target=lambda: box.append(agent.run(text)), daemon=True)
         worker.start()
@@ -232,6 +258,8 @@ class Session:
                 self._answers.put(False)
         worker.join()
         result = box[0]
+        if result.last_input_tokens:
+            self.context_used = result.last_input_tokens
         stats = None
         if result.change_id:
             self.last_change = result.change_id
@@ -277,6 +305,77 @@ class Session:
             con.line(con.c("  Responda s, n, t ou v (Enter = não).", "gray"))
 
     # ------------------------------------------------------------------ estado salvo
+    # ------------------------------------------------------------------ contexto
+    def context_limit(self) -> int:
+        if self.settings.context_tokens > 0:
+            return self.settings.context_tokens
+        return 16_384 if self.settings.provider == "local" else 128_000
+
+    def context_percent(self) -> int:
+        return min(100, round(100 * self.context_used / max(1, self.context_limit())))
+
+    def expand_mentions(self, text: str) -> tuple[str, list[str]]:
+        """Troca @arquivo pelo conteúdo do arquivo (anexado no fim do pedido)."""
+        attached, blocks = [], []
+        for rel in dict.fromkeys(m.rstrip(".,;:!?") for m in MENTION.findall(text)):
+            try:
+                path = resolve_inside(self.root, rel)
+            except (HistoryError, ValueError, OSError):
+                continue
+            if not path.is_file():
+                continue
+            try:
+                body = path.read_text(encoding="utf-8")
+            except (OSError, UnicodeDecodeError):
+                continue
+            if len(body) > MAX_MENTION_CHARS:
+                body = body[:MAX_MENTION_CHARS] + f"\n... [cortado: {len(body) - MAX_MENTION_CHARS} caracteres]"
+            attached.append(rel)
+            blocks.append(f"Arquivo {rel}:\n```\n{body}\n```")
+        if not blocks:
+            return text, []
+        return text + "\n\n" + "\n\n".join(blocks), attached
+
+    def compact(self) -> str:
+        """Pede à IA um resumo da conversa e recomeça com ele (libera o contexto)."""
+        agent = self.agent
+        if agent is None or agent.provider.history_len() == 0:
+            return "Nada para compactar."
+        provider = agent.provider
+        start = provider.history_len()
+        cancel = threading.Event()
+        box: list[str] = []
+
+        def work():
+            try:
+                provider.add_user(COMPACT_REQUEST)
+                turn = provider.run_turn(lambda t: None, cancel.is_set)
+                box.append("" if turn.tool_calls else turn.text.strip())
+            except Exception:
+                box.append("")
+
+        self.con.status("resumindo a conversa…")
+        worker = threading.Thread(target=work, daemon=True)
+        worker.start()
+        try:
+            while worker.is_alive():
+                worker.join(0.1)
+        except KeyboardInterrupt:
+            cancel.set()
+            worker.join(5)
+        self.con.status(None)
+        summary = box[0] if box else ""
+        if not summary:  # IA não resumiu (ou foi interrompida): resumo simples, sem IA
+            provider.truncate_history(start)
+            summary = resume_prompt(ProjectState(messages=provider.export_messages(), plan=self.plan))
+        plan = "".join(f"\n- [{p.get('status', 'pendente')}] {p.get('text', '')}" for p in self.plan)
+        self._resume_context = ("Resumo da conversa até aqui (compactada para liberar contexto):\n"
+                                + summary + (f"\nPlano atual:{plan}" if plan else ""))
+        self._resume_messages = None
+        self.agent = None
+        before, self.context_used = self.context_percent(), 0
+        return f"Conversa compactada (o contexto estava em {before}%)."
+
     def save(self):
         try:
             state = load_state(self.root) or ProjectState()
@@ -426,10 +525,26 @@ class Session:
                 con.line(self.resume())
             elif cmd == "nova":
                 self.agent = None
+                self.context_used = 0
                 self._resume_context = None
                 self._resume_messages = None
                 self.plan = []
                 con.line("Conversa nova.")
+            elif cmd == "compactar":
+                con.line(self.compact())
+            elif cmd == "contexto":
+                if args:
+                    if not args[0].isdigit() or not (0 == int(args[0]) or 2048 <= int(args[0]) <= 2_000_000):
+                        con.line("Use: /contexto <tokens>  (ex.: 16384; 0 = automático)")
+                        return True
+                    self.settings.context_tokens = int(args[0])
+                    self.store.save(self.settings)
+                limit = self.context_limit()
+                con.line(f"Contexto: {fmt_int(self.context_used)} de {fmt_int(limit)} tokens "
+                         f"({self.context_percent()}%). Resumo automático em {round(AUTO_COMPACT_AT * 100)}%.")
+                if self.settings.provider == "local":
+                    con.line(con.c("  O tamanho real vem do servidor (no Ollama: OLLAMA_CONTEXT_LENGTH); "
+                                   "use o mesmo número aqui.", "gray"))
             elif cmd == "salvar":
                 self.save()
                 con.line("Estado salvo em .fabrica/estado.json.")
@@ -533,6 +648,9 @@ class Session:
             except OSError:
                 pass
             readline.set_history_length(1000)
+            readline.set_completer_delims(" \t\n")
+            readline.set_completer(self.complete)
+            readline.parse_and_bind("tab: complete")
         except ImportError:
             readline = None
         last_ctrl_c = 0.0
@@ -575,6 +693,39 @@ class Session:
                     pass
         con.line(con.c("Até logo! O estado ficou salvo; use /retomar na próxima vez.", "gray"))
         return 0
+
+    def completions(self, line: str, word: str) -> list[str]:
+        """Opções do Tab: comandos com /, argumentos de /ia e /modo, e arquivos depois de @."""
+        if word.startswith("@"):
+            return ["@" + p for p in self._paths(word[1:])]
+        before = line[: len(line) - len(word)].split()
+        if not before and word.startswith("/"):
+            return [c + " " for c in COMMANDS if c.startswith(word)]
+        if len(before) == 1 and before[0] in COMMAND_ARGS:
+            return [a + " " for a in COMMAND_ARGS[before[0]] if a.startswith(word)]
+        return []
+
+    def _paths(self, prefix: str) -> list[str]:
+        folder, _, start = prefix.replace("\\", "/").rpartition("/")
+        try:
+            base = resolve_inside(self.root, folder or ".")
+            entries = sorted(base.iterdir(), key=lambda p: p.name.lower())
+        except (HistoryError, ValueError, OSError):
+            return []
+        out = []
+        for e in entries:
+            if e.name.startswith(start) and e.name not in (".git", ".fabrica", "__pycache__", "node_modules"):
+                rel = f"{folder}/{e.name}" if folder else e.name
+                out.append(rel + "/" if e.is_dir() else rel)
+        return out[:200]
+
+    def complete(self, word: str, state: int):
+        try:
+            import readline
+            options = self.completions(readline.get_line_buffer(), word)
+        except Exception:
+            return None
+        return options[state] if state < len(options) else None
 
     def _read_prompt(self) -> str:
         # \001 e \002 avisam o readline que as cores não ocupam espaço na linha

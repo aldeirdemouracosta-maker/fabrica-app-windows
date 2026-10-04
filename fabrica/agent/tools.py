@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import ast
+import difflib
+import json
 import os
 import shutil
 import re
@@ -20,7 +23,7 @@ COMMAND_TIMEOUT_S = 300
 SKIP_DIRS = {".git", ".fabrica", ".venv", "venv", "env", "node_modules", "__pycache__",
              ".pytest_cache", ".mypy_cache", "dist", "build", "target", "bin", "obj", ".idea", ".vs"}
 
-READ_ONLY = {"list_dir", "read_file", "search", "update_plan"}
+READ_ONLY = {"list_dir", "read_file", "search", "glob", "update_plan"}
 
 # Formato neutro: cada provedor converte para o seu (Anthropic ou OpenAI).
 TOOL_SPECS = [
@@ -50,6 +53,16 @@ TOOL_SPECS = [
         "name": "search",
         "description": "Procura uma expressão regular (sintaxe Python) em todos os arquivos de texto "
                        "do projeto. Devolve arquivo:linha: trecho.",
+        "schema": {
+            "type": "object",
+            "properties": {"pattern": {"type": "string"}},
+            "required": ["pattern"],
+        },
+    },
+    {
+        "name": "glob",
+        "description": "Acha arquivos pelo nome com um padrão glob, por exemplo '**/*.py' ou 'src/**/teste_*'. "
+                       "Devolve os caminhos relativos ao projeto.",
         "schema": {
             "type": "object",
             "properties": {"pattern": {"type": "string"}},
@@ -119,6 +132,99 @@ TOOL_SPECS = [
 _SPEC_BY_NAME = {s["name"]: s for s in TOOL_SPECS}
 
 
+# Nomes que modelos pequenos costumam usar (vindos de outros agentes) -> nossa ferramenta.
+TOOL_ALIASES = {
+    "ls": "list_dir", "list": "list_dir", "list_files": "list_dir", "list_directory": "list_dir",
+    "read": "read_file", "cat": "read_file", "open_file": "read_file", "view": "read_file",
+    "grep": "search", "search_files": "search", "find_in_files": "search",
+    "find": "glob", "find_files": "glob", "file_search": "glob",
+    "write": "write_file", "create_file": "write_file", "save_file": "write_file",
+    "edit": "edit_file", "replace": "edit_file", "str_replace": "edit_file", "patch_file": "edit_file",
+    "bash": "run_command", "shell": "run_command", "run": "run_command", "exec": "run_command",
+    "execute": "run_command", "execute_command": "run_command", "terminal": "run_command",
+    "todo_write": "update_plan", "plan": "update_plan", "set_plan": "update_plan",
+}
+# Nomes de campo alternativos -> nosso nome.
+ARG_ALIASES = {
+    "path": ("file_path", "filepath", "file", "filename", "dir", "directory", "folder"),
+    "content": ("contents", "text", "code", "data", "file_text"),
+    "old_text": ("old", "old_string", "old_str", "search", "find", "original"),
+    "new_text": ("new", "new_string", "new_str", "replace", "replacement", "updated"),
+    "command": ("cmd", "bash", "shell", "script"),
+    "pattern": ("query", "regex", "glob", "expression", "term"),
+    "steps": ("plan", "todos", "items", "tasks"),
+}
+
+
+def tool_name(name) -> str | None:
+    """Nome da ferramenta tolerante a variações ('bash', 'Read_File', 'read_fle')."""
+    if not isinstance(name, str):
+        return None
+    key = name.strip().lower().replace("-", "_").replace(" ", "_")
+    key = key.rsplit(".", 1)[-1]  # "functions.read_file"
+    if key in _SPEC_BY_NAME:
+        return key
+    if key in TOOL_ALIASES:
+        return TOOL_ALIASES[key]
+    close = difflib.get_close_matches(key, list(_SPEC_BY_NAME), n=1, cutoff=0.8)
+    return close[0] if close else None
+
+
+def repair_json(text):
+    """Tenta ler o JSON quase certo que modelos pequenos mandam (vírgula sobrando, aspas simples...)."""
+    if not isinstance(text, str):
+        return None
+    body = text.strip()
+    fence = re.search(r"```(?:json)?\s*(.+?)```", body, re.S)
+    if fence:
+        body = fence.group(1).strip()
+    if not body:
+        return {}
+    candidates = [body]
+    fixed = re.sub(r",\s*([}\]])", r"\1", body)
+    candidates.append(fixed)
+    opened = fixed.count("{") - fixed.count("}")
+    if 0 < opened <= 3:
+        candidates.append(fixed + "}" * opened)
+    for c in candidates:
+        try:
+            return json.loads(c)
+        except ValueError:
+            pass
+    for c in candidates:  # estilo Python: aspas simples, True/False/None
+        try:
+            value = ast.literal_eval(c)
+        except (ValueError, SyntaxError, MemoryError, RecursionError):
+            continue
+        if isinstance(value, (dict, list)):
+            return value
+    return None
+
+
+def normalize_call(name, args):
+    """Corrige o nome da ferramenta e os nomes dos campos; devolve (nome, argumentos)."""
+    real = tool_name(name) or name
+    if isinstance(args, str):
+        repaired = repair_json(args)
+        args = repaired if repaired is not None else args
+    spec = _SPEC_BY_NAME.get(real)
+    if spec is None or not isinstance(args, dict):
+        return real, args
+    props = spec["schema"]["properties"]
+    out = dict(args)
+    for key in props:
+        if key in out:
+            continue
+        for alias in ARG_ALIASES.get(key, ()):
+            if alias in out and alias not in props:
+                out[key] = out.pop(alias)
+                break
+    if real == "update_plan" and isinstance(out.get("steps"), list):
+        # Aceita uma lista de textos simples.
+        out["steps"] = [s if isinstance(s, dict) else {"text": str(s), "status": "pendente"} for s in out["steps"]]
+    return real, out
+
+
 class ToolError(RuntimeError):
     pass
 
@@ -174,6 +280,8 @@ class ToolBox:
             return self.read_file(args["path"])
         if name == "search":
             return self.search(args["pattern"])
+        if name == "glob":
+            return self.glob(args["pattern"])
         if name == "write_file":
             changes.write(args["path"], args["content"])
             return f"Arquivo salvo: {args['path']} ({len(args['content'])} caracteres)."
@@ -253,6 +361,21 @@ class ToolBox:
                             return "\n".join(hits) + "\n(limitado a 300 resultados)"
         return "\n".join(hits) or "Nenhuma ocorrência."
 
+    def glob(self, pattern: str) -> str:
+        pattern = pattern.strip().lstrip("./") or "*"
+        # "*.py" sem pasta procura em todo o projeto, como no Claude Code e no Codex.
+        patterns = [pattern] if "/" in pattern else [pattern, "**/" + pattern]
+        hits: list[str] = []
+        for dirpath, dirnames, filenames in os.walk(self.root):
+            dirnames[:] = sorted(d for d in dirnames if d not in SKIP_DIRS)
+            for fname in sorted(filenames):
+                rel = (Path(dirpath) / fname).relative_to(self.root).as_posix()
+                if any(_glob_match(rel, p) for p in patterns):
+                    hits.append(rel)
+                    if len(hits) >= 500:
+                        return "\n".join(hits) + "\n(limitado a 500 arquivos)"
+        return "\n".join(hits) or "Nenhum arquivo encontrado."
+
     # ---------------------------------------------------------------- escrita
 
     def edit_file(self, changes: ChangeSet, rel: str, old: str, new: str) -> str:
@@ -321,6 +444,24 @@ class ToolBox:
             output = f"[início omitido: {len(output) - MAX_OUTPUT} caracteres]\n" + output[-MAX_OUTPUT:]
         suffix = " — interrompido: tempo limite de 5 minutos" if timed_out else ""
         return f"{output}\n[código de saída: {code}{suffix}]"
+
+
+def _glob_match(rel: str, pattern: str) -> bool:
+    """Padrão glob (* ? e **) contra um caminho relativo; ** vale zero ou mais pastas."""
+    rx = ""
+    i = 0
+    while i < len(pattern):
+        if pattern.startswith("**/", i):
+            rx += "(?:.*/)?"
+            i += 3
+        elif pattern.startswith("**", i):
+            rx += ".*"
+            i += 2
+        else:
+            ch = pattern[i]
+            rx += "[^/]*" if ch == "*" else "[^/]" if ch == "?" else re.escape(ch)
+            i += 1
+    return re.fullmatch(rx, rel) is not None
 
 
 def powershell_command(command: str) -> str:

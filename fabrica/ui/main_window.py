@@ -42,7 +42,7 @@ from fabrica.ui.widgets import Banner, Card, ScoreRing, StatusRow, dot_label
 from fabrica.ui.worker import AgentWorker
 
 TOOL_LABELS = {
-    "list_dir": "Listando", "read_file": "Lendo", "search": "Procurando",
+    "list_dir": "Listando", "read_file": "Lendo", "search": "Procurando", "glob": "Achando arquivos",
     "write_file": "Salvando", "edit_file": "Editando", "run_command": "Rodando",
 }
 APPROVAL_TITLES = {

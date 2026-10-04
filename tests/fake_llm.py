@@ -10,12 +10,13 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 
-def tool_turn(name: str, args: dict, text: str = "", delay: float = 0) -> dict:
-    return {"text": text, "tool": (name, args), "delay": delay}
+def tool_turn(name: str, args, text: str = "", delay: float = 0, prompt_tokens: int = 120) -> dict:
+    """args pode ser um texto: vai cru, para simular JSON quebrado."""
+    return {"text": text, "tool": (name, args), "delay": delay, "prompt_tokens": prompt_tokens}
 
 
-def text_turn(text: str, delay: float = 0) -> dict:
-    return {"text": text, "tool": None, "delay": delay}
+def text_turn(text: str, delay: float = 0, prompt_tokens: int = 120) -> dict:
+    return {"text": text, "tool": None, "delay": delay, "prompt_tokens": prompt_tokens}
 
 
 class FakeLLM:
@@ -77,12 +78,13 @@ class FakeLLM:
                     name, args = turn["tool"]
                     send({"choices": [{"index": 0, "delta": {"tool_calls": [{
                         "index": 0, "id": f"call_{len(fake.requests)}", "type": "function",
-                        "function": {"name": name, "arguments": json.dumps(args)}}]}}]})
+                        "function": {"name": name,
+                                     "arguments": args if isinstance(args, str) else json.dumps(args)}}]}}]})
                     finish = "tool_calls"
                 else:
                     finish = "stop"
                 send({"choices": [{"index": 0, "delta": {}, "finish_reason": finish}],
-                      "usage": {"prompt_tokens": 120, "completion_tokens": 30}})
+                      "usage": {"prompt_tokens": turn.get("prompt_tokens", 120), "completion_tokens": 30}})
                 self.wfile.write(b"data: [DONE]\n\n")
 
         return Handler

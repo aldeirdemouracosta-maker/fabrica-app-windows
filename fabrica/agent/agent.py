@@ -8,6 +8,7 @@ Toda alteração de arquivo fica numa ChangeSet, desfeita por inteiro no Rollbac
 
 from __future__ import annotations
 
+import json
 import os
 import platform
 import re
@@ -18,12 +19,16 @@ from pathlib import Path
 from typing import Callable
 
 from fabrica.agent.history import ChangeSet
-from fabrica.agent.tools import READ_ONLY, Cancelled, ToolBox, truncate, validate
+from fabrica.agent.tools import READ_ONLY, Cancelled, ToolBox, normalize_call, truncate, validate
 from fabrica.core.redaction import redact
 from fabrica.core.usage import UsageLedger
 from fabrica.providers.base import Provider, ProviderError
 
 MAX_STEPS = 80
+# Modelos pequenos às vezes entram em ciclo pedindo a mesma ação. Na 3ª vez igual a ação é
+# barrada (com aviso para a IA mudar de abordagem); depois de LOOP_STOP bloqueios a tarefa para.
+REPEAT_BLOCK = 3
+LOOP_STOP = 3
 # Pedidos que exigem mexer em arquivos (para perceber quando a IA só "mostrou" o código).
 _ACTION_REQUEST = re.compile(r"\b(cri[ae]r?|fa[cç]a|ger[ae]r?|adicion[ae]r?|implement[ae]r?|corrij[ae]|corrigir|"
                              r"escrev[ae]r?|mont[ae]r?|atualiz[ae]r?|refator[ae]r?|alter[ae]r?|mud[ae]r?|"
@@ -120,6 +125,7 @@ class RunResult:
     output_tokens: int = 0
     cost_usd: float = 0.0
     final_text: str = ""
+    last_input_tokens: int = 0   # tamanho da conversa na última volta (para saber se o contexto encheu)
     stopped: bool = False
     error: str | None = None
 
@@ -138,6 +144,8 @@ class Agent:
         self.daily_budget = daily_budget_usd
         self.read_only = False
         self._stop = threading.Event()
+        self._repeats: dict[str, int] = {}
+        self._loop_blocks = 0
         if hasattr(provider, "notify"):
             provider.notify = lambda msg: self.cb.on_notice(msg)
 
@@ -152,6 +160,8 @@ class Agent:
     def run(self, request: str, images: list[dict] | None = None) -> RunResult:
         self._stop.clear()
         self.tools.reset()
+        self._repeats.clear()
+        self._loop_blocks = 0
         changes = ChangeSet(self.root, summary=request[:300])
         result = RunResult(change_id=changes.id)
         history_start = self.provider.history_len()
@@ -214,6 +224,11 @@ class Agent:
                     continue
 
                 self.provider.add_tool_results([self._run_tool(changes, c) for c in turn.tool_calls])
+                if self._loop_blocks >= LOOP_STOP:
+                    self.cb.on_notice("A IA ficou repetindo as mesmas ações sem avançar; tarefa parada. "
+                                      "Reformule o pedido em passos menores ou troque de modelo (/ia).")
+                    result.stopped = True
+                    break
         except Cancelled:
             result.stopped = True
             self.provider.truncate_history(history_start)
@@ -230,31 +245,50 @@ class Agent:
     # ------------------------------------------------------------------
 
     def _run_tool(self, changes: ChangeSet, call) -> tuple[str, str, bool]:
-        problem = validate(call.name, call.args)
+        name, args = normalize_call(call.name, call.args)
+        problem = validate(name, args)
         if problem:
             return call.id, problem, True
-        if call.name == "update_plan":
-            self.cb.on_plan(call.args["steps"])
+        if name == "update_plan":
+            self.cb.on_plan(args["steps"])
             return call.id, "Plano atualizado e exibido ao usuário.", False
-        self.cb.on_tool(call.name, call.args)
-        if call.name not in READ_ONLY and self.read_only:
-            self.cb.on_tool_result(call.name, False, "Bloqueado: modo somente leitura.")
+        repeated = self._repeated(name, args)
+        if repeated:
+            self.cb.on_notice(f"A IA pediu a mesma ação pela {repeated}ª vez ({name}); barrada.")
+            return call.id, (f"Você já fez exatamente esta chamada de {name} {repeated - 1} vezes e o resultado "
+                             "não vai mudar. Não repita: use o resultado que já tem, tente outra abordagem "
+                             "ou responda ao usuário explicando onde travou."), True
+        self.cb.on_tool(name, args)
+        if name not in READ_ONLY and self.read_only:
+            self.cb.on_tool_result(name, False, "Bloqueado: modo somente leitura.")
             return call.id, ("Bloqueado: o usuário escolheu o modo Somente leitura. Não altere arquivos "
                              "nem rode comandos; apenas analise e explique."), True
-        if call.name not in READ_ONLY and not self.cb.approve(call.name, call.args):
-            self.cb.on_tool_result(call.name, False, "Recusado pelo usuário.")
+        if name not in READ_ONLY and not self.cb.approve(name, args):
+            self.cb.on_tool_result(name, False, "Recusado pelo usuário.")
             return call.id, "O usuário recusou esta ação. Pergunte como ele prefere seguir.", True
         if self._stop.is_set():
             raise Cancelled()
         try:
-            output, ok = self.tools.execute(changes, call.name, call.args), True
+            output, ok = self.tools.execute(changes, name, args), True
         except Cancelled:
             raise
         except Exception as e:
             output, ok = f"Erro: {e}", False
+        if ok and name in ("write_file", "edit_file"):
+            self._repeats.clear()  # o projeto mudou: reler ou rodar de novo é legítimo
         output = truncate(output)
-        self.cb.on_tool_result(call.name, ok, output)
+        self.cb.on_tool_result(name, ok, output)
         return call.id, self._outgoing(output), not ok
+
+    def _repeated(self, name: str, args: dict) -> int:
+        """Quantas vezes a mesma chamada já apareceu, se for para barrar; 0 se pode seguir."""
+        key = name + json.dumps(args, sort_keys=True, ensure_ascii=False, default=str)
+        count = self._repeats.get(key, 0) + 1
+        self._repeats[key] = count
+        if count < REPEAT_BLOCK:
+            return 0
+        self._loop_blocks += 1
+        return count
 
     def _outgoing(self, text: str) -> str:
         if not self.redact:
@@ -266,6 +300,8 @@ class Agent:
 
     def _account(self, turn, result: RunResult):
         result.input_tokens += turn.input_tokens
+        if turn.input_tokens:
+            result.last_input_tokens = turn.input_tokens
         result.output_tokens += turn.output_tokens
         result.cost_usd += turn.cost_usd
         if self.ledger is not None and self.provider.is_cloud:

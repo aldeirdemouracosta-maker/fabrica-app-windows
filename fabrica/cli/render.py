@@ -18,7 +18,7 @@ import time
 SPIN = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
 CODES = {"bold": "1", "dim": "2", "italic": "3", "red": "31", "green": "32", "yellow": "33", "blue": "34",
          "magenta": "35", "cyan": "36", "gray": "90"}
-TOOL_LABELS = {"list_dir": "Listando", "read_file": "Lendo", "search": "Procurando",
+TOOL_LABELS = {"list_dir": "Listando", "read_file": "Lendo", "search": "Procurando", "glob": "Achando arquivos",
                "write_file": "Escrevendo", "edit_file": "Editando", "run_command": "Rodando"}
 PLAN_ICONS = {"concluido": ("✔", "green"), "em_andamento": ("◐", "cyan"), "pendente": ("○", "gray")}
 EXIT_RE = re.compile(r"\[código de saída: (-?\d+)([^\]]*)\]\s*$")
@@ -226,6 +226,10 @@ class Reporter:
         self._end_text()
         self.con.line(self.con.c(f"  ⚠ {msg}", "yellow"))
 
+    def on_info(self, msg: str):
+        self._end_text()
+        self.con.line(self.con.c(f"  ℹ {msg}", "cyan"))
+
     def task_end(self, result, diff_stats: list[tuple[str, int, int]] | None = None):
         self._end_text()
         con = self.con
@@ -276,6 +280,9 @@ class JsonReporter(Reporter):
 
     def on_notice(self, msg):
         self._emit(type="aviso", texto=msg)
+
+    def on_info(self, msg):
+        self._emit(type="info", texto=msg)
 
     def task_end(self, result, diff_stats=None):
         self._end_text()
