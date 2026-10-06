@@ -1,4 +1,3 @@
-from pathlib import Path
 
 from app.core.paths import default_paths, migrate_legacy_config, AppPaths
 
