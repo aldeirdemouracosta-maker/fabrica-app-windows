@@ -191,13 +191,23 @@ class AIRouter:
                         "num_ctx": ctx_tokens,
                     }
                 }
-                if schema:
+                use_schema = bool(schema) and p.base_url not in self._no_schema
+                if use_schema:
                     payload["format"] = schema
                 r = requests.post(
                     f"{p.base_url}/api/generate",
                     json=payload,
                     timeout=p.timeout_s
                 )
+                if use_schema and r.status_code in (400, 422, 500, 501):
+                    # Ollama < 0.5 não aceita JSON schema em "format": repete sem ele.
+                    self._no_schema.add(p.base_url)
+                    payload.pop("format", None)
+                    r = requests.post(
+                        f"{p.base_url}/api/generate",
+                        json=payload,
+                        timeout=p.timeout_s
+                    )
                 r.raise_for_status()
                 response_text = r.json().get("response", "")
 
@@ -307,8 +317,9 @@ class AIRouter:
                 settings = data.get("default_generation_settings") or {}
                 n_ctx = settings.get("n_ctx") or data.get("n_ctx")
                 n_ctx = int(n_ctx) if n_ctx else None
-        except Exception:
-            n_ctx = None
+        except (requests.RequestException, ValueError):
+            # Servidor fora do ar: não memoriza, tenta de novo no próximo pedido.
+            return None
         self._server_ctx[p.base_url] = n_ctx
         return n_ctx
 

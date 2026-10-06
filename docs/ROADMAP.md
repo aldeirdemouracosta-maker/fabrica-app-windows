@@ -52,11 +52,26 @@ Transformar o Fábrica num agente de programação **tipo Codex / Claude Code co
 - [x] Painel mostrando cada passo do agente em tempo real
 - [x] Modo "corrigir até ficar verde" usando os gates
 
-## Etapa 7 — Limpeza estrutural
-- [ ] Dividir `main_window.py`; consolidar módulos duplicados (benchmark, advisors)
-- [ ] Benchmark adaptado ao llama.cpp; remover "Hardware IA" (específico do Ollama)
-- [ ] Unificar testes `_v06`/`_v09`/`_v18`
-- [ ] Empacotamento para Ubuntu (script `fabrica` + `.desktop`)
+## Etapa 7 — Revisão e limpeza (revisada em 2026-10-07)
+- [x] Erros da revisão: E2 contexto memorizado errado; E3 Ollama antigo sem schema;
+      E4 checkpoints lentos; E5 restaurar arquivo↔pasta; E6 endereço errado no erro
+- [ ] E1 + enxugar interface: barra com 3 botões + menu "☰ Mais"; banner compacto;
+      remover "Hardware IA", "Gerar interface" e pastas vazias; juntar Privacidade;
+      "Corrigir erros" e IA do editor passam a usar o agente
+- [ ] Dividir `main_window.py`
+- [ ] Benchmark adaptado ao llama.cpp; unificar testes `_v06`/`_v09`/`_v18`
+- [ ] Empacotamento para Ubuntu (comando `fabrica` + `.desktop`)
+
+## Etapa 8 — Busca de melhorias (botão "Atualização")
+- [ ] Atualizações do próprio Fábrica via git (fetch, log, atualizar com checkpoint)
+- [ ] Dependências do projeto: versões novas (PyPI, npm…) e falhas de segurança (OSV.dev)
+- [ ] Repositórios acompanhados (qualquer git; llama.cpp na lista inicial)
+- [ ] Verificação diária automática respeitando o modo de privacidade; contador no botão
+- [ ] Resumo pela IA local e "Atualizar com o agente"
+
+## Depois
+- [ ] Respostas em streaming (chat e agente)
+- [ ] Busca de projetos parecidos (GitHub/GitLab/Codeberg)
 
 ## Final
 - [ ] README com instalação, uso e estado do projeto

@@ -180,3 +180,46 @@ def test_ollama_receives_num_ctx_and_format(tmp_path, monkeypatch):
     assert sent["options"]["num_ctx"] == 8192
     assert sent["options"]["num_predict"] == 4096
     assert sent["format"] == {"type": "object"}
+
+
+def test_context_not_cached_while_server_is_down(tmp_path):
+    pm = ProfileManager(tmp_path / "p.json")
+    server = FakeServer(n_ctx=4096)
+    url = server.url
+    server.close()  # servidor ainda "desligado"
+    profile = AIProfile.create("llama.cpp", "openai_compatible", url, "auto")
+    pm.upsert(profile)
+    pm.set_active(profile.id)
+    router = AIRouter(pm, None, TaskPolicyManager(tmp_path / "pol.json"))
+    assert router.server_context_tokens(profile) is None
+    assert url not in router._server_ctx
+
+
+def test_old_ollama_without_schema_support_falls_back(tmp_path, monkeypatch):
+    import app.ai.router as router_mod
+    sent = []
+
+    class Resp:
+        def __init__(self, code):
+            self.status_code = code
+            self.ok = code == 200
+
+        def raise_for_status(self):
+            if not self.ok:
+                raise RuntimeError(self.status_code)
+
+        def json(self):
+            return {"response": "ok"}
+
+    def fake_post(url, json=None, **kw):
+        sent.append(dict(json))
+        return Resp(400 if "format" in json else 200)
+
+    monkeypatch.setattr(router_mod.requests, "post", fake_post)
+    pm = ProfileManager(tmp_path / "p.json")
+    profile = AIProfile.create("Ollama", "ollama", "http://127.0.0.1:11434", "m")
+    pm.upsert(profile)
+    pm.set_active(profile.id)
+    router = AIRouter(pm, None, TaskPolicyManager(tmp_path / "pol.json"))
+    assert router.chat("x", task="fix", schema={"type": "object"}) == "ok"
+    assert "format" in sent[0] and "format" not in sent[1]

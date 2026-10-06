@@ -719,7 +719,8 @@ class MainWindow(QMainWindow):
 
     # ----- Execução de IA em segundo plano -----
 
-    def _run_ai(self, label, fn, on_success, show_dialog_on_error=True, on_progress=None):
+    def _run_ai(self, label, fn, on_success, show_dialog_on_error=True, on_progress=None,
+                ai_task_name="chat"):
         """Roda ``fn`` (chamada bloqueante à IA) fora da thread da interface.
 
         Com ``on_progress``, ``fn`` recebe a tarefa (``task.report``/``task.cancelled``).
@@ -740,7 +741,7 @@ class MainWindow(QMainWindow):
 
         def fail(error):
             if self._finish_ai_task(task):
-                self._report_ai_error(label, error, show_dialog_on_error)
+                self._report_ai_error(label, error, show_dialog_on_error, ai_task_name)
 
         task.succeeded.connect(done)
         task.failed.connect(fail)
@@ -769,9 +770,9 @@ class MainWindow(QMainWindow):
         self.log("[IA] Cancelado. A resposta em andamento será descartada.")
         self.chat.appendPlainText("IA: operação cancelada.")
 
-    def _report_ai_error(self, label, error, show_dialog):
+    def _report_ai_error(self, label, error, show_dialog, ai_task_name="chat"):
         if isinstance(error, requests.ConnectionError):
-            profile, _model = self.ai_router.resolved_target("chat")
+            profile, _model = self.ai_router.resolved_target(ai_task_name)
             text = (f"Não foi possível conectar à IA em {profile.base_url}. "
                     "Verifique se o servidor está rodando (botão IA / APIs).")
         elif isinstance(error, requests.Timeout):
@@ -791,7 +792,7 @@ class MainWindow(QMainWindow):
             diff = self.agent.preview_diff(project, proposal)
             return project, proposal, diff, self.agent.last_context_note
 
-        self._run_ai(label, work, self._show_proposal)
+        self._run_ai(label, work, self._show_proposal, ai_task_name="fix")
 
     def _show_proposal(self, result):
         project, proposal, diff, context_note = result
@@ -935,6 +936,7 @@ class MainWindow(QMainWindow):
                             self.agent.last_context_note
                             and self.log(f"[IA:AVISO] {self.agent.last_context_note}"),
                             self.log("[OK] Análise concluída.")),
+            ai_task_name="analysis",
         )
 
     def fix_errors(self):
@@ -1002,7 +1004,8 @@ class MainWindow(QMainWindow):
             )
             return project, session.run(goal)
 
-        self._run_ai("Agente", work, self._agent_finished, on_progress=self._agent_event)
+        self._run_ai("Agente", work, self._agent_finished, on_progress=self._agent_event,
+                     ai_task_name="code")
 
     def _agent_event(self, event):
         kind = event.get("type")
@@ -1064,6 +1067,7 @@ class MainWindow(QMainWindow):
             lambda: self.external_ai.chat(prompt, task="code"),
             lambda answer: self.chat.appendPlainText("IA:\n" + answer.strip()),
             show_dialog_on_error=False,
+            ai_task_name="code",
         )
 
     def apply_pending_proposal(self):

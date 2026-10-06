@@ -95,3 +95,30 @@ def test_unique_ids_never_collide(tmp_path):
         (tmp_path / new).mkdir()
         ids.add(new)
     assert len(ids) == 50
+
+
+def test_restore_when_file_and_folder_swapped(tmp_path):
+    root = make_project(tmp_path)
+    store = CheckpointStore(root)
+    cp = store.create("base")
+    (root / "src" / "a.py").unlink()
+    (root / "src" / "a.py").mkdir()            # arquivo virou pasta
+    (root / "src" / "a.py" / "x.txt").write_text("x")
+    import shutil
+    shutil.rmtree(root / "src")
+    (root / "src").write_text("agora sou arquivo")  # pasta virou arquivo
+    store.restore(cp.name)
+    assert (root / "src" / "a.py").read_text() == "v1\n"
+
+
+def test_unchanged_files_are_not_rehashed(tmp_path, monkeypatch):
+    import app.history.checkpoints as cpmod
+    root = make_project(tmp_path)
+    store = CheckpointStore(root)
+    store.create("um")
+    hashed = []
+    real = cpmod._sha256
+    monkeypatch.setattr(cpmod, "_sha256", lambda p: hashed.append(p.name) or real(p))
+    (root / "README.md").write_text("mudou\n")
+    store.create("dois")
+    assert hashed == ["README.md"]

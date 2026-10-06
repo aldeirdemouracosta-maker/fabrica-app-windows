@@ -124,25 +124,31 @@ class CheckpointStore:
 
     def create(self, reason: str = "manual", prune: bool = True) -> Path:
         """Cria um checkpoint; se nada mudou desde o último, devolve o último."""
+        previous = self._latest_restorable()
+        prev_data = self.load_raw(previous) if previous is not None else {}
+        prev_files = {f["path"]: f for f in prev_data.get("files", [])}
+        prev_hashes = {rel: f.get("sha256") for rel, f in prev_files.items()}
+
         entries, skipped, complete = [], [], True
         total = 0
         for p in self.project_files():
             rel = p.relative_to(self.root).as_posix()
-            size = p.stat().st_size
-            if size > MAX_FILE_BYTES:
+            st = p.stat()
+            if st.st_size > MAX_FILE_BYTES:
                 skipped.append(rel)
                 continue
-            if len(entries) >= MAX_FILES or total + size > MAX_TOTAL_BYTES:
+            if len(entries) >= MAX_FILES or total + st.st_size > MAX_TOTAL_BYTES:
                 complete = False
                 break
-            entries.append({"path": rel, "size": size, "sha256": _sha256(p)})
-            total += size
+            old = prev_files.get(rel)
+            if old and old.get("size") == st.st_size and old.get("mtime_ns") == st.st_mtime_ns:
+                digest = old.get("sha256")  # inalterado: evita reler o arquivo
+            else:
+                digest = _sha256(p)
+            entries.append({"path": rel, "size": st.st_size, "mtime_ns": st.st_mtime_ns, "sha256": digest})
+            total += st.st_size
 
-        previous = self._latest_restorable()
-        prev_hashes = {}
         if previous is not None:
-            prev_data = self.load_raw(previous)
-            prev_hashes = {f["path"]: f.get("sha256") for f in prev_data.get("files", [])}
             same = (
                 prev_data.get("complete", True) == complete
                 and prev_data.get("skipped", []) == skipped
@@ -222,8 +228,15 @@ class CheckpointStore:
         safety = self.create("antes-de-restaurar", prune=False)
 
         for rel, target in targets:
+            # Um pai que hoje é arquivo (antes era pasta) precisa sair do caminho.
+            for parent in reversed(target.relative_to(self.root).parents[:-1]):
+                anc = self.root / parent
+                if anc.is_file() or anc.is_symlink():
+                    anc.unlink()
             target.parent.mkdir(parents=True, exist_ok=True)
-            if target.exists():
+            if target.is_dir() and not target.is_symlink():
+                shutil.rmtree(target)  # hoje é pasta, no checkpoint era arquivo
+            elif target.exists() or target.is_symlink():
                 target.unlink()  # não altera o arquivo compartilhado por hard link
             shutil.copy2(cp.path / "files" / rel, target)
 
