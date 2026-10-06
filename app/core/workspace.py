@@ -3,12 +3,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-import hashlib
-import json
 import os
 import shutil
-import time
 import zipfile
+
+from app.history.checkpoints import CheckpointStore
 
 
 @dataclass
@@ -83,35 +82,8 @@ class WorkspaceManager:
                     return
 
     def create_checkpoint(self, root: Path, reason: str = "manual") -> Path:
-        root = Path(root).resolve()
-        out_dir = root / ".fabrica" / "checkpoints"
-        out_dir.mkdir(parents=True, exist_ok=True)
-
-        stamp = time.strftime("%Y%m%d-%H%M%S")
-        meta = {
-            "timestamp": stamp,
-            "reason": reason,
-            "project": root.name,
-            "files": [],
-        }
-
-        for p in self.iter_files(root):
-            try:
-                rel = p.relative_to(root).as_posix()
-                if rel.startswith(".fabrica/"):
-                    continue
-                stat = p.stat()
-                meta["files"].append({
-                    "path": rel,
-                    "size": stat.st_size,
-                    "sha256": self._sha256(p) if stat.st_size <= 50 * 1024 * 1024 else None,
-                })
-            except OSError:
-                continue
-
-        out = out_dir / f"{stamp}-{reason}.json"
-        out.write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
-        return out
+        """Checkpoint restaurável (cópia dos arquivos); ver app/history/checkpoints.py."""
+        return CheckpointStore(root).create(reason)
 
     def tree_entries(self, root: Path, max_depth: int = 4, max_entries: int = 1000):
         root = Path(root).resolve()
@@ -247,10 +219,3 @@ class WorkspaceManager:
                 return candidate
         raise WorkspaceError("Não foi possível criar um diretório único.")
 
-    @staticmethod
-    def _sha256(path: Path) -> str:
-        h = hashlib.sha256()
-        with path.open("rb") as f:
-            for chunk in iter(lambda: f.read(1024 * 1024), b""):
-                h.update(chunk)
-        return h.hexdigest()

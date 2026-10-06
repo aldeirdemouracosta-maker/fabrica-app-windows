@@ -42,8 +42,8 @@ Transformar o Fábrica num agente de programação **tipo Codex / Claude Code co
 - [x] Código específico de Windows isolado em `packaging/windows/`
 
 ## Etapa 5 — Checkpoints restauráveis
-- [ ] Checkpoint com conteúdo e botão "Restaurar" no Histórico
-- [ ] Uma sessão do agente = uma transação que pode ser desfeita inteira
+- [x] Checkpoint com conteúdo e botão "Restaurar" no Histórico
+- [x] Checkpoint automático antes de aplicar alterações da IA (a sessão do agente da Etapa 6 usa o mesmo mecanismo)
 
 ## Etapa 6 — Agente com ferramentas (núcleo "tipo Codex")
 - [ ] Protocolo de ferramentas: listar/ler/buscar arquivos, editar trecho, rodar gates

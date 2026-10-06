@@ -246,7 +246,19 @@ class MainWindow(QMainWindow):
         if not self.current_project:
             QMessageBox.information(self, "Histórico", "Abra ou importe um projeto primeiro.")
             return
-        CheckpointHistoryDialog(self.current_project, self).exec()
+        dlg = CheckpointHistoryDialog(self.current_project, self)
+        dlg.exec()
+        if dlg.restored:
+            self.log("[HISTÓRICO] Projeto restaurado a partir de checkpoint.")
+            self._reload_project_from_disk()
+
+    def _reload_project_from_disk(self):
+        """Atualiza explorador e editor depois de mudanças nos arquivos."""
+        info = self.workspace.inspect_project(self.current_project)
+        self._load_project_info(info)
+        dirty = self.editor_tabs.reload_from_disk()
+        if dirty:
+            self.log("[EDITOR] Abas com edições não salvas não foram recarregadas: " + ", ".join(dirty))
 
     def _open_problem(self, problem):
         if not self.current_project:
@@ -797,7 +809,6 @@ class MainWindow(QMainWindow):
         self.log(f"[INFO] Stack: {info.stack}")
         self.log(f"[INFO] Arquivos detectados: {info.file_count}")
         self.log(f"[INFO] Manifests: {manifests}")
-        self.log("[OK] Checkpoint inicial criado em .fabrica/checkpoints/")
 
     def _populate_tree(self, root: Path):
         self.tree.clear()
@@ -822,6 +833,7 @@ class MainWindow(QMainWindow):
         try:
             info = self.workspace.open_project(path)
             self._load_project_info(info)
+            self.log("[OK] Checkpoint criado em .fabrica/checkpoints/ (botão Histórico).")
         except Exception as e:
             QMessageBox.critical(self, "Erro ao abrir projeto", str(e))
             self.log(f"[ERRO] {e}")
@@ -958,6 +970,8 @@ class MainWindow(QMainWindow):
             return
 
         try:
+            checkpoint = self.workspace.create_checkpoint(self.current_project, reason="antes-da-ia")
+            self.log(f"[HISTÓRICO] Checkpoint antes da IA: {checkpoint.name}")
             tx_id = self.agent.apply(self.current_project, self.pending_proposal)
             self.last_transaction_id = tx_id
             self.log(f"[OK] Alterações aplicadas. Transação: {tx_id}")
@@ -966,8 +980,7 @@ class MainWindow(QMainWindow):
                 "Use Rollback para desfazer."
             )
             self.pending_proposal = None
-            info = self.workspace.inspect_project(self.current_project)
-            self._load_project_info(info)
+            self._reload_project_from_disk()
         except Exception as e:
             self.log(f"[ERRO] Falha ao aplicar alterações: {e}")
             QMessageBox.critical(self, "Falha ao aplicar", str(e))
@@ -993,8 +1006,7 @@ class MainWindow(QMainWindow):
             self.log(f"[OK] Rollback concluído: {self.last_transaction_id}")
             self.chat.appendPlainText("IA: rollback concluído.")
             self.last_transaction_id = None
-            info = self.workspace.inspect_project(self.current_project)
-            self._load_project_info(info)
+            self._reload_project_from_disk()
         except Exception as e:
             self.log(f"[ERRO] Rollback falhou: {e}")
             QMessageBox.critical(self, "Rollback falhou", str(e))
