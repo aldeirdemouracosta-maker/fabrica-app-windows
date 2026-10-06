@@ -25,9 +25,9 @@ Transformar o Fábrica num agente de programação **tipo Codex / Claude Code co
   reaproveitando transação/rollback, sandbox e gates.
 
 ## Etapa 2 — Interface responsiva
-- [ ] Chamadas de IA fora da thread da interface, com cancelamento
-- [ ] Verificação de saúde da IA assíncrona e menos frequente
-- [ ] Confirmação de API externa funcionando a partir de thread de fundo
+- [x] Chamadas de IA fora da thread da interface, com cancelamento
+- [x] Verificação de saúde da IA assíncrona e menos frequente
+- [x] Confirmação de API externa funcionando a partir de thread de fundo
 
 ## Etapa 3 — llama.cpp como padrão e respostas confiáveis
 - [ ] Perfis prontos: llama.cpp (padrão), KoboldCpp, Jan, llamafile, LocalAI, MLC, mistral.rs, Ollama, personalizado
