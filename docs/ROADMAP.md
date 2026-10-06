@@ -16,29 +16,45 @@ Legenda: [x] feito · [ ] pendente · [?] depende de decisão
 - [x] Corrigir `\\n` literal em mensagens; unificar versão; remover código morto
 - [x] Esconder/remover botões sem ação (sidebar, Tema, Ajuda)
 
+## Objetivo (decidido em 2026-10-06)
+Transformar o Fábrica num agente de programação **tipo Codex / Claude Code com IA local**.
+- Backend padrão: **llama.cpp (`llama-server`, build Vulkan)**; demais servidores
+  compatíveis com OpenAI (KoboldCpp, Jan, llamafile, LocalAI, MLC, mistral.rs, Ollama)
+  entram como perfis prontos.
+- O ciclo do agente é construído no próprio Fábrica (não usa Aider/OpenHands),
+  reaproveitando transação/rollback, sandbox e gates.
+
 ## Etapa 2 — Interface responsiva
-- [ ] Chamadas de IA em thread, com cancelamento
-- [ ] Health-check da IA assíncrono e menos frequente
+- [ ] Chamadas de IA fora da thread da interface, com cancelamento
+- [ ] Verificação de saúde da IA assíncrona e menos frequente
+- [ ] Confirmação de API externa funcionando a partir de thread de fundo
 
-## Etapa 3 — Qualidade da IA local
-- [ ] Enviar `num_ctx` (política `context_window`) ao Ollama; aumentar `max_tokens` do agente
-- [ ] Avisar quando o contexto do projeto for truncado
-- [ ] Re-tentativa quando a IA devolver JSON inválido
+## Etapa 3 — llama.cpp como padrão e respostas confiáveis
+- [ ] Perfis prontos: llama.cpp (padrão), KoboldCpp, Jan, llamafile, LocalAI, MLC, mistral.rs, Ollama, personalizado
+- [ ] Ler o contexto real do servidor (`/props` no llama.cpp; `num_ctx` no Ollama) e limitar o contexto do projeto
+- [ ] Limite de resposta adequado para o agente; aviso de contexto truncado
+- [ ] Saída estruturada (JSON schema) quando o servidor suportar; nova tentativa se vier inválida
 
-## Etapa 4 — Linux [?]
+## Etapa 4 — Linux
 - [ ] Configs/logs em diretórios de usuário (XDG)
 - [ ] Gates usam o Python/venv do projeto, não `sys.executable`
-- [ ] Bloqueio de rede real nos gates (quando disponível)
-- [?] Destino do código específico de Windows (.bat, Inno Setup, Job Objects)
+- [ ] Bloqueio de rede real nos gates quando disponível
+- [ ] Código específico de Windows isolado em `packaging/windows/`
 
 ## Etapa 5 — Checkpoints restauráveis
-- [ ] Checkpoint com conteúdo dos arquivos e botão "Restaurar" no Histórico
+- [ ] Checkpoint com conteúdo e botão "Restaurar" no Histórico
+- [ ] Uma sessão do agente = uma transação que pode ser desfeita inteira
 
-## Etapa 6 — Ciclo autônomo [?]
-- [?] "Corrigir até ficar verde": gates → IA → proposta → gates, com limite de iterações
+## Etapa 6 — Agente com ferramentas (núcleo "tipo Codex")
+- [ ] Protocolo de ferramentas: listar/ler/buscar arquivos, editar trecho, rodar gates
+- [ ] Ciclo planejar → agir → observar, com limite de passos e cancelamento
+- [ ] Edições ficam pendentes até aprovação (diff), com rollback da sessão
+- [ ] Painel mostrando cada passo do agente em tempo real
+- [ ] Modo "corrigir até ficar verde" usando os gates
 
 ## Etapa 7 — Limpeza estrutural
 - [ ] Dividir `main_window.py`; consolidar módulos duplicados (benchmark, advisors)
+- [ ] Benchmark adaptado ao llama.cpp; remover "Hardware IA" (específico do Ollama)
 - [ ] Unificar testes `_v06`/`_v09`/`_v18`
 - [ ] Empacotamento para Ubuntu (script `fabrica` + `.desktop`)
 
