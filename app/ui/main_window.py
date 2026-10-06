@@ -38,6 +38,8 @@ from app.ui.agent_actions import AgentActionsMixin
 from app.ui.project_actions import ProjectActionsMixin
 from app.ui.gate_actions import GateActionsMixin
 from app.ui.dialog_actions import DialogActionsMixin
+from app.update.service import UpdateSchedule
+from app.update.watched_repos import WatchedRepoStore
 
 
 class Panel(QFrame):
@@ -80,6 +82,10 @@ class MainWindow(AIActionsMixin, AgentActionsMixin, ProjectActionsMixin, GateAct
         self.project_privacy_store = ProjectPrivacyStore()
         self.config_health_checker = ConfigHealthChecker(self.paths.config_dir)
         self.crash_marker = CrashMarker(logs / 'run_state.json')
+        self.repo_store = WatchedRepoStore(cfg('watched_repos.json'))
+        self.update_schedule = UpdateSchedule(cfg('update_state.json'))
+        self.update_report = None
+        self._update_task = None
         self.previous_unclean_exit = self.crash_marker.previous_unclean_exit()
         self.crash_marker.mark_start()
         self.ai_router = AIRouter(
@@ -132,6 +138,7 @@ class MainWindow(AIActionsMixin, AgentActionsMixin, ProjectActionsMixin, GateAct
         self._restore_previous_session()
         self._show_onboarding_if_needed()
         self._warn_previous_unclean_exit()
+        QTimer.singleShot(4000, self._auto_check_updates)
         self.log(f"[INFO] {APP_NAME} {APP_VERSION} iniciado.")
         self.log(f"[INFO] Configurações: {self.paths.config_dir} • Dados: {self.paths.data_dir}")
         if migrated:
@@ -162,6 +169,10 @@ class MainWindow(AIActionsMixin, AgentActionsMixin, ProjectActionsMixin, GateAct
         config_btn = QPushButton("IA / APIs")
         config_btn.clicked.connect(self.open_ai_settings)
         row.addWidget(config_btn)
+        self.update_btn = QPushButton("Atualização")
+        self.update_btn.setToolTip("Novidades do Fábrica, das dependências do projeto e de repositórios acompanhados")
+        self.update_btn.clicked.connect(self.open_updates)
+        row.addWidget(self.update_btn)
         history_btn = QPushButton("Histórico")
         history_btn.clicked.connect(self.open_checkpoint_history)
         row.addWidget(history_btn)

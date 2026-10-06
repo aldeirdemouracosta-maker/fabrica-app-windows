@@ -173,3 +173,28 @@ def test_add_repo_validation(tmp_path):
         store.add("não é url")
     with pytest.raises(ValueError):
         store.add("https://github.com/ggml-org/llama.cpp")  # já está na lista
+
+
+def test_report_count_schedule_and_privacy(tmp_path):
+    from datetime import datetime, timedelta
+    from types import SimpleNamespace
+    from app.update.service import UpdateReport, UpdateSchedule, automatic_checks_allowed
+    from app.update.self_update import SelfUpdateStatus
+    from app.update.dependencies import Vulnerability
+    from app.update.watched_repos import RepoStatus, WatchedRepo
+
+    vuln = Dependency("a", "PyPI", "==1", "r.txt", current="1", latest="1", vulns=[Vulnerability("X")])
+    old = Dependency("b", "PyPI", "==1", "r.txt", current="1", latest="2")
+    fine = Dependency("c", "PyPI", "==2", "r.txt", current="2", latest="2")
+    repo = RepoStatus(WatchedRepo("r", "u", seen_tag="v1"), latest_tag="v2")
+    report = UpdateReport(app=SelfUpdateStatus(True, available=3), deps=[vuln, old, fine], repos=[repo])
+    assert report.count() == 4
+
+    sched = UpdateSchedule(tmp_path / "s.json")
+    assert sched.due()
+    sched.mark_checked()
+    assert not sched.due()
+    assert sched.due(datetime.now() + timedelta(hours=25))
+
+    assert automatic_checks_allowed(SimpleNamespace(mode="hybrid"))
+    assert not automatic_checks_allowed(SimpleNamespace(mode="offline"))

@@ -2,6 +2,9 @@
 
 Mixin de ``MainWindow``: usa os atributos criados em ``MainWindow.__init__``.
 """
+from app.core.background import BackgroundTask
+from app.update.dialog import UpdatesDialog
+from app.update.service import run_checks, automatic_checks_allowed
 from PySide6.QtWidgets import (
     QMessageBox,
 )
@@ -127,3 +130,67 @@ class DialogActionsMixin:
     def open_support_dialog(self):
         dlg = SupportDialog(self.app_root, self.paths, self)
         dlg.exec()
+
+    # ----- Atualização e melhorias -----
+
+    def _update_check_fn(self):
+        app_root, project, store = self.app_root, self.current_project, self.repo_store
+        return lambda: run_checks(app_root, project, store)
+
+    def _set_update_report(self, report):
+        self.update_report = report
+        n = report.count() if report else 0
+        self.update_btn.setText(f"Atualização ({n})" if n else "Atualização")
+
+    def _confirm_online_check(self) -> bool:
+        if automatic_checks_allowed(self.global_ai_mode_manager.load()):
+            return True
+        return QMessageBox.question(
+            self, "Modo 100% Offline",
+            "O modo de privacidade está em 100% Offline.\n"
+            "Acessar a internet só desta vez para buscar atualizações?\n\n"
+            "São consultados: o repositório git do Fábrica, os registros de pacotes "
+            "(nome das dependências), o OSV.dev (nome e versão) e os repositórios acompanhados. "
+            "Nenhum código do projeto é enviado.",
+        ) == QMessageBox.Yes
+
+    def _auto_check_updates(self):
+        """No máximo 1x por dia e nunca no modo 100% Offline."""
+        if self._update_task is not None or not self.update_schedule.due():
+            return
+        if not automatic_checks_allowed(self.global_ai_mode_manager.load()):
+            return
+        task = BackgroundTask(self._update_check_fn(), self)
+
+        def done(report):
+            self._update_task = None
+            self.update_schedule.mark_checked()
+            self._set_update_report(report)
+            if report.count():
+                self.log(f"[ATUALIZAÇÃO] {report.count()} novidade(s). Veja o botão Atualização.")
+
+        def failed(error):
+            self._update_task = None
+            self.log(f"[ATUALIZAÇÃO] Verificação automática falhou: {error}")
+
+        task.succeeded.connect(done)
+        task.failed.connect(failed)
+        self._update_task = task.start()
+
+    def open_updates(self):
+        dlg = UpdatesDialog(
+            self.update_report,
+            self._update_check_fn(),
+            self.repo_store,
+            self.app_root,
+            summarize_fn=lambda prompt: self.external_ai.chat(prompt, task="analysis"),
+            confirm_online=self._confirm_online_check,
+            parent=self,
+        )
+        dlg.exec()
+        if dlg.report is not self.update_report:
+            self.update_schedule.mark_checked()
+        self._set_update_report(dlg.report)
+        if dlg.agent_goal:
+            self.run_agent(green=False, goal=dlg.agent_goal)
+

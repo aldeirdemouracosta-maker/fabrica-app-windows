@@ -63,11 +63,11 @@ Transformar o Fábrica num agente de programação **tipo Codex / Claude Code co
 - [x] Empacotamento para Ubuntu (`packaging/linux/install.sh`: comando `fabrica` + `.desktop`)
 
 ## Etapa 8 — Busca de melhorias (botão "Atualização")
-- [ ] Atualizações do próprio Fábrica via git (fetch, log, atualizar com checkpoint)
-- [ ] Dependências do projeto: versões novas (PyPI, npm…) e falhas de segurança (OSV.dev)
-- [ ] Repositórios acompanhados (qualquer git; llama.cpp na lista inicial)
-- [ ] Verificação diária automática respeitando o modo de privacidade; contador no botão
-- [ ] Resumo pela IA local e "Atualizar com o agente"
+- [x] Atualizações do próprio Fábrica via git (fetch, log, atualizar com checkpoint)
+- [x] Dependências do projeto: versões novas (PyPI, npm…) e falhas de segurança (OSV.dev)
+- [x] Repositórios acompanhados (qualquer git; llama.cpp na lista inicial)
+- [x] Verificação diária automática respeitando o modo de privacidade; contador no botão
+- [x] Resumo pela IA local e "Atualizar com o agente"
 
 ## Depois
 - [ ] Respostas em streaming (chat e agente)
