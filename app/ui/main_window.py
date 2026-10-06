@@ -218,6 +218,7 @@ class MainWindow(QMainWindow):
     def open_ai_settings(self):
         dlg = AISettingsDialog(self.profile_manager, self.ai_router, self)
         dlg.exec()
+        self.ai_router.forget_server_info()
         self.refresh_stats()
 
     def open_task_routing(self):
@@ -228,6 +229,7 @@ class MainWindow(QMainWindow):
             self
         )
         dlg.exec()
+        self.ai_router.forget_server_info()
         self.refresh_stats()
 
     def open_checkpoint_history(self):
@@ -744,12 +746,15 @@ class MainWindow(QMainWindow):
 
         def work():
             proposal = self.agent.propose(project, request)
-            return project, proposal, self.agent.preview_diff(project, proposal)
+            diff = self.agent.preview_diff(project, proposal)
+            return project, proposal, diff, self.agent.last_context_note
 
         self._run_ai(label, work, self._show_proposal)
 
     def _show_proposal(self, result):
-        project, proposal, diff = result
+        project, proposal, diff, context_note = result
+        if context_note:
+            self.log(f"[IA:AVISO] {context_note}")
         if project != self.current_project:
             self.log("[IA] Proposta descartada: o projeto foi trocado durante a geração.")
             return
@@ -885,6 +890,8 @@ class MainWindow(QMainWindow):
             "Análise do projeto",
             lambda: self.agent.analyze(project),
             lambda answer: (self.chat.appendPlainText("IA:\n" + answer.strip()),
+                            self.agent.last_context_note
+                            and self.log(f"[IA:AVISO] {self.agent.last_context_note}"),
                             self.log("[OK] Análise concluída.")),
         )
 

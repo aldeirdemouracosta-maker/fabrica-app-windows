@@ -12,10 +12,15 @@ class LocalAIClient:
     def health(self, task: str = "chat"):
         return bool(self.router and self.router.health(task))
 
-    def chat(self, prompt: str, task: str = "chat") -> str:
+    def chat(self, prompt: str, task: str = "chat", schema: dict | None = None) -> str:
         if not self.router:
             raise RuntimeError("AIRouter não configurado.")
-        return self.router.chat(prompt, task=task)
+        return self.router.chat(prompt, task=task, schema=schema)
+
+    def context_budget(self, task: str = "chat"):
+        if not self.router:
+            return 8192, 1024
+        return self.router.context_budget(task)
 
     def discover_models(self, profile=None):
         if not self.router:

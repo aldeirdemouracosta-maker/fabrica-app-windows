@@ -146,19 +146,19 @@ class FirstRunDialog(QDialog):
     def _populate_profiles(self):
         self.profile_combo.clear()
         profiles = self.pm.list_profiles()
-        selected = 0
+        selected = None
 
         for i, p in enumerate(profiles):
             self.profile_combo.addItem(
                 f"{p.name} — {p.base_url} — {p.model}",
                 p.id
             )
-            if self.recommendation and p.provider == self.recommendation.provider:
+            if selected is None and self.recommendation and p.provider == self.recommendation.provider:
                 if p.base_url.rstrip("/") == self.recommendation.endpoint.rstrip("/"):
                     selected = i
 
         if profiles:
-            self.profile_combo.setCurrentIndex(selected)
+            self.profile_combo.setCurrentIndex(selected or 0)
 
         if self.recommendation:
             self.backend_summary.setText(

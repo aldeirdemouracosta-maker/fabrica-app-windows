@@ -78,7 +78,8 @@ class AISettingsDialog(QDialog):
         right.addLayout(form)
 
         info = QLabel(
-            "Para uso local, escolha Ollama ou um endpoint compatível com OpenAI.\n"
+            "Para uso local, use um servidor compatível com OpenAI (llama.cpp, KoboldCpp, Jan…) "
+            "ou o Ollama. Modelo 'auto' usa o modelo carregado no servidor.\n"
             "Para nuvem, marque 'usa chave de API'. A chave é armazenada no cofre "
             "de credenciais do sistema e não no arquivo JSON."
         )

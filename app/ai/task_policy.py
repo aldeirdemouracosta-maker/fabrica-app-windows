@@ -8,6 +8,9 @@ from app.core.atomic_json import AtomicJSONStore
 
 TASKS = ("chat", "code", "analysis", "ui", "fix", "light")
 
+# Tarefas que devolvem arquivos completos precisam de respostas longas.
+DEFAULT_MAX_TOKENS = {"code": 4096, "ui": 4096, "fix": 4096}
+
 @dataclass
 class TaskPolicy:
     task: str
@@ -18,6 +21,10 @@ class TaskPolicy:
     fallback_enabled: bool = False
     fallback_profile_id: str | None = None
     fallback_model: str | None = None
+
+def default_policy(task: str) -> TaskPolicy:
+    return TaskPolicy(task=task, max_tokens=DEFAULT_MAX_TOKENS.get(task, 1024))
+
 
 class TaskPolicyManager:
     def __init__(self, path: Path):
@@ -36,10 +43,10 @@ class TaskPolicyManager:
     def get(self, task: str) -> TaskPolicy:
         for item in self._load().get("policies", []):
             if item.get("task") == task:
-                base = asdict(TaskPolicy(task=task))
+                base = asdict(default_policy(task))
                 base.update(item)
                 return TaskPolicy(**base)
-        return TaskPolicy(task=task)
+        return default_policy(task)
 
     def set(self, policy: TaskPolicy):
         data = self._load()

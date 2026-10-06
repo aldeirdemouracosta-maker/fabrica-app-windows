@@ -22,11 +22,12 @@ class ExternalCallCoordinator:
         self.router = router
         self.confirm_callback = confirm_callback
 
-    def chat(self, prompt: str, task: str = "chat"):
+    def chat(self, prompt: str, task: str = "chat", schema: dict | None = None):
         from app.privacy.confirmation import ExternalConfirmationRequired
 
+        extra = {"schema": schema} if schema else {}
         try:
-            return self.router.chat(prompt, task=task)
+            return self.router.chat(prompt, task=task, **extra)
         except ExternalConfirmationRequired as exc:
             approved = self.confirm_callback(
                 ExternalRequest(
@@ -38,4 +39,4 @@ class ExternalCallCoordinator:
             )
             if not approved:
                 raise RuntimeError("Chamada externa cancelada pelo usuário.")
-            return self.router.chat_confirmed_external(prompt, task=task)
+            return self.router.chat_confirmed_external(prompt, task=task, **extra)

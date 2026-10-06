@@ -19,13 +19,40 @@ class ChangeProposal:
 class ProposalError(RuntimeError):
     pass
 
+
+# JSON schema enviado ao servidor para forçar o formato da resposta.
+PROPOSAL_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "summary": {"type": "string"},
+        "changes": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string"},
+                    "reason": {"type": "string"},
+                    "content": {"type": "string"},
+                },
+                "required": ["path", "reason", "content"],
+            },
+        },
+    },
+    "required": ["summary", "changes"],
+}
+
 def parse_proposal(text: str) -> ChangeProposal:
     raw = text.strip()
+    # Modelos com raciocínio (ex.: Qwen3, DeepSeek-R1) podem emitir <think>...</think>.
+    raw = re.sub(r"<think>.*?</think>", "", raw, flags=re.S | re.I).strip()
 
     # Accept raw JSON or fenced JSON.
     fenced = re.search(r"```(?:json)?\s*(\{.*?\})\s*```", raw, re.S | re.I)
     if fenced:
         raw = fenced.group(1)
+    elif not raw.startswith("{") and "{" in raw and "}" in raw:
+        # Texto antes/depois do JSON: pega do primeiro "{" ao último "}".
+        raw = raw[raw.index("{"):raw.rindex("}") + 1]
 
     try:
         data = json.loads(raw)

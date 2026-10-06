@@ -17,12 +17,18 @@ class ContextBuilder:
     def __init__(self, max_total_chars: int = 60000, max_file_chars: int = 12000):
         self.max_total_chars = max_total_chars
         self.max_file_chars = max_file_chars
+        self.last_included = 0
+        self.last_skipped = 0
+        self.last_cut_files = 0
 
-    def build(self, root: Path, request: str = "") -> str:
+    def build(self, root: Path, request: str = "", max_total_chars: int | None = None) -> str:
+        """Monta o contexto. ``last_*`` informa o que ficou de fora."""
         root = Path(root).resolve()
+        limit = max_total_chars or self.max_total_chars
         candidates = self._rank_files(root, request)
         chunks = []
         total = 0
+        cut_files = 0
 
         for p in candidates:
             try:
@@ -32,14 +38,20 @@ class ContextBuilder:
             if not text.strip():
                 continue
 
-            text = text[:self.max_file_chars]
+            file_cap = min(self.max_file_chars, limit)
+            if len(text) > file_cap:
+                text = text[:file_cap]
+                cut_files += 1
             rel = p.relative_to(root).as_posix()
             chunk = f"\n===== FILE: {rel} =====\n{text}\n"
-            if total + len(chunk) > self.max_total_chars:
+            if total + len(chunk) > limit:
                 break
             chunks.append(chunk)
             total += len(chunk)
 
+        self.last_included = len(chunks)
+        self.last_skipped = len(candidates) - len(chunks)
+        self.last_cut_files = cut_files
         return "".join(chunks)
 
     def _rank_files(self, root: Path, request: str):

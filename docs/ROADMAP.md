@@ -30,10 +30,10 @@ Transformar o Fábrica num agente de programação **tipo Codex / Claude Code co
 - [x] Confirmação de API externa funcionando a partir de thread de fundo
 
 ## Etapa 3 — llama.cpp como padrão e respostas confiáveis
-- [ ] Perfis prontos: llama.cpp (padrão), KoboldCpp, Jan, llamafile, LocalAI, MLC, mistral.rs, Ollama, personalizado
-- [ ] Ler o contexto real do servidor (`/props` no llama.cpp; `num_ctx` no Ollama) e limitar o contexto do projeto
-- [ ] Limite de resposta adequado para o agente; aviso de contexto truncado
-- [ ] Saída estruturada (JSON schema) quando o servidor suportar; nova tentativa se vier inválida
+- [x] Perfis prontos: llama.cpp (padrão), KoboldCpp, Jan, llamafile, LocalAI, MLC, mistral.rs, Ollama, personalizado
+- [x] Ler o contexto real do servidor (`/props` no llama.cpp; `num_ctx` no Ollama) e limitar o contexto do projeto
+- [x] Limite de resposta adequado para o agente; aviso de contexto truncado
+- [x] Saída estruturada (JSON schema) quando o servidor suportar; nova tentativa se vier inválida
 
 ## Etapa 4 — Linux
 - [ ] Configs/logs em diretórios de usuário (XDG)

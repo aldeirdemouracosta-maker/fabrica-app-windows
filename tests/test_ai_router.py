@@ -19,5 +19,6 @@ def test_local_default_does_not_require_key():
         pm = ProfileManager(Path(td) / "ai_profiles.json")
         pm.ensure_defaults()
         p = pm.get_active()
-        assert p.provider == "ollama"
+        assert p.provider == "openai_compatible"
+        assert p.base_url == "http://127.0.0.1:8080/v1"  # llama.cpp é o padrão
         assert p.requires_key is False
