@@ -60,7 +60,7 @@ Transformar o Fábrica num agente de programação **tipo Codex / Claude Code co
       "Corrigir erros" e IA do editor passam a usar o agente
 - [x] Dividir `main_window.py` (layout + mixins em app/ui/*_actions.py)
 - [x] Benchmark adaptado ao llama.cpp; unificar testes `_v06`/`_v09`/`_v18`
-- [ ] Empacotamento para Ubuntu (comando `fabrica` + `.desktop`)
+- [x] Empacotamento para Ubuntu (`packaging/linux/install.sh`: comando `fabrica` + `.desktop`)
 
 ## Etapa 8 — Busca de melhorias (botão "Atualização")
 - [ ] Atualizações do próprio Fábrica via git (fetch, log, atualizar com checkpoint)

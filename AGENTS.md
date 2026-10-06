@@ -11,6 +11,7 @@ pytest -q            # deve passar 100%
 python run.py        # abre a interface
 ```
 Sem tela (CI/container): `QT_QPA_PLATFORM=offscreen`.
+Instalação para o usuário (Ubuntu): `packaging/linux/install.sh` (comando `fabrica` + atalho no menu).
 
 ## Regras do produto (não negociáveis)
 1. Nenhuma alteração da IA em um projeto sem diff visível, confirmação do usuário e rollback.
