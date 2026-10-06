@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from app.agent.proposal import parse_proposal, ProposalError
+from app.agent.proposal import extract_json_object, ProposalError
 from app.agent.service import EngineeringAgent
 from app.ai.client import LocalAIClient
 from app.ai.profiles import AIProfile, ProfileManager
@@ -124,31 +124,26 @@ def test_unknown_context_uses_policy_window(make_router):
     assert router.context_budget("chat") == (8192, 1024)
 
 
-def test_agent_retries_once_on_invalid_json_and_limits_context(make_router, tmp_path):
-    valid = json.dumps({"summary": "s", "changes": [
-        {"path": "a.py", "reason": "r", "content": "print(2)\n"}]})
-    router, server = make_router(n_ctx=4096, replies=["isso não é json", valid])
+def test_analysis_context_fits_server_window(make_router, tmp_path):
+    router, server = make_router(n_ctx=4096, replies=["análise ok"])
     project = tmp_path / "proj"
     project.mkdir()
     (project / "a.py").write_text("print(1)\n")
     (project / "big.py").write_text("x = 1\n" * 20000)
 
     agent = EngineeringAgent(LocalAIClient(router))
-    proposal = agent.propose(project, "corrija a.py")
-    assert proposal.changes[0].content == "print(2)\n"
-    assert len(server.requests) == 2
-    assert "ATENÇÃO" in server.requests[1]["messages"][0]["content"]
+    assert agent.analyze(project) == "análise ok"
     # O prompt cabe na janela de 4096 tokens (~3 caracteres/token).
     assert len(server.requests[0]["messages"][0]["content"]) < 4096 * 3
     assert "Contexto limitado" in agent.last_context_note
 
 
-def test_parse_proposal_tolerates_think_block_and_surrounding_text():
-    raw = ('<think>vou pensar</think>Claro! Aqui está: {"summary": "s", "changes": '
-           '[{"path": "a.py", "reason": "r", "content": "x"}]} Espero ter ajudado.')
-    assert parse_proposal(raw).changes[0].path == "a.py"
+def test_extract_json_tolerates_think_block_and_surrounding_text():
+    raw = ('<think>vou pensar</think>Claro! Aqui está: {"action": "finish", "summary": "s"} '
+           'Espero ter ajudado.')
+    assert extract_json_object(raw)["action"] == "finish"
     with pytest.raises(ProposalError):
-        parse_proposal("sem json nenhum")
+        extract_json_object("sem json nenhum")
 
 
 def test_ollama_receives_num_ctx_and_format(tmp_path, monkeypatch):

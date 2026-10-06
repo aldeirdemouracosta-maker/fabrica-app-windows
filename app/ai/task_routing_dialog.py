@@ -32,7 +32,6 @@ class TaskRoutingDialog(QDialog):
 
         self.rows = {}
         profiles = self.pm.list_profiles()
-        profile_map = {p.id: p for p in profiles}
 
         for row_i, task in enumerate(TASKS, start=1):
             label = QLabel(TASK_LABELS.get(task, task))

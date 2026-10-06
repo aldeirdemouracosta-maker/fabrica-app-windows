@@ -55,7 +55,7 @@ Transformar o Fábrica num agente de programação **tipo Codex / Claude Code co
 ## Etapa 7 — Revisão e limpeza (revisada em 2026-10-07)
 - [x] Erros da revisão: E2 contexto memorizado errado; E3 Ollama antigo sem schema;
       E4 checkpoints lentos; E5 restaurar arquivo↔pasta; E6 endereço errado no erro
-- [ ] E1 + enxugar interface: barra com 3 botões + menu "☰ Mais"; banner compacto;
+- [x] E1 + enxugar interface: barra com 3 botões + menu "☰ Mais"; banner compacto;
       remover "Hardware IA", "Gerar interface" e pastas vazias; juntar Privacidade;
       "Corrigir erros" e IA do editor passam a usar o agente
 - [ ] Dividir `main_window.py`

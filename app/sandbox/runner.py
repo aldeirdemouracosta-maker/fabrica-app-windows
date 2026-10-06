@@ -12,7 +12,7 @@ import time
 
 import psutil
 
-from app.sandbox.windows_job import WindowsJobObject, JobObjectUnavailable
+from app.sandbox.windows_job import WindowsJobObject
 from app.sandbox.network import network_isolation_prefix
 
 

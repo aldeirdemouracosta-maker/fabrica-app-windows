@@ -3,34 +3,8 @@ from __future__ import annotations
 from pathlib import Path
 
 from app.agent.context_builder import ContextBuilder
-from app.agent.proposal import parse_proposal, ChangeProposal, ProposalError, PROPOSAL_SCHEMA
+from app.agent.proposal import ChangeProposal
 from app.agent.transaction import ChangeTransaction
-
-SYSTEM_INSTRUCTION = """Você é o agente de engenharia do FÁBRICA - APP.
-Analise somente o contexto fornecido.
-Nunca invente arquivos que não sejam necessários.
-Quando solicitado a propor correções, responda SOMENTE JSON válido neste formato:
-
-{
-  "summary": "resumo curto",
-  "changes": [
-    {
-      "path": "caminho/relativo.ext",
-      "reason": "motivo",
-      "content": "conteúdo COMPLETO do arquivo após a alteração"
-    }
-  ]
-}
-
-Regras:
-- caminhos sempre relativos ao projeto;
-- não use caminhos absolutos;
-- não altere .fabrica;
-- preserve o máximo possível do código existente;
-- não inclua markdown fora do JSON;
-- não execute comandos;
-- não afirme que testes passaram se não recebeu resultado real.
-"""
 
 # Estimativa conservadora para código: ~3 caracteres por token.
 CHARS_PER_TOKEN = 3
@@ -85,25 +59,6 @@ class EngineeringAgent:
         context = self._build_context(project_root, request, "analysis", header + footer)
         prompt = header + f"CONTEXTO DO PROJETO:\n{context}" + footer
         return self._chat(prompt, "analysis")
-
-    def propose(self, project_root: Path, request: str) -> ChangeProposal:
-        header = SYSTEM_INSTRUCTION + "\n\nPEDIDO DO USUÁRIO:\n" + request
-        context = self._build_context(project_root, request, "fix", header)
-        prompt = header + "\n\nCONTEXTO DO PROJETO:\n" + context
-        raw = self._chat(prompt, "fix", schema=PROPOSAL_SCHEMA)
-        try:
-            return parse_proposal(raw)
-        except ProposalError as first_error:
-            # Uma nova tentativa, explicando o erro ao modelo.
-            retry = (
-                prompt
-                + "\n\nATENÇÃO: sua resposta anterior foi recusada ("
-                + str(first_error)
-                + "). Responda SOMENTE com o objeto JSON no formato exigido, "
-                "com pelo menos um item em \"changes\"."
-            )
-            raw = self._chat(retry, "fix", schema=PROPOSAL_SCHEMA)
-            return parse_proposal(raw)
 
     def preview_diff(self, project_root: Path, proposal: ChangeProposal) -> str:
         tx = ChangeTransaction(project_root)

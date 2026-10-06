@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, asdict
-from app.ai.model_discovery import ModelDiscovery
 
 
 @dataclass

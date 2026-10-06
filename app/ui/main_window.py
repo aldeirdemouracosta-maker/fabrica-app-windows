@@ -4,7 +4,8 @@ from PySide6.QtCore import QTimer, Qt, QThread
 from PySide6.QtWidgets import (
     QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QFrame,
     QLabel, QPushButton, QPlainTextEdit, QLineEdit, QTreeWidget,
-    QTreeWidgetItem, QFileDialog, QMessageBox, QTabWidget, QProgressBar
+    QTreeWidgetItem, QFileDialog, QMessageBox, QTabWidget, QProgressBar,
+    QMenu,
 )
 
 from app.hardware.monitor import snapshot
@@ -17,26 +18,23 @@ from app.ai.task_routing_dialog import TaskRoutingDialog
 from app.ui.theme import STYLE
 from app.core.workspace import WorkspaceManager, WorkspaceError
 from app.agent.service import EngineeringAgent
-from app.agent.proposal import ProposalError, ChangeProposal
+from app.agent.proposal import ChangeProposal
 from app.agent.overlay import Overlay
 from app.agent.session import AgentSession, AGENT_SCHEMA, gates_on_overlay
 from app.gates.worker import GateWorker
 from app.gates.runner import summarize_results, conclusion_score
 from app.sandbox.status import detect_capabilities
 from app.builders.release import ReleaseBuilder
-from app.editor.widget import EditorWidget
 from app.editor.tabs import EditorTabs
 from app.gates.problem_parser import parse_problems
 from app.gates.problems_widget import ProblemsWidget
 from app.history.dialog import CheckpointHistoryDialog
 from app.logging.session_log import SessionLogger
 from app.core.session_state import SessionStore, SessionState
-from app.core.app_info import APP_NAME, APP_VERSION, APP_CHANNEL
-from app.update.checker import UpdateChecker
+from app.core.app_info import APP_NAME, APP_VERSION
 from app.onboarding.state import OnboardingState
 from app.onboarding.dialog import FirstRunDialog
 from app.system.dialog import SystemDiagnosticsDialog
-from app.hardware.intelligence_dialog import HardwareIntelligenceDialog
 from app.hardware.inference_dialog import InferenceBenchmarkDialog
 from app.ai.task_policy import TaskPolicyManager
 from app.ai.budget import BudgetManager
@@ -157,74 +155,52 @@ class MainWindow(QMainWindow):
 
     def _topbar(self):
         row = QHBoxLayout()
-        brand = QLabel("⚙  FÁBRICA - APP")
-        brand.setStyleSheet("font-size:19pt;font-weight:800;color:#31ddff;")
+        brand = QLabel("⚙ FÁBRICA")
+        brand.setStyleSheet("font-size:17pt;font-weight:800;color:#31ddff;")
         row.addWidget(brand)
-        row.addWidget(QLabel("IDEIAS EM APLICATIVOS REAIS • IA LOCAL"))
+
+        imp = QPushButton("📁 Importar ZIP")
+        imp.setObjectName("primary")
+        imp.clicked.connect(self.import_zip)
+        row.addWidget(imp)
+        opn = QPushButton("▧ Abrir projeto")
+        opn.clicked.connect(self.open_project)
+        row.addWidget(opn)
         row.addStretch()
+
         self.ai_state = QLabel("● IA")
         self.ai_profile_lbl = QLabel("Perfil: —")
         self.cpu_lbl = QLabel("CPU --%")
-        self.gpu_lbl = QLabel("GPU LOCAL")
         self.ram_lbl = QLabel("RAM --/-- GB")
-        for w in (self.ai_state, self.ai_profile_lbl, self.cpu_lbl, self.gpu_lbl, self.ram_lbl):
+        for w in (self.ai_state, self.ai_profile_lbl, self.cpu_lbl, self.ram_lbl):
             row.addWidget(w)
+
         config_btn = QPushButton("IA / APIs")
         config_btn.clicked.connect(self.open_ai_settings)
         row.addWidget(config_btn)
-
-        routing_btn = QPushButton("Modelos por tarefa")
-        routing_btn.clicked.connect(self.open_task_routing)
-        row.addWidget(routing_btn)
-
         history_btn = QPushButton("Histórico")
         history_btn.clicked.connect(self.open_checkpoint_history)
         row.addWidget(history_btn)
 
-        update_btn = QPushButton("Atualização")
-        update_btn.clicked.connect(self.check_updates)
-        row.addWidget(update_btn)
-
-        system_btn = QPushButton("Sistema")
-        system_btn.clicked.connect(self.open_system_diagnostics)
-        row.addWidget(system_btn)
-
-        hw_btn = QPushButton("Hardware IA")
-        hw_btn.clicked.connect(self.open_hardware_intelligence)
-        row.addWidget(hw_btn)
-
-        bench_btn = QPushButton("Benchmark IA")
-        bench_btn.clicked.connect(self.open_inference_benchmark)
-        row.addWidget(bench_btn)
-
-        policy_btn = QPushButton("Políticas IA")
-        policy_btn.clicked.connect(self.open_ai_policies)
-        row.addWidget(policy_btn)
-
-        audit_btn = QPushButton("Auditoria IA")
-        audit_btn.clicked.connect(self.open_ai_audit)
-        row.addWidget(audit_btn)
-
-        privacy_btn = QPushButton("Privacidade")
-        privacy_btn.clicked.connect(self.open_privacy_mode)
-        row.addWidget(privacy_btn)
-
-        project_privacy_btn = QPushButton("Privacidade Projeto")
-        project_privacy_btn.clicked.connect(self.open_project_privacy)
-        row.addWidget(project_privacy_btn)
-
-        recovery_btn = QPushButton("Recovery")
-        recovery_btn.clicked.connect(self.open_recovery)
-        row.addWidget(recovery_btn)
-
+        more = QPushButton("☰ Mais")
+        menu = QMenu(more)
+        menu.addAction("Modelos por tarefa…", self.open_task_routing)
+        menu.addAction("Políticas IA…", self.open_ai_policies)
+        menu.addAction("Benchmark IA…", self.open_inference_benchmark)
+        privacy = menu.addMenu("Privacidade")
+        privacy.addAction("Modo global (Offline / Híbrido / Cloud)…", self.open_privacy_mode)
+        privacy.addAction("Regras deste projeto…", self.open_project_privacy)
+        menu.addAction("Auditoria IA…", self.open_ai_audit)
+        menu.addSeparator()
+        menu.addAction("Gerar ZIP portátil do projeto…", self.build_portable_release)
+        menu.addSeparator()
+        menu.addAction("Sistema…", self.open_system_diagnostics)
+        menu.addAction("Recovery…", self.open_recovery)
+        menu.addAction("Pacote de suporte…", self.open_support_dialog)
         if os.name == "nt":
-            win_btn = QPushButton("Validar Windows")
-            win_btn.clicked.connect(self.run_windows_validation)
-            row.addWidget(win_btn)
-
-        support_btn = QPushButton("Suporte")
-        support_btn.clicked.connect(self.open_support_dialog)
-        row.addWidget(support_btn)
+            menu.addAction("Validar Windows", self.run_windows_validation)
+        more.setMenu(menu)
+        row.addWidget(more)
         return row
 
     def open_ai_settings(self):
@@ -319,30 +295,6 @@ class MainWindow(QMainWindow):
         except Exception as e:
             self.log(f"[SESSÃO] Falha ao salvar sessão: {e}")
 
-    def check_updates(self):
-        # Preview: somente consulta. Não baixa nem instala automaticamente.
-        checker = UpdateChecker(APP_VERSION, releases_api=None)
-        info = checker.check()
-        if info.error:
-            QMessageBox.information(
-                self,
-                "Atualização",
-                f"FÁBRICA - APP {APP_VERSION} ({APP_CHANNEL})\n\n"
-                "Atualização automática ainda não está configurada. "
-                "A função já está preparada para um endpoint de releases."
-            )
-            return
-        if info.available:
-            QMessageBox.information(
-                self, "Atualização",
-                f"Nova versão disponível: {info.latest_version}"
-            )
-        else:
-            QMessageBox.information(
-                self, "Atualização",
-                "Você está usando a versão mais recente conhecida."
-            )
-
     def closeEvent(self, event):
         self._save_session()
         try:
@@ -366,15 +318,6 @@ class MainWindow(QMainWindow):
     def open_system_diagnostics(self):
         dlg = SystemDiagnosticsDialog(self)
         dlg.exec()
-
-    def open_hardware_intelligence(self):
-        dlg = HardwareIntelligenceDialog(
-            self.ai_router,
-            self.task_routing_manager,
-            self
-        )
-        dlg.exec()
-        self.refresh_stats()
 
     def open_inference_benchmark(self):
         dlg = InferenceBenchmarkDialog(
@@ -463,34 +406,6 @@ class MainWindow(QMainWindow):
 
     def _center(self):
         col = QVBoxLayout()
-        hero = QFrame()
-        hero.setObjectName("hero")
-        h = QHBoxLayout(hero)
-        h.setContentsMargins(24, 20, 24, 20)
-
-        left = QVBoxLayout()
-        title = QLabel("BEM-VINDO À\nFÁBRICA - APP")
-        title.setObjectName("title")
-        left.addWidget(title)
-        subtitle = QLabel("SUA FÁBRICA LOCAL DE APLICATIVOS POR IA")
-        subtitle.setObjectName("accent")
-        left.addWidget(subtitle)
-        left.addWidget(QLabel("Importe um projeto, analise, corrija, teste, valide a interface\ne gere um release — tudo com IA local e execução segura."))
-
-        buttons = QHBoxLayout()
-        imp = QPushButton("📁  IMPORTAR ZIP")
-        imp.setObjectName("primary")
-        imp.clicked.connect(self.import_zip)
-        opn = QPushButton("▧  ABRIR PROJETO")
-        opn.clicked.connect(self.open_project)
-        buttons.addWidget(imp)
-        buttons.addWidget(opn)
-        buttons.addStretch()
-        left.addLayout(buttons)
-        h.addLayout(left, 1)
-
-        col.addWidget(hero)
-
         cards = QHBoxLayout()
 
         project = Panel("▣  PROJETO ATUAL")
@@ -518,22 +433,17 @@ class MainWindow(QMainWindow):
 
         sandbox = Panel("⬡  SANDBOX")
         caps = detect_capabilities()
-        self.sandbox_state = QLabel("● Execução restrita ativa")
-        self.sandbox_state.setObjectName("ok")
-        sandbox.layout.addWidget(self.sandbox_state)
-
-        job_line = "✓ Job Object / limite de memória (Windows)" if caps.windows_job_object else "– Job Object disponível somente no Windows"
-        self.sandbox_details = QLabel(
-            "✓ Cópia temporária do projeto\n"
-            "✓ Controle da árvore de processos\n"
-            "✓ Timeout + cancelamento manual\n"
-            "✓ shell=False\n"
-            f"{job_line}\n"
-            + ("✓ Rede bloqueada nos gates" if caps.network_block
-               else "⚠ Rede: não bloqueada (instale bubblewrap: sudo apt install bubblewrap)")
+        net = ("✓ Rede bloqueada nos gates" if caps.network_block
+               else "⚠ Rede NÃO bloqueada (sudo apt install bubblewrap)")
+        self.sandbox_state = QLabel("✓ Cópia temporária • timeout • cancelável\n" + net)
+        self.sandbox_state.setWordWrap(True)
+        self.sandbox_state.setToolTip(
+            "Gates rodam numa cópia temporária do projeto, sem shell, com timeout, "
+            "cancelamento e controle da árvore de processos.\n"
+            + ("Job Object / limite de memória ativo (Windows)." if caps.windows_job_object
+               else "Limite de memória: só no Windows (Job Object).")
         )
-        self.sandbox_details.setWordWrap(True)
-        sandbox.layout.addWidget(self.sandbox_details)
+        sandbox.layout.addWidget(self.sandbox_state)
         cards.addWidget(sandbox)
 
         gates = Panel("✓  GATES")
@@ -554,9 +464,6 @@ class MainWindow(QMainWindow):
         self.cancel_gates_btn.clicked.connect(self.cancel_gates)
         gates.layout.addWidget(self.cancel_gates_btn)
 
-        self.build_release_btn = QPushButton("Gerar ZIP portátil")
-        self.build_release_btn.clicked.connect(self.build_portable_release)
-        gates.layout.addWidget(self.build_release_btn)
 
         cards.addWidget(gates)
         col.addLayout(cards)
@@ -616,25 +523,31 @@ class MainWindow(QMainWindow):
 
     def _assistant_panel(self):
         panel = Panel("▣  ASSISTENTE IA")
-        panel.setFixedWidth(330)
-        intro = QLabel("Agente de programação local.\nEscreva um objetivo abaixo e use os botões do Agente;\nele lê o projeto, edita e roda os testes. Nada é gravado\nsem você aplicar o DIFF.")
+        panel.setFixedWidth(340)
+        intro = QLabel("Escreva um objetivo no campo abaixo e use o Agente. "
+                       "Ele lê o projeto, edita e roda os testes; nada é gravado "
+                       "sem você aplicar o DIFF.")
         intro.setWordWrap(True)
-        intro.setStyleSheet("background:#0b2533;border:1px solid #174c63;border-radius:9px;padding:12px;")
+        intro.setStyleSheet("background:#0b2533;border:1px solid #174c63;border-radius:9px;padding:10px;")
         panel.layout.addWidget(intro)
 
-        grid = QGridLayout()
-        actions = [
-            ("Analisar projeto", self.analyze_project),
-            ("Corrigir erros", self.fix_errors),
-            ("Gerar interface", self.generate_ui),
-            ("Explicar código", self.explain_code),
-            ("Agente: executar objetivo", lambda: self.run_agent(green=False)),
-            ("Agente: até ficar verde", lambda: self.run_agent(green=True)),
-        ]
-        for i, (name, fn) in enumerate(actions):
+        for name, fn in (
+            ("▶  Agente: executar objetivo", lambda: self.run_agent(green=False)),
+            ("✔  Agente: corrigir até os testes passarem", lambda: self.run_agent(green=True)),
+        ):
             b = QPushButton(name)
             b.clicked.connect(fn)
-            grid.addWidget(b, i//2, i%2)
+            panel.layout.addWidget(b)
+            self.ai_action_widgets.append(b)
+
+        grid = QGridLayout()
+        for i, (name, fn) in enumerate((
+            ("Analisar projeto", self.analyze_project),
+            ("Explicar código", self.explain_code),
+        )):
+            b = QPushButton(name)
+            b.clicked.connect(fn)
+            grid.addWidget(b, 0, i)
             self.ai_action_widgets.append(b)
         panel.layout.addLayout(grid)
 
@@ -661,15 +574,12 @@ class MainWindow(QMainWindow):
         self.ai_action_widgets.extend([approve, reject, rollback])
         panel.layout.addLayout(change_grid)
 
-        panel.layout.addStretch()
-
         self.chat = QPlainTextEdit()
         self.chat.setReadOnly(True)
-        self.chat.setMaximumHeight(170)
-        panel.layout.addWidget(self.chat)
+        panel.layout.addWidget(self.chat, 1)
 
         self.prompt = QLineEdit()
-        self.prompt.setPlaceholderText("Digite sua mensagem...")
+        self.prompt.setPlaceholderText("Objetivo do agente ou mensagem (Enter = chat)")
         self.prompt.returnPressed.connect(self.send_prompt)
         self.ai_action_widgets.append(self.prompt)
         panel.layout.addWidget(self.prompt)
@@ -784,31 +694,6 @@ class MainWindow(QMainWindow):
         if show_dialog:
             QMessageBox.critical(self, f"Falha: {label}", text)
 
-    def _request_proposal(self, label, request):
-        project = self.current_project
-
-        def work():
-            proposal = self.agent.propose(project, request)
-            diff = self.agent.preview_diff(project, proposal)
-            return project, proposal, diff, self.agent.last_context_note
-
-        self._run_ai(label, work, self._show_proposal, ai_task_name="fix")
-
-    def _show_proposal(self, result):
-        project, proposal, diff, context_note = result
-        if context_note:
-            self.log(f"[IA:AVISO] {context_note}")
-        if project != self.current_project:
-            self.log("[IA] Proposta descartada: o projeto foi trocado durante a geração.")
-            return
-        self.pending_proposal = proposal
-        self.diff_view.setPlainText(diff or "A proposta não gera diferença textual.")
-        self.chat.appendPlainText(
-            f"IA: proposta preparada — {proposal.summary}\n"
-            f"Arquivos: {len(proposal.changes)}. Revise a aba DIFF antes de aplicar."
-        )
-        self.log("[OK] DIFF gerado. Nenhum arquivo foi alterado.")
-
     def _load_project_info(self, info):
         self.current_project = info.root
         self.project_label.setText(info.name)
@@ -915,14 +800,11 @@ class MainWindow(QMainWindow):
         if not self.current_project:
             return
         rel = state.path.relative_to(self.current_project).as_posix()
-        request = self.prompt.text().strip()
-        if not request:
-            request = (
-                f"Revise e melhore o arquivo {rel}. Preserve o comportamento existente, "
-                "corrija problemas claros e retorne a proposta no formato exigido."
-            )
-        self.prompt.setText(request)
-        self._request_proposal(f"Revisão de {rel}", request)
+        request = self.prompt.text().strip() or (
+            "Revise e melhore com cuidado. Preserve o comportamento existente e "
+            "corrija apenas problemas claros."
+        )
+        self.run_agent(green=False, goal=f"Trabalhe no arquivo {rel}: {request}")
 
     def analyze_project(self):
         if not self.current_project:
@@ -939,29 +821,11 @@ class MainWindow(QMainWindow):
             ai_task_name="analysis",
         )
 
-    def fix_errors(self):
-        if not self.current_project:
-            QMessageBox.information(self, "Corrigir erros", "Abra ou importe um projeto primeiro.")
-            return
-        request = self.prompt.text().strip()
-        if not request:
-            request = "Encontre e corrija os problemas mais evidentes do projeto sem alterar sua arquitetura desnecessariamente."
-        self._request_proposal("Proposta de correção", request)
-
-    def generate_ui(self):
-        if not self.current_project:
-            QMessageBox.information(self, "Gerar interface", "Abra ou importe um projeto primeiro.")
-            return
-        self.prompt.setText("Melhore a interface mantendo a arquitetura atual e sem remover funcionalidades existentes.")
-        self.fix_errors()
-
-    # ----- Agente com ferramentas -----
-
-    def run_agent(self, green: bool):
+    def run_agent(self, green: bool, goal: str | None = None):
         if not self.current_project:
             QMessageBox.information(self, "Agente", "Abra ou importe um projeto primeiro.")
             return
-        goal = self.prompt.text().strip()
+        goal = (goal or self.prompt.text()).strip()
         if not goal:
             if not green:
                 QMessageBox.information(self, "Agente", "Escreva o objetivo no campo de mensagem.")

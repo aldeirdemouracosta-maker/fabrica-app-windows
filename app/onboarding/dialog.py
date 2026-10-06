@@ -52,9 +52,12 @@ class FirstRunDialog(QDialog):
         w = QWidget()
         l = QVBoxLayout(w)
         l.addWidget(QLabel(
-            "O Fábrica App pode trabalhar com IA local ou com API externa.\n\n"
-            "Nesta configuração inicial vamos detectar hardware, Vulkan e backends "
-            "como Ollama, LM Studio e llama.cpp. Nenhuma chave de API é obrigatória."
+            "O Fábrica é um agente de programação que usa IA local.\n\n"
+            "Recomendado: llama.cpp (llama-server, build Vulkan), por exemplo:\n"
+            "  llama-server -m modelo.gguf -ngl 99 -c 16384 --jinja --port 8080\n\n"
+            "Também funcionam KoboldCpp, Jan, llamafile, LocalAI, LM Studio e Ollama. "
+            "Nesta configuração vamos detectar hardware, Vulkan e servidores locais. "
+            "Nenhuma chave de API é obrigatória."
         ))
         l.addStretch()
         return w
