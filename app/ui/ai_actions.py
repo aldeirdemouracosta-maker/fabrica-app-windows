@@ -1,0 +1,167 @@
+"""Chamadas de IA em segundo plano, chat e confirmação de API externa.
+
+Mixin de ``MainWindow``: usa os atributos criados em ``MainWindow.__init__``.
+"""
+from PySide6.QtWidgets import (
+    QMessageBox,
+)
+
+from app.core.background import BackgroundTask
+import requests
+
+
+
+class AIActionsMixin:
+    def _refresh_ai_health(self):
+        """Verifica a IA numa thread de fundo; nunca bloqueia a interface."""
+        if self._health_task is not None and self._health_task.is_running():
+            return
+        task = BackgroundTask(self.ai.health, self)
+        task.succeeded.connect(self._set_ai_online)
+        task.failed.connect(lambda _e: self._set_ai_online(False))
+        self._health_task = task.start()
+
+    def _set_ai_online(self, online):
+        profile = self.profile_manager.get_active()
+        mode = "LOCAL" if not profile.requires_key else "API"
+        self.ai_state.setText(f"● IA {mode} ATIVA" if online else f"● IA {mode} OFFLINE")
+        self.ai_state.setStyleSheet("color:#12efaa;font-weight:700;" if online else "color:#ffca4a;font-weight:700;")
+
+    # ----- Execução de IA em segundo plano -----
+
+    def _run_ai(self, label, fn, on_success, show_dialog_on_error=True, on_progress=None,
+                ai_task_name="chat"):
+        """Roda ``fn`` (chamada bloqueante à IA) fora da thread da interface.
+
+        Com ``on_progress``, ``fn`` recebe a tarefa (``task.report``/``task.cancelled``).
+        """
+        if self.ai_task is not None:
+            QMessageBox.information(self, "IA", "A IA já está trabalhando. Aguarde ou cancele.")
+            return None
+        self.log(f"[IA] {label}...")
+        task = BackgroundTask(fn, self, pass_task=on_progress is not None)
+        if on_progress is not None:
+            task.progress.connect(on_progress)
+        self.ai_task = task
+        self._set_ai_busy(label)
+
+        def done(result):
+            if self._finish_ai_task(task):
+                on_success(result)
+
+        def fail(error):
+            if self._finish_ai_task(task):
+                self._report_ai_error(label, error, show_dialog_on_error, ai_task_name)
+
+        task.succeeded.connect(done)
+        task.failed.connect(fail)
+        return task.start()
+
+    def _finish_ai_task(self, task) -> bool:
+        if self.ai_task is not task:
+            return False
+        self.ai_task = None
+        self._set_ai_busy(None)
+        return True
+
+    def _set_ai_busy(self, label):
+        busy = label is not None
+        for w in self.ai_action_widgets:
+            w.setEnabled(not busy)
+        self.ai_busy_lbl.setText(f"⏳ IA trabalhando: {label}" if busy else "")
+        self.cancel_ai_btn.setVisible(busy)
+
+    def cancel_ai_task(self):
+        task = self.ai_task
+        if task is None:
+            return
+        task.cancel()
+        self._finish_ai_task(task)
+        self.log("[IA] Cancelado. A resposta em andamento será descartada.")
+        self.chat.appendPlainText("IA: operação cancelada.")
+
+    def _report_ai_error(self, label, error, show_dialog, ai_task_name="chat"):
+        if isinstance(error, requests.ConnectionError):
+            profile, _model = self.ai_router.resolved_target(ai_task_name)
+            text = (f"Não foi possível conectar à IA em {profile.base_url}. "
+                    "Verifique se o servidor está rodando (botão IA / APIs).")
+        elif isinstance(error, requests.Timeout):
+            text = "A IA demorou demais para responder (timeout do perfil)."
+        else:
+            text = str(error)
+        self.log(f"[IA:ERRO] {label}: {text}")
+        self.chat.appendPlainText(f"IA: erro em '{label}': {text}")
+        if show_dialog:
+            QMessageBox.critical(self, f"Falha: {label}", text)
+
+    def _external_confirm_callback(self, request):
+        answer = QMessageBox.question(
+            self,
+            "Confirmar chamada externa",
+            f"Esta operação usará API externa.\n\n"
+            f"Perfil: {request.profile_name}\n"
+            f"Modelo: {request.model}\n"
+            f"Tarefa: {request.task}\n\n"
+            "Deseja continuar?"
+        )
+        return answer == QMessageBox.Yes
+
+    def analyze_project(self):
+        if not self.current_project:
+            QMessageBox.information(self, "Analisar projeto", "Abra ou importe um projeto primeiro.")
+            return
+        project = self.current_project
+        self._run_ai(
+            "Análise do projeto",
+            lambda: self.agent.analyze(project),
+            lambda answer: (self.chat.appendPlainText("IA:\n" + answer.strip()),
+                            self.agent.last_context_note
+                            and self.log(f"[IA:AVISO] {self.agent.last_context_note}"),
+                            self.log("[OK] Análise concluída.")),
+            ai_task_name="analysis",
+        )
+
+    def explain_code(self):
+        current_editor = self.editor_tabs.current_editor()
+        state = current_editor.state if current_editor else None
+        if state is None or not self.current_project:
+            self.chat.appendPlainText("IA: abra um arquivo no Editor primeiro.")
+            return
+        rel = state.path.relative_to(self.current_project).as_posix()
+        selected = current_editor.editor.textCursor().selectedText().strip()
+        focus = selected if selected else state.current_text[:12000]
+        prompt = (
+            f"Explique o código abaixo do arquivo {rel} em português, de forma objetiva. "
+            "Destaque função, fluxo, riscos e pontos de melhoria. Não proponha alteração automática.\n\n"
+            + focus
+        )
+        self._run_ai(
+            f"Explicação de {rel}",
+            lambda: self.external_ai.chat(prompt, task="code"),
+            lambda answer: self.chat.appendPlainText("IA:\n" + answer.strip()),
+            show_dialog_on_error=False,
+            ai_task_name="code",
+        )
+
+    def send_prompt(self):
+        text = self.prompt.text().strip()
+        if not text:
+            return
+        self.chat.appendPlainText(f"Você: {text}")
+        self.prompt.clear()
+        self._run_ai(
+            "Chat",
+            lambda: self.external_ai.chat(text, task="chat"),
+            lambda answer: self.chat.appendPlainText("IA: " + answer.strip()),
+            show_dialog_on_error=False,
+        )
+
+    def _editor_ask_ai(self, state, text):
+        if not self.current_project:
+            return
+        rel = state.path.relative_to(self.current_project).as_posix()
+        request = self.prompt.text().strip() or (
+            "Revise e melhore com cuidado. Preserve o comportamento existente e "
+            "corrija apenas problemas claros."
+        )
+        self.run_agent(green=False, goal=f"Trabalhe no arquivo {rel}: {request}")

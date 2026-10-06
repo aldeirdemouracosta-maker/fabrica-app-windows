@@ -58,7 +58,7 @@ Transformar o Fábrica num agente de programação **tipo Codex / Claude Code co
 - [x] E1 + enxugar interface: barra com 3 botões + menu "☰ Mais"; banner compacto;
       remover "Hardware IA", "Gerar interface" e pastas vazias; juntar Privacidade;
       "Corrigir erros" e IA do editor passam a usar o agente
-- [ ] Dividir `main_window.py`
+- [x] Dividir `main_window.py` (layout + mixins em app/ui/*_actions.py)
 - [ ] Benchmark adaptado ao llama.cpp; unificar testes `_v06`/`_v09`/`_v18`
 - [ ] Empacotamento para Ubuntu (comando `fabrica` + `.desktop`)
 
