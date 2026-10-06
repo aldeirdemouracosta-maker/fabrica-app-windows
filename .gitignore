@@ -13,4 +13,7 @@ dist/
 logs/
 workspace/
 config/
-validation/reports/
+packaging/windows/validation/reports/
+packaging/windows/validation/environment.txt
+packaging/windows/installer/output/
+Fabrica-App-Support.zip

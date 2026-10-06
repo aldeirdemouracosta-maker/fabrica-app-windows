@@ -10,8 +10,8 @@ from app.support.bundle import SupportBundleBuilder
 def test_support_bundle_excludes_projects_and_secrets():
     with tempfile.TemporaryDirectory() as td:
         root = Path(td)
-        (root/"release").mkdir()
-        (root/"release/release.json").write_text('{"version":"x"}', encoding="utf-8")
+        (root/"packaging/windows/release").mkdir(parents=True)
+        (root/"packaging/windows/release/release.json").write_text('{"version":"x"}', encoding="utf-8")
         (root/"app/core").mkdir(parents=True)
         (root/"app/core/app_info.py").write_text('APP_VERSION="x"', encoding="utf-8")
         (root/"workspace/projetos/demo").mkdir(parents=True)
@@ -24,7 +24,7 @@ def test_support_bundle_excludes_projects_and_secrets():
 
         with zipfile.ZipFile(out, "r") as z:
             names = set(z.namelist())
-            assert "release/release.json" in names
+            assert "packaging/windows/release/release.json" in names
             assert "app/core/app_info.py" in names
             assert not any("workspace/" in n for n in names)
             assert "config/profiles.json" not in names

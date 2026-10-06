@@ -6,7 +6,9 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
-$Root = Split-Path -Parent $PSScriptRoot
+# Scripts ficam em packaging\windows\<pasta>; a raiz do repositório está 3 níveis acima.
+$Root = (Resolve-Path (Join-Path $PSScriptRoot "..\..\..")).Path
+$Pack = Join-Path $Root "packaging\windows"
 Set-Location $Root
 
 Write-Host "============================================"
@@ -49,7 +51,7 @@ Write-Host "Executando teste rápido de importação..."
 if (-not $SkipValidation) {
     Write-Host ""
     Write-Host "Executando validação Windows..."
-    & $Py validate_windows.py
+    & $Py packaging\windows\validate_windows.py
     if ($LASTEXITCODE -ne 0) {
         throw "A validação encontrou FAIL. Consulte o relatório antes de continuar."
     }
@@ -65,7 +67,7 @@ if (-not $SkipValidation) {
 if ($BuildExe) {
     Write-Host ""
     Write-Host "Gerando EXE..."
-    powershell -NoProfile -ExecutionPolicy Bypass -File ".\build_scripts\build_windows.ps1"
+    powershell -NoProfile -ExecutionPolicy Bypass -File ".\packaging\windows\build_scripts\build_windows.ps1"
     if ($LASTEXITCODE -ne 0) {
         throw "Falha ao gerar EXE."
     }
@@ -74,7 +76,7 @@ if ($BuildExe) {
 if ($BuildInstaller) {
     Write-Host ""
     Write-Host "Gerando instalador..."
-    powershell -NoProfile -ExecutionPolicy Bypass -File ".\build_scripts\build_installer.ps1"
+    powershell -NoProfile -ExecutionPolicy Bypass -File ".\packaging\windows\build_scripts\build_installer.ps1"
     if ($LASTEXITCODE -ne 0) {
         throw "Falha ao gerar instalador. Confirme se o Inno Setup 6 está instalado."
     }

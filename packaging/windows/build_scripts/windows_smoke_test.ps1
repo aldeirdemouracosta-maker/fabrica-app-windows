@@ -3,7 +3,7 @@ $ErrorActionPreference = "Stop"
 
 Write-Host "=== FÁBRICA APP - WINDOWS SMOKE TEST ==="
 
-$exe = Join-Path $PSScriptRoot "..\dist\Fabrica-App\Fabrica-App.exe"
+$exe = Join-Path $PSScriptRoot "..\..\..\dist\Fabrica-App\Fabrica-App.exe"
 if (-not (Test-Path $exe)) {
     throw "Executável não encontrado: $exe"
 }

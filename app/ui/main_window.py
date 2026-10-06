@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 from PySide6.QtCore import QTimer, Qt, QThread
 from PySide6.QtWidgets import (
@@ -214,9 +215,10 @@ class MainWindow(QMainWindow):
         recovery_btn.clicked.connect(self.open_recovery)
         row.addWidget(recovery_btn)
 
-        win_btn = QPushButton("Validar Windows")
-        win_btn.clicked.connect(self.run_windows_validation)
-        row.addWidget(win_btn)
+        if os.name == "nt":
+            win_btn = QPushButton("Validar Windows")
+            win_btn.clicked.connect(self.run_windows_validation)
+            row.addWidget(win_btn)
 
         support_btn = QPushButton("Suporte")
         support_btn.clicked.connect(self.open_support_dialog)

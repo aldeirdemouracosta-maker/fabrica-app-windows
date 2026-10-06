@@ -1,7 +1,9 @@
 
 $ErrorActionPreference = "Continue"
-$Root = Split-Path -Parent $PSScriptRoot
-$Out = Join-Path $Root "validation\environment.txt"
+# Scripts ficam em packaging\windows\<pasta>; a raiz do repositório está 3 níveis acima.
+$Root = (Resolve-Path (Join-Path $PSScriptRoot "..\..\..")).Path
+$Pack = Join-Path $Root "packaging\windows"
+$Out = Join-Path $Pack "validation\environment.txt"
 New-Item -ItemType Directory -Force -Path (Split-Path $Out) | Out-Null
 
 "FÁBRICA APP - WINDOWS ENVIRONMENT" | Out-File $Out

@@ -17,6 +17,6 @@ def main(path_str):
 
 if __name__ == "__main__":
     if len(sys.argv) < 2:
-        print("Uso: python validation/inspect_report.py <pasta-ou-zip>")
+        print("Uso: python packaging/windows/validation/inspect_report.py <pasta-ou-zip>")
         raise SystemExit(2)
     raise SystemExit(main(sys.argv[1]))

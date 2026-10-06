@@ -39,7 +39,7 @@ Transformar o Fábrica num agente de programação **tipo Codex / Claude Code co
 - [x] Configs/logs em diretórios de usuário (XDG)
 - [x] Gates usam o Python/venv do projeto, não `sys.executable`
 - [x] Bloqueio de rede real nos gates quando disponível
-- [ ] Código específico de Windows isolado em `packaging/windows/`
+- [x] Código específico de Windows isolado em `packaging/windows/`
 
 ## Etapa 5 — Checkpoints restauráveis
 - [ ] Checkpoint com conteúdo e botão "Restaurar" no Histórico

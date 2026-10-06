@@ -5,7 +5,7 @@ if (-not (Test-Path ".venv")) { py -m venv .venv }
 & .\.venv\Scripts\pip.exe install -r requirements.txt
 & .\.venv\Scripts\pip.exe install pyinstaller
 & .\.venv\Scripts\python.exe -m pytest -q
-& .\.venv\Scripts\pyinstaller.exe --noconfirm --clean Fabrica-App.spec
+& .\.venv\Scripts\pyinstaller.exe --noconfirm --clean packaging\windows\Fabrica-App.spec
 Write-Host "Build concluído em dist\Fabrica-App\"
 
 
@@ -15,4 +15,4 @@ Write-Host "Executando validação estrutural..."
 
 Write-Host ""
 Write-Host "Executando smoke test do executável..."
-powershell -ExecutionPolicy Bypass -File ".\build_scripts\windows_smoke_test.ps1"
+powershell -ExecutionPolicy Bypass -File ".\packaging\windows\build_scripts\windows_smoke_test.ps1"

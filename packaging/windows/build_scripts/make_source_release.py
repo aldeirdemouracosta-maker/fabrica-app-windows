@@ -4,8 +4,8 @@ import json
 import zipfile
 import time
 
-ROOT = Path(__file__).resolve().parents[1]
-OUT_DIR = ROOT / "release"
+ROOT = Path(__file__).resolve().parents[3]
+OUT_DIR = ROOT / "packaging" / "windows" / "release"
 OUT_DIR.mkdir(exist_ok=True)
 OUT = OUT_DIR / "Fabrica-App-2.0.0-source.zip"
 
@@ -21,7 +21,7 @@ with zipfile.ZipFile(OUT, "w", zipfile.ZIP_DEFLATED) as z:
         rel = p.relative_to(ROOT)
         if any(part in SKIP for part in rel.parts):
             continue
-        if rel == Path("release/Fabrica-App-2.0.0-source.zip"):
+        if rel == Path("packaging/windows/release/Fabrica-App-2.0.0-source.zip"):
             continue
         z.write(p, rel)
 

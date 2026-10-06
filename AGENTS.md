@@ -26,3 +26,5 @@ Sem tela (CI/container): `QT_QPA_PLATFORM=offscreen`.
 - Rodar `pytest -q` antes de cada commit.
 - Estado de execução (configs geradas, logs, workspace) nunca é versionado.
 - Plano e progresso: `docs/ROADMAP.md`. Histórico antigo: `docs/archive/`.
+- Alvo principal: Linux. Código específico de Windows fica em `packaging/windows/`.
+- Configurações/logs do usuário: `~/.config/fabrica` e `~/.local/share/fabrica` (`app/core/paths.py`).

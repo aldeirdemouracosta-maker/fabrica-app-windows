@@ -13,13 +13,13 @@ import zipfile
 
 
 SAFE_TEXT_FILES = {
-    "validation/environment.txt",
+    "packaging/windows/validation/environment.txt",
     "logs/run_state.json",
 }
 
 SAFE_JSON_GLOBS = [
-    "validation/reports/*/summary.json",
-    "validation/reports/*/results.json",
+    "packaging/windows/validation/reports/*/summary.json",
+    "packaging/windows/validation/reports/*/results.json",
     "config/inference_benchmarks.json",
 ]
 
@@ -113,7 +113,7 @@ class SupportBundleBuilder:
                     added += 1
 
             # release metadata + app version are safe/useful
-            for rel in ("release/release.json", "app/core/app_info.py"):
+            for rel in ("packaging/windows/release/release.json", "app/core/app_info.py"):
                 p = self.root / rel
                 if p.exists() and p.is_file():
                     z.write(p, rel)

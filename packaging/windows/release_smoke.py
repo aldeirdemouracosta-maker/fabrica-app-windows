@@ -3,15 +3,15 @@ import sys
 import json
 
 def main():
-    root = Path(__file__).resolve().parent
+    root = Path(__file__).resolve().parents[2]
+    pack = root / "packaging" / "windows"
     required = [
         root / "run.py",
         root / "requirements.txt",
         root / "app",
-        root / "config",
         root / "docs",
-        root / "installer",
-        root / "build_scripts",
+        pack / "installer",
+        pack / "build_scripts",
     ]
     missing = [str(p) for p in required if not p.exists()]
     if missing:

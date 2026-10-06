@@ -6,9 +6,11 @@ param(
 )
 
 $ErrorActionPreference = "Continue"
-$Root = Split-Path -Parent $PSScriptRoot
+# Scripts ficam em packaging\windows\<pasta>; a raiz do repositório está 3 níveis acima.
+$Root = (Resolve-Path (Join-Path $PSScriptRoot "..\..\..")).Path
+$Pack = Join-Path $Root "packaging\windows"
 $Stamp = Get-Date -Format "yyyyMMdd-HHmmss"
-$Out = Join-Path $Root "validation\reports\$Stamp"
+$Out = Join-Path $Pack "validation\reports\$Stamp"
 New-Item -ItemType Directory -Force -Path $Out | Out-Null
 
 function Write-Section($name) {
@@ -53,7 +55,7 @@ Get-CimInstance Win32_VideoController |
 
 $results += Run-Cmd "PYTHON VALIDATOR" {
     Set-Location $Root
-    python validate_windows.py
+    python packaging\windows\validate_windows.py
 }
 
 $results += Run-Cmd "PYTEST" {
@@ -63,7 +65,7 @@ $results += Run-Cmd "PYTEST" {
 
 $results += Run-Cmd "RELEASE SMOKE" {
     Set-Location $Root
-    python release_smoke.py
+    python packaging\windows\release_smoke.py
 }
 
 if (-not $SkipBackendTests) {
@@ -117,14 +119,14 @@ $results += Run-Cmd "WINDOWS JOB OBJECTS" {
 if ($BuildExe) {
     $results += Run-Cmd "BUILD EXE" {
         Set-Location $Root
-        powershell -ExecutionPolicy Bypass -File ".\build_scripts\build_windows.ps1"
+        powershell -ExecutionPolicy Bypass -File ".\packaging\windows\build_scripts\build_windows.ps1"
     }
 }
 
 if ($BuildInstaller) {
     $results += Run-Cmd "BUILD INSTALLER" {
         Set-Location $Root
-        powershell -ExecutionPolicy Bypass -File ".\build_scripts\build_installer.ps1"
+        powershell -ExecutionPolicy Bypass -File ".\packaging\windows\build_scripts\build_installer.ps1"
     }
 }
 
