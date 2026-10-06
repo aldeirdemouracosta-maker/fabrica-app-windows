@@ -208,7 +208,7 @@ class AISettingsDialog(QDialog):
         try:
             models = self.router.discover_models(profile=p)
         except Exception as e:
-            QMessageBox.warning(self, "Modelos", f"Falha ao consultar modelos:\\n{e}")
+            QMessageBox.warning(self, "Modelos", f"Falha ao consultar modelos:\n{e}")
             return
 
         if not models:

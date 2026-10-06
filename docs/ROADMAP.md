@@ -11,10 +11,10 @@ Legenda: [x] feito · [ ] pendente · [?] depende de decisão
 - [x] Este roadmap; changelogs antigos e prompts do Codex movidos para `docs/archive/`
 
 ## Etapa 1 — Honestidade e correções rápidas
-- [ ] Remover dados falsos da UI (score 84/100, "PASS" fixos, atividade recente, barra de status)
-- [ ] Card Conclusão ligado ao resultado real dos gates
-- [ ] Corrigir `\\n` literal em mensagens; unificar versão; remover código morto
-- [ ] Esconder/remover botões sem ação (sidebar, Tema, Ajuda)
+- [x] Remover dados falsos da UI (score 84/100, "PASS" fixos, atividade recente, barra de status)
+- [x] Card Conclusão ligado ao resultado real dos gates
+- [x] Corrigir `\\n` literal em mensagens; unificar versão; remover código morto
+- [x] Esconder/remover botões sem ação (sidebar, Tema, Ajuda)
 
 ## Etapa 2 — Interface responsiva
 - [ ] Chamadas de IA em thread, com cancelamento

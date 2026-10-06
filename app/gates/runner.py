@@ -219,3 +219,16 @@ def save_report(project_root: Path, results: list[GateResult]) -> Path:
     }
     out.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
     return out
+
+
+def conclusion_score(results: list[GateResult]) -> int | None:
+    """Percentual (0–100) de gates executados que passaram.
+
+    SKIP não conta (ferramenta ausente não é aprovação nem reprovação).
+    Retorna None quando nenhum gate foi efetivamente executado.
+    """
+    executed = [r for r in results if r.status != "SKIP"]
+    if not executed:
+        return None
+    passed = sum(1 for r in executed if r.status == "PASS")
+    return round(100 * passed / len(executed))

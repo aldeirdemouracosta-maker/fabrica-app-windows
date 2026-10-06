@@ -18,7 +18,7 @@ from app.core.workspace import WorkspaceManager, WorkspaceError
 from app.agent.service import EngineeringAgent
 from app.agent.proposal import ProposalError
 from app.gates.worker import GateWorker
-from app.gates.runner import summarize_results
+from app.gates.runner import summarize_results, conclusion_score
 from app.sandbox.status import detect_capabilities
 from app.builders.release import ReleaseBuilder
 from app.editor.widget import EditorWidget
@@ -28,7 +28,7 @@ from app.gates.problems_widget import ProblemsWidget
 from app.history.dialog import CheckpointHistoryDialog
 from app.logging.session_log import SessionLogger
 from app.core.session_state import SessionStore, SessionState
-from app.core.app_info import APP_VERSION, APP_CHANNEL
+from app.core.app_info import APP_NAME, APP_VERSION, APP_CHANNEL
 from app.update.checker import UpdateChecker
 from app.onboarding.state import OnboardingState
 from app.onboarding.dialog import FirstRunDialog
@@ -44,7 +44,6 @@ from app.privacy.global_mode import GlobalAIModeManager
 from app.privacy.project_policy import ProjectPrivacyStore
 from app.privacy.dialog import PrivacyModeDialog
 from app.privacy.project_dialog import ProjectPrivacyDialog
-from app.privacy.confirmation import ExternalConfirmationRequired
 from app.privacy.external_coordinator import ExternalCallCoordinator
 from app.recovery.config_health import ConfigHealthChecker
 from app.recovery.crash_marker import CrashMarker
@@ -121,7 +120,6 @@ class MainWindow(QMainWindow):
 
         body = QHBoxLayout()
         body.setSpacing(10)
-        body.addWidget(self._sidebar())
         body.addLayout(self._center(), 1)
         body.addWidget(self._assistant_panel())
         outer.addLayout(body, 1)
@@ -134,8 +132,7 @@ class MainWindow(QMainWindow):
         self._restore_previous_session()
         self._show_onboarding_if_needed()
         self._warn_previous_unclean_exit()
-        self.log("[INFO] Fábrica App v0.1 iniciado.")
-        self.log("[INFO] Interface modular carregada.")
+        self.log(f"[INFO] {APP_NAME} {APP_VERSION} iniciado.")
 
     def _topbar(self):
         row = QHBoxLayout()
@@ -151,9 +148,6 @@ class MainWindow(QMainWindow):
         self.ram_lbl = QLabel("RAM --/-- GB")
         for w in (self.ai_state, self.ai_profile_lbl, self.cpu_lbl, self.gpu_lbl, self.ram_lbl):
             row.addWidget(w)
-        tema_btn = QPushButton("Tema")
-        row.addWidget(tema_btn)
-
         config_btn = QPushButton("IA / APIs")
         config_btn.clicked.connect(self.open_ai_settings)
         row.addWidget(config_btn)
@@ -209,9 +203,6 @@ class MainWindow(QMainWindow):
         support_btn = QPushButton("Suporte")
         support_btn.clicked.connect(self.open_support_dialog)
         row.addWidget(support_btn)
-
-        ajuda_btn = QPushButton("Ajuda")
-        row.addWidget(ajuda_btn)
         return row
 
     def open_ai_settings(self):
@@ -300,7 +291,7 @@ class MainWindow(QMainWindow):
             QMessageBox.information(
                 self,
                 "Atualização",
-                f"FÁBRICA - APP {APP_VERSION} ({APP_CHANNEL})\\n\\n"
+                f"FÁBRICA - APP {APP_VERSION} ({APP_CHANNEL})\n\n"
                 "Atualização automática ainda não está configurada. "
                 "A função já está preparada para um endpoint de releases."
             )
@@ -392,20 +383,6 @@ class MainWindow(QMainWindow):
         )
         dlg.exec()
 
-    def _confirm_external_and_retry(self, exc, prompt, task):
-        answer = QMessageBox.question(
-            self,
-            "Confirmar chamada externa",
-            f"Esta operação usará API externa.\n\n"
-            f"Perfil: {exc.profile_name}\n"
-            f"Modelo: {exc.model}\n"
-            f"Tarefa: {exc.task}\n\n"
-            "Deseja continuar?"
-        )
-        if answer != QMessageBox.Yes:
-            raise RuntimeError("Chamada externa cancelada pelo usuário.")
-        return self.ai_router.chat_confirmed_external(prompt, task=task)
-
     def _external_confirm_callback(self, request):
         answer = QMessageBox.question(
             self,
@@ -448,20 +425,6 @@ class MainWindow(QMainWindow):
         dlg = SupportDialog(self.app_root, self)
         dlg.exec()
 
-    def _sidebar(self):
-        panel = Panel()
-        panel.setFixedWidth(195)
-        for name in ("⌂  Início","▤  Projeto","✓  Conclusão","◌  Agente IA",
-                     "▧  Visual Lab","⬡  Execução Segura","⌕  Alterações",
-                     "</> Editor de Código","▣  Gates e Testes","⚙  Sistema","⚙  Configuração"):
-            b = QPushButton(name)
-            b.setMinimumHeight(42)
-            b.setStyleSheet("text-align:left;padding-left:15px;")
-            panel.layout.addWidget(b)
-        panel.layout.addStretch()
-        panel.layout.addWidget(QLabel("“Projetos inacabados\ntambém merecem um final.”"))
-        return panel
-
     def _center(self):
         col = QVBoxLayout()
         hero = QFrame()
@@ -490,10 +453,6 @@ class MainWindow(QMainWindow):
         left.addLayout(buttons)
         h.addLayout(left, 1)
 
-        badge = QLabel("NEXUS\nROBOTICS\n\nASSISTENTE LOCAL")
-        badge.setAlignment(Qt.AlignCenter)
-        badge.setStyleSheet("font-size:16pt;font-weight:800;color:#7bdfff;border:1px solid #1a5d76;border-radius:12px;padding:18px;")
-        h.addWidget(badge)
         col.addWidget(hero)
 
         cards = QHBoxLayout()
@@ -513,11 +472,12 @@ class MainWindow(QMainWindow):
         conclusion = Panel("◉  CONCLUSÃO")
         self.score = QProgressBar()
         self.score.setRange(0, 100)
-        self.score.setValue(84)
-        self.score.setFormat("84 / 100")
+        self.score.setValue(0)
+        self.score.setFormat("— / 100")
         conclusion.layout.addWidget(self.score)
-        for t in ("● Estrutura     PASS","● Dependências PASS","● Build        PASS","● Testes       7/9"):
-            conclusion.layout.addWidget(QLabel(t))
+        self.score_details = QLabel("Execute os gates para calcular.")
+        self.score_details.setWordWrap(True)
+        conclusion.layout.addWidget(self.score_details)
         cards.addWidget(conclusion)
 
         sandbox = Panel("⬡  SANDBOX")
@@ -600,13 +560,9 @@ class MainWindow(QMainWindow):
 
         self.build_view = QPlainTextEdit()
         self.build_view.setReadOnly(True)
-        self.build_view.setPlainText("Build será ligado aos gates na próxima fase.")
+        self.build_view.setPlainText("Nenhum gate executado.")
         tabs.addTab(self.build_view, "BUILD")
 
-        self.visual_view = QPlainTextEdit()
-        self.visual_view.setReadOnly(True)
-        self.visual_view.setPlainText("Visual Lab será integrado em fase posterior.")
-        tabs.addTab(self.visual_view, "VISUAL")
         lower.addWidget(tabs, 2)
         col.addLayout(lower, 1)
         return col
@@ -655,7 +611,6 @@ class MainWindow(QMainWindow):
         self.prompt.setPlaceholderText("Digite sua mensagem...")
         self.prompt.returnPressed.connect(self.send_prompt)
         panel.layout.addWidget(self.prompt)
-        panel.layout.addWidget(QLabel("ATIVIDADE RECENTE\n\n✓ Análise concluída\n✓ Testes executados\n✖ Erro em ui/main.py\n✓ Build executado"))
         return panel
 
     def _statusbar(self):
@@ -665,7 +620,6 @@ class MainWindow(QMainWindow):
         self.status_project = QLabel("Projeto: —")
         row.addWidget(self.status_project)
         row.addStretch()
-        row.addWidget(QLabel("● Sandbox: Restrita   ● IA: Local   ◈ Acessibilidade: OK   Modo: Desenvolvimento"))
         return frame
 
     def log(self, message):
@@ -695,6 +649,11 @@ class MainWindow(QMainWindow):
         self.project_status.setText("Status: pronto para análise")
         self.project_path.setText(f"Caminho: {info.root}")
         self.status_project.setText(f"Projeto: {info.name}")
+        self.gate_summary.setText("Aguardando")
+        self.gate_list.setText("Nenhum gate executado.")
+        self.score.setValue(0)
+        self.score.setFormat("— / 100")
+        self.score_details.setText("Execute os gates para calcular.")
         self._populate_tree(info.root)
 
         manifests = ", ".join(info.manifests) if info.manifests else "nenhum manifesto principal"
@@ -742,7 +701,7 @@ class MainWindow(QMainWindow):
             QMessageBox.information(
                 self,
                 "Importação concluída",
-                f"Projeto importado com segurança.\\n\\n{info.root}"
+                f"Projeto importado com segurança.\n\n{info.root}"
             )
         except WorkspaceError as e:
             QMessageBox.warning(self, "ZIP recusado", str(e))
@@ -788,7 +747,7 @@ class MainWindow(QMainWindow):
         if not self.current_project:
             return
         if not self.ai.health():
-            QMessageBox.warning(self, "IA offline", "Ollama não está disponível.")
+            QMessageBox.warning(self, "IA offline", "A IA configurada não está disponível.")
             return
 
         rel = state.path.relative_to(self.current_project).as_posix()
@@ -819,7 +778,7 @@ class MainWindow(QMainWindow):
             QMessageBox.information(self, "Analisar projeto", "Abra ou importe um projeto primeiro.")
             return
         if not self.ai.health():
-            QMessageBox.warning(self, "IA offline", "Ollama não está disponível.")
+            QMessageBox.warning(self, "IA offline", "A IA configurada não está disponível.")
             return
 
         self.log("[AGENTE] Construindo contexto e analisando projeto...")
@@ -836,7 +795,7 @@ class MainWindow(QMainWindow):
             QMessageBox.information(self, "Corrigir erros", "Abra ou importe um projeto primeiro.")
             return
         if not self.ai.health():
-            QMessageBox.warning(self, "IA offline", "Ollama não está disponível.")
+            QMessageBox.warning(self, "IA offline", "A IA configurada não está disponível.")
             return
 
         request = self.prompt.text().strip()
@@ -873,7 +832,7 @@ class MainWindow(QMainWindow):
             self.chat.appendPlainText("IA: abra um arquivo no Editor primeiro.")
             return
         if not self.ai.health():
-            self.chat.appendPlainText("IA: Ollama não está disponível.")
+            self.chat.appendPlainText("IA: a IA configurada não está disponível.")
             return
         try:
             rel = state.path.relative_to(self.current_project).as_posix()
@@ -996,6 +955,19 @@ class MainWindow(QMainWindow):
                 self.log(r.output[-2000:])
 
         self.gate_list.setText("\n".join(lines))
+
+        score = conclusion_score(results)
+        if score is None:
+            self.score.setValue(0)
+            self.score.setFormat("— / 100")
+            self.score_details.setText("Nenhum gate aplicável foi executado.")
+        else:
+            self.score.setValue(score)
+            self.score.setFormat(f"{score} / 100")
+            self.score_details.setText(
+                f"{summary.get('PASS', 0)} de {summary['total'] - summary.get('SKIP', 0)} "
+                "gates executados passaram (SKIP não conta)."
+            )
         self.log(f"[GATES] Relatório salvo em: {report_path}")
 
         problems = []
@@ -1045,12 +1017,12 @@ class MainWindow(QMainWindow):
             self.log(f"[BUILD] ZIP portátil: {artifact.path}")
             self.log(f"[BUILD] SHA-256: {artifact.sha256}")
             self.build_view.setPlainText(
-                f"RELEASE PORTÁTIL GERADO\\n\\n"
-                f"Arquivo: {artifact.path}\\n"
-                f"Tamanho: {artifact.size} bytes\\n"
-                f"SHA-256: {artifact.sha256}\\n"
+                f"RELEASE PORTÁTIL GERADO\n\n"
+                f"Arquivo: {artifact.path}\n"
+                f"Tamanho: {artifact.size} bytes\n"
+                f"SHA-256: {artifact.sha256}\n"
             )
-            QMessageBox.information(self, "Release concluído", f"ZIP criado:\\n{artifact.path}")
+            QMessageBox.information(self, "Release concluído", f"ZIP criado:\n{artifact.path}")
         except Exception as e:
             self.log(f"[BUILD:ERRO] {e}")
             QMessageBox.critical(self, "Falha no release", str(e))
@@ -1072,7 +1044,7 @@ class MainWindow(QMainWindow):
         self.chat.appendPlainText(f"Você: {text}")
         self.prompt.clear()
         if not self.ai.health():
-            self.chat.appendPlainText("IA: Ollama não está disponível em 127.0.0.1:11434.")
+            self.chat.appendPlainText("IA: a IA configurada não está disponível. Verifique em IA / APIs.")
             return
         try:
             answer = self.ai.chat(text, task="chat")

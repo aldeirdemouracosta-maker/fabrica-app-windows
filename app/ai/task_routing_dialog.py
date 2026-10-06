@@ -78,7 +78,7 @@ class TaskRoutingDialog(QDialog):
         try:
             models = self.router.discover_models(profile=profile)
         except Exception as e:
-            QMessageBox.warning(self, "Modelos", f"Falha ao consultar modelos:\\n{e}")
+            QMessageBox.warning(self, "Modelos", f"Falha ao consultar modelos:\n{e}")
             return
 
         model_combo.clear()
