@@ -1,0 +1,172 @@
+"""Cópia de trabalho virtual usada pelo agente.
+
+O agente lê o projeto real, mas suas edições ficam só na memória
+(``Overlay.changes``). Nada é gravado no projeto até o usuário aprovar o
+diff final. Para rodar gates, ``materialize`` cria uma cópia temporária do
+projeto com as edições aplicadas.
+"""
+from __future__ import annotations
+
+from pathlib import Path
+import difflib
+import os
+import shutil
+import tempfile
+
+from app.agent.proposal import FileChange
+from app.history.checkpoints import SKIP_DIRS
+
+MAX_READ_CHARS = 12000
+MAX_LIST = 300
+MAX_SEARCH_HITS = 40
+VENV_DIRS = (".venv", "venv")
+
+
+class AgentToolError(RuntimeError):
+    """Erro devolvido ao modelo como observação (não interrompe a sessão)."""
+
+
+class Overlay:
+    def __init__(self, project_root: Path):
+        self.root = Path(project_root).resolve()
+        self.changes: dict[str, str] = {}
+
+    # ----- caminhos -----
+
+    def _rel(self, path: str) -> str:
+        raw = (path or "").strip().replace("\\", "/").lstrip("/")
+        if not raw:
+            raise AgentToolError("Informe 'path' (caminho relativo ao projeto).")
+        target = (self.root / raw).resolve()
+        if target == self.root or self.root not in target.parents:
+            raise AgentToolError(f"Caminho fora do projeto: {path}")
+        rel = target.relative_to(self.root).as_posix()
+        if any(part in SKIP_DIRS for part in Path(rel).parts):
+            raise AgentToolError(f"Caminho em pasta ignorada/protegida: {path}")
+        return rel
+
+    def _disk_files(self):
+        for base, dirs, files in os.walk(self.root):
+            dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS)
+            for name in sorted(files):
+                yield (Path(base) / name).relative_to(self.root).as_posix()
+
+    def exists(self, rel: str) -> bool:
+        return rel in self.changes or (self.root / rel).is_file()
+
+    # ----- ferramentas -----
+
+    def read(self, path: str) -> str:
+        rel = self._rel(path)
+        if rel in self.changes:
+            return self.changes[rel]
+        p = self.root / rel
+        if not p.is_file():
+            raise AgentToolError(f"Arquivo não existe: {rel}")
+        data = p.read_bytes()
+        if b"\x00" in data[:4096]:
+            raise AgentToolError(f"Arquivo binário: {rel}")
+        return data.decode("utf-8", errors="replace")
+
+    def read_for_model(self, path: str) -> str:
+        text = self.read(path)
+        if len(text) > MAX_READ_CHARS:
+            return text[:MAX_READ_CHARS] + f"\n[... cortado: arquivo tem {len(text)} caracteres]"
+        return text
+
+    def list_files(self, subdir: str = "") -> list[str]:
+        prefix = ""
+        if subdir and subdir.strip() not in (".", "/"):
+            prefix = self._rel(subdir).rstrip("/") + "/"
+        names = set(f for f in self._disk_files() if f.startswith(prefix))
+        names |= {f for f in self.changes if f.startswith(prefix)}
+        return sorted(names)
+
+    def search(self, query: str) -> list[str]:
+        q = (query or "").strip()
+        if not q:
+            raise AgentToolError("Informe 'query' (texto a procurar).")
+        needle = q.lower()
+        hits = []
+        for rel in self.list_files():
+            try:
+                text = self.read(rel)
+            except AgentToolError:
+                continue
+            for n, line in enumerate(text.splitlines(), 1):
+                if needle in line.lower():
+                    hits.append(f"{rel}:{n}: {line.strip()[:200]}")
+                    if len(hits) >= MAX_SEARCH_HITS:
+                        return hits
+        return hits
+
+    def write(self, path: str, content: str):
+        rel = self._rel(path)
+        if not isinstance(content, str):
+            raise AgentToolError("'content' precisa ser texto.")
+        self.changes[rel] = content
+        return rel
+
+    def edit(self, path: str, old: str, new: str):
+        rel = self._rel(path)
+        if not old:
+            raise AgentToolError("Informe 'old' (trecho exato a substituir). Para arquivo novo use write_file.")
+        text = self.read(rel)
+        count = text.count(old)
+        if count == 0:
+            raise AgentToolError(
+                f"'old' não encontrado em {rel}. Leia o arquivo de novo e copie o trecho exatamente."
+            )
+        if count > 1:
+            raise AgentToolError(
+                f"'old' aparece {count} vezes em {rel}. Inclua mais linhas para torná-lo único."
+            )
+        self.changes[rel] = text.replace(old, new or "", 1)
+        return rel
+
+    # ----- resultado -----
+
+    def diff(self) -> str:
+        parts = []
+        for rel in sorted(self.changes):
+            p = self.root / rel
+            old = p.read_text(encoding="utf-8", errors="replace") if p.is_file() else ""
+            new = self.changes[rel]
+            if old == new:
+                continue
+            parts.append("".join(difflib.unified_diff(
+                old.splitlines(True), new.splitlines(True),
+                fromfile=f"a/{rel}", tofile=f"b/{rel}",
+            )))
+        return "\n".join(parts)
+
+    def file_changes(self) -> list[FileChange]:
+        out = []
+        for rel in sorted(self.changes):
+            p = self.root / rel
+            old = p.read_text(encoding="utf-8", errors="replace") if p.is_file() else None
+            if old != self.changes[rel]:
+                out.append(FileChange(path=rel, content=self.changes[rel], reason="agente"))
+        return out
+
+    def materialize(self) -> Path:
+        """Cópia temporária do projeto com as edições (para rodar gates).
+
+        Venvs do projeto entram como link simbólico para que os gates usem o
+        mesmo Python. Quem chama deve apagar a pasta (``shutil.rmtree``).
+        """
+        temp = Path(tempfile.mkdtemp(prefix="fabrica-agente-"))
+        dest = temp / self.root.name
+        shutil.copytree(self.root, dest, ignore=shutil.ignore_patterns(*SKIP_DIRS))
+        for venv in VENV_DIRS:
+            src = self.root / venv
+            if src.is_dir():
+                try:
+                    (dest / venv).symlink_to(src, target_is_directory=True)
+                except OSError:
+                    pass
+        for rel, content in self.changes.items():
+            target = dest / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(content, encoding="utf-8")
+        return dest

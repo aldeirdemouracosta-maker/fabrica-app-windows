@@ -17,7 +17,9 @@ from app.ai.task_routing_dialog import TaskRoutingDialog
 from app.ui.theme import STYLE
 from app.core.workspace import WorkspaceManager, WorkspaceError
 from app.agent.service import EngineeringAgent
-from app.agent.proposal import ProposalError
+from app.agent.proposal import ProposalError, ChangeProposal
+from app.agent.overlay import Overlay
+from app.agent.session import AgentSession, AGENT_SCHEMA, gates_on_overlay
 from app.gates.worker import GateWorker
 from app.gates.runner import summarize_results, conclusion_score
 from app.sandbox.status import detect_capabilities
@@ -570,6 +572,7 @@ class MainWindow(QMainWindow):
         lower.addWidget(explorer, 1)
 
         tabs = QTabWidget()
+        self.center_tabs = tabs
 
         self.editor_tabs = EditorTabs()
         self.editor_tabs.save_requested.connect(self._save_editor_document)
@@ -593,6 +596,15 @@ class MainWindow(QMainWindow):
         self.diff_view.setPlainText("Nenhuma alteração proposta.")
         tabs.addTab(self.diff_view, "DIFF")
 
+        self.agent_log = QPlainTextEdit()
+        self.agent_log.setReadOnly(True)
+        self.agent_log.setPlainText(
+            "Agente: escreva o objetivo no campo de mensagem e clique em "
+            "\"Agente: executar objetivo\" ou \"Agente: até ficar verde\".\n"
+            "As edições ficam pendentes até você aplicar o DIFF."
+        )
+        tabs.addTab(self.agent_log, "AGENTE")
+
         self.build_view = QPlainTextEdit()
         self.build_view.setReadOnly(True)
         self.build_view.setPlainText("Nenhum gate executado.")
@@ -605,7 +617,7 @@ class MainWindow(QMainWindow):
     def _assistant_panel(self):
         panel = Panel("▣  ASSISTENTE IA")
         panel.setFixedWidth(330)
-        intro = QLabel("Olá! Sou a Fábrica Intelligence.\nPosso analisar seu projeto, corrigir problemas,\nescrever código e orientar os próximos passos.")
+        intro = QLabel("Agente de programação local.\nEscreva um objetivo abaixo e use os botões do Agente;\nele lê o projeto, edita e roda os testes. Nada é gravado\nsem você aplicar o DIFF.")
         intro.setWordWrap(True)
         intro.setStyleSheet("background:#0b2533;border:1px solid #174c63;border-radius:9px;padding:12px;")
         panel.layout.addWidget(intro)
@@ -616,6 +628,8 @@ class MainWindow(QMainWindow):
             ("Corrigir erros", self.fix_errors),
             ("Gerar interface", self.generate_ui),
             ("Explicar código", self.explain_code),
+            ("Agente: executar objetivo", lambda: self.run_agent(green=False)),
+            ("Agente: até ficar verde", lambda: self.run_agent(green=True)),
         ]
         for i, (name, fn) in enumerate(actions):
             b = QPushButton(name)
@@ -705,13 +719,18 @@ class MainWindow(QMainWindow):
 
     # ----- Execução de IA em segundo plano -----
 
-    def _run_ai(self, label, fn, on_success, show_dialog_on_error=True):
-        """Roda ``fn`` (chamada bloqueante à IA) fora da thread da interface."""
+    def _run_ai(self, label, fn, on_success, show_dialog_on_error=True, on_progress=None):
+        """Roda ``fn`` (chamada bloqueante à IA) fora da thread da interface.
+
+        Com ``on_progress``, ``fn`` recebe a tarefa (``task.report``/``task.cancelled``).
+        """
         if self.ai_task is not None:
             QMessageBox.information(self, "IA", "A IA já está trabalhando. Aguarde ou cancele.")
             return None
         self.log(f"[IA] {label}...")
-        task = BackgroundTask(fn, self)
+        task = BackgroundTask(fn, self, pass_task=on_progress is not None)
+        if on_progress is not None:
+            task.progress.connect(on_progress)
         self.ai_task = task
         self._set_ai_busy(label)
 
@@ -933,6 +952,98 @@ class MainWindow(QMainWindow):
             return
         self.prompt.setText("Melhore a interface mantendo a arquitetura atual e sem remover funcionalidades existentes.")
         self.fix_errors()
+
+    # ----- Agente com ferramentas -----
+
+    def run_agent(self, green: bool):
+        if not self.current_project:
+            QMessageBox.information(self, "Agente", "Abra ou importe um projeto primeiro.")
+            return
+        goal = self.prompt.text().strip()
+        if not goal:
+            if not green:
+                QMessageBox.information(self, "Agente", "Escreva o objetivo no campo de mensagem.")
+                return
+            goal = "Faça todos os gates (compilação e testes) passarem sem remover testes."
+        if self.pending_proposal is not None:
+            answer = QMessageBox.question(
+                self, "Agente", "Há um DIFF pendente. Descartá-lo e iniciar o agente?")
+            if answer != QMessageBox.Yes:
+                return
+            self.pending_proposal = None
+        self.prompt.clear()
+
+        project, stack = self.current_project, self.current_stack
+        ctx_tokens, max_tokens = self.ai_router.context_budget("code")
+        self.agent_log.setPlainText(
+            f"OBJETIVO: {goal}\nModo: {'até ficar verde' if green else 'objetivo'} • "
+            f"contexto {ctx_tokens} tokens\n"
+        )
+        self.center_tabs.setCurrentWidget(self.agent_log)
+        self.chat.appendPlainText(f"Você (agente): {goal}")
+
+        def work(task):
+            confirmed = []
+
+            def chat_fn(prompt):
+                # Confirma API externa uma vez por sessão, não a cada passo.
+                if confirmed:
+                    return self.ai_router.chat_confirmed_external(prompt, task="code", schema=AGENT_SCHEMA)
+                answer = self.external_ai.chat(prompt, task="code", schema=AGENT_SCHEMA)
+                confirmed.append(True)
+                return answer
+
+            session = AgentSession(
+                chat_fn, Overlay(project),
+                gates_fn=gates_on_overlay(stack),
+                context_tokens=ctx_tokens, max_tokens=max_tokens,
+                green_mode=green, on_event=task.report,
+                should_stop=lambda: task.cancelled,
+            )
+            return project, session.run(goal)
+
+        self._run_ai("Agente", work, self._agent_finished, on_progress=self._agent_event)
+
+    def _agent_event(self, event):
+        kind = event.get("type")
+        if kind == "thinking":
+            self.ai_busy_lbl.setText(f"⏳ Agente: pensando (passo {event['step']})…")
+        elif kind == "gates":
+            self.ai_busy_lbl.setText("⏳ Agente: rodando gates…")
+        elif kind == "step":
+            st = event["step"]
+            mark = "✓" if st.ok else "✖"
+            text = f"\n{mark} Passo {st.number}: {st.action} {st.args_preview()}"
+            if st.thought:
+                text += f"\n   💭 {st.thought}"
+            obs = st.observation if len(st.observation) <= 1500 else st.observation[:1500] + " […]"
+            text += "\n   " + obs.replace("\n", "\n   ")
+            self.agent_log.appendPlainText(text)
+            self.log(f"[AGENTE] passo {st.number}: {st.action} {'ok' if st.ok else 'erro'}")
+
+    def _agent_finished(self, result):
+        project, res = result
+        labels = {"finished": "CONCLUÍDO", "max_steps": "LIMITE DE PASSOS",
+                  "cancelled": "CANCELADO", "error": "INTERROMPIDO"}
+        gates = {True: "verdes", False: "com falhas", None: "não executados"}[res.gates_green]
+        self.agent_log.appendPlainText(
+            f"\n=== {labels.get(res.status, res.status)} — {res.summary}\n"
+            f"Gates: {gates} • Arquivos alterados: {len(res.changes)}"
+        )
+        self.log(f"[AGENTE] {res.status}: {res.summary}")
+        if project != self.current_project:
+            self.log("[AGENTE] Resultado descartado: o projeto foi trocado.")
+            return
+        if not res.changes:
+            self.chat.appendPlainText(f"Agente: {res.summary} (nenhuma alteração proposta).")
+            return
+        self.pending_proposal = ChangeProposal(summary=f"Agente: {res.summary}", changes=res.changes)
+        self.diff_view.setPlainText(res.diff)
+        self.center_tabs.setCurrentWidget(self.diff_view)
+        self.chat.appendPlainText(
+            f"Agente: {res.summary}\nGates {gates}. {len(res.changes)} arquivo(s) alterado(s). "
+            "Revise a aba DIFF e use Aplicar DIFF ou Rejeitar DIFF."
+        )
 
     def explain_code(self):
         current_editor = self.editor_tabs.current_editor()

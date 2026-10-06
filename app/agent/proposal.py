@@ -41,8 +41,9 @@ PROPOSAL_SCHEMA = {
     "required": ["summary", "changes"],
 }
 
-def parse_proposal(text: str) -> ChangeProposal:
-    raw = text.strip()
+def extract_json_object(text: str) -> dict:
+    """Extrai um objeto JSON da resposta do modelo (tolera <think>, cercas e texto em volta)."""
+    raw = (text or "").strip()
     # Modelos com raciocínio (ex.: Qwen3, DeepSeek-R1) podem emitir <think>...</think>.
     raw = re.sub(r"<think>.*?</think>", "", raw, flags=re.S | re.I).strip()
 
@@ -58,6 +59,13 @@ def parse_proposal(text: str) -> ChangeProposal:
         data = json.loads(raw)
     except json.JSONDecodeError as e:
         raise ProposalError(f"A IA não retornou JSON válido: {e}") from e
+    if not isinstance(data, dict):
+        raise ProposalError("A resposta precisa ser um objeto JSON.")
+    return data
+
+
+def parse_proposal(text: str) -> ChangeProposal:
+    data = extract_json_object(text)
 
     if not isinstance(data, dict):
         raise ProposalError("A proposta precisa ser um objeto JSON.")

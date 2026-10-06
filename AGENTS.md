@@ -19,6 +19,11 @@ Sem tela (CI/container): `QT_QPA_PLATFORM=offscreen`.
 4. Chamadas de IA externas respeitam o modo de privacidade e passam por redação de segredos.
 5. ZIP importado é sempre validado contra Zip Slip e limites de tamanho.
 
+## Agente (app/agent/session.py)
+- Ciclo planejar → agir → observar; o modelo responde um JSON por passo (AGENT_SCHEMA).
+- Ferramentas: list_files, read_file, search, edit_file, write_file, run_gates, finish.
+- Edições ficam no Overlay (memória) até o usuário aplicar o DIFF; sem comandos livres.
+
 ## Regras de trabalho
 - Mudanças pequenas e incrementais; não reescrever módulos do zero.
 - Funcionalidade e simplicidade acima de estética.

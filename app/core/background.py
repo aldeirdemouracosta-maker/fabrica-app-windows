@@ -17,10 +17,14 @@ from PySide6.QtCore import QObject, QThread, Qt, Signal, Slot
 class BackgroundTask(QObject):
     succeeded = Signal(object)
     failed = Signal(object)
+    progress = Signal(object)
 
-    def __init__(self, fn, parent=None):
+    def __init__(self, fn, parent=None, pass_task: bool = False):
+        """``pass_task=True`` chama ``fn(task)`` para que ela possa usar
+        ``task.report(...)`` e ``task.cancelled``."""
         super().__init__(parent)
         self._fn = fn
+        self._pass_task = pass_task
         self._cancelled = threading.Event()
         self._thread = threading.Thread(target=self._run, daemon=True)
 
@@ -35,6 +39,11 @@ class BackgroundTask(QObject):
     def cancelled(self) -> bool:
         return self._cancelled.is_set()
 
+    def report(self, event):
+        """Envia um evento de progresso para a thread da UI."""
+        if not self.cancelled:
+            self.progress.emit(event)
+
     def is_running(self) -> bool:
         return self._thread.is_alive()
 
@@ -43,7 +52,7 @@ class BackgroundTask(QObject):
 
     def _run(self):
         try:
-            result = self._fn()
+            result = self._fn(self) if self._pass_task else self._fn()
         except BaseException as e:  # noqa: BLE001 - repassado à UI
             if not self.cancelled:
                 self.failed.emit(e)

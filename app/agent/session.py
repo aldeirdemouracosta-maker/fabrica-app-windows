@@ -1,0 +1,307 @@
+"""Agente com ferramentas: ciclo planejar → agir → observar (tipo Codex, IA local).
+
+A cada passo o modelo responde UM objeto JSON (forçado por JSON schema)
+escolhendo uma ação. O Fábrica executa a ação e devolve o resultado no
+próximo prompt. Edições ficam no ``Overlay`` (memória) até o usuário aprovar
+o diff final; o agente não roda comandos livres, só os gates do app.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+import json
+import shutil
+from typing import Callable
+
+from app.agent.overlay import Overlay, AgentToolError
+from app.agent.proposal import ProposalError, extract_json_object
+
+ACTIONS = ("list_files", "read_file", "search", "edit_file", "write_file", "run_gates", "finish")
+
+AGENT_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "thought": {"type": "string"},
+        "action": {"type": "string", "enum": list(ACTIONS)},
+        "path": {"type": "string"},
+        "query": {"type": "string"},
+        "old": {"type": "string"},
+        "new": {"type": "string"},
+        "content": {"type": "string"},
+        "summary": {"type": "string"},
+    },
+    "required": ["thought", "action"],
+}
+
+INSTRUCTIONS = """Você é o agente de programação do Fábrica, trabalhando num projeto local.
+Cumpra o OBJETIVO usando ferramentas, um passo por vez.
+
+Responda SEMPRE com um único objeto JSON:
+{"thought": "raciocínio curto", "action": "<ação>", ...campos da ação}
+
+Ações:
+- list_files  {"path": "pasta opcional"}            lista arquivos
+- read_file   {"path": "arq"}                        lê um arquivo
+- search      {"query": "texto"}                     procura texto no projeto
+- edit_file   {"path": "arq", "old": "trecho exato", "new": "novo trecho"}
+              troca UM trecho; copie "old" exatamente como está no arquivo
+- write_file  {"path": "arq", "content": "conteúdo completo"}   cria/substitui arquivo
+- run_gates   {}                                     roda compilação/testes reais
+- finish      {"summary": "o que foi feito"}         encerra
+
+Regras:
+- Leia um arquivo antes de editá-lo. Prefira edit_file a write_file em arquivos existentes.
+- Caminhos são relativos ao projeto. Não há acesso a rede nem a comandos de terminal.
+- Suas edições só serão gravadas se o usuário aprovar o diff no final.
+- Depois de alterar código, use run_gates para verificar. Nunca afirme que testes passaram sem rodar.
+- Seja objetivo: não repita a mesma ação com os mesmos argumentos.
+"""
+
+GREEN_RULE = """
+MODO "CORRIGIR ATÉ FICAR VERDE": o objetivo só está cumprido quando run_gates
+não tiver nenhum FAIL/ERROR depois da sua última edição. finish antes disso é recusado.
+"""
+
+CHARS_PER_TOKEN = 3
+MAX_BAD_REPLIES = 3
+MAX_REPEATS = 3
+
+
+@dataclass
+class AgentStep:
+    number: int
+    thought: str
+    action: str
+    args: dict
+    observation: str
+    ok: bool = True
+
+    def args_preview(self) -> str:
+        shown = {}
+        for k, v in self.args.items():
+            v = str(v)
+            shown[k] = v if len(v) <= 120 else v[:120] + f"… ({len(v)} caracteres)"
+        return json.dumps(shown, ensure_ascii=False) if shown else ""
+
+
+@dataclass
+class AgentResult:
+    status: str               # finished | max_steps | cancelled | error
+    summary: str
+    steps: list[AgentStep] = field(default_factory=list)
+    diff: str = ""
+    changes: list = field(default_factory=list)
+    gates_green: bool | None = None
+
+
+class AgentSession:
+    def __init__(
+        self,
+        chat_fn: Callable[[str], str],
+        overlay: Overlay,
+        gates_fn: Callable[[Overlay], tuple[bool, str]] | None = None,
+        context_tokens: int = 8192,
+        max_tokens: int = 2048,
+        max_steps: int = 25,
+        green_mode: bool = False,
+        on_event: Callable[[dict], None] | None = None,
+        should_stop: Callable[[], bool] | None = None,
+    ):
+        self.chat_fn = chat_fn
+        self.overlay = overlay
+        self.gates_fn = gates_fn
+        self.max_steps = max_steps
+        self.green_mode = green_mode and gates_fn is not None
+        self.on_event = on_event or (lambda e: None)
+        self.should_stop = should_stop or (lambda: False)
+        self.prompt_budget = max(4000, (context_tokens - max_tokens - 256) * CHARS_PER_TOKEN)
+        self.steps: list[AgentStep] = []
+        self.last_gates_green: bool | None = None
+        self.edited_since_gates = False
+
+    # ----- ciclo principal -----
+
+    def run(self, goal: str) -> AgentResult:
+        self.goal = goal.strip()
+        status, summary = "max_steps", f"Limite de {self.max_steps} passos atingido."
+        bad_replies = 0
+
+        if self.green_mode:
+            self._record("Verificar o estado atual dos testes.", "run_gates", {}, *self._run_gates())
+
+        for n in range(1, self.max_steps + 1):
+            if self.should_stop():
+                status, summary = "cancelled", "Cancelado pelo usuário."
+                break
+            self.on_event({"type": "thinking", "step": n})
+            raw = self.chat_fn(self._build_prompt())
+            if self.should_stop():
+                status, summary = "cancelled", "Cancelado pelo usuário."
+                break
+            try:
+                decision = self._parse(raw)
+            except ProposalError as e:
+                bad_replies += 1
+                self._record("", "resposta_invalida", {}, f"Resposta recusada: {e}. Responda só o JSON.", ok=False)
+                if bad_replies >= MAX_BAD_REPLIES:
+                    status, summary = "error", "O modelo devolveu respostas inválidas repetidamente."
+                    break
+                continue
+            bad_replies = 0
+
+            action = decision["action"]
+            args = {k: v for k, v in decision.items() if k not in ("thought", "action")}
+            if self._is_repeating(action, args):
+                self._record(decision.get("thought", ""), action, args,
+                             "Ação repetida várias vezes sem progresso.", ok=False)
+                status, summary = "error", "O agente entrou em repetição e foi interrompido."
+                break
+
+            if action == "finish":
+                refusal = self._finish_refusal()
+                if refusal:
+                    self._record(decision.get("thought", ""), action, args, refusal, ok=False)
+                    continue
+                summary = str(args.get("summary") or "Concluído.")
+                self._record(decision.get("thought", ""), action, args, "Sessão encerrada pelo agente.")
+                status = "finished"
+                break
+
+            observation, ok = self._execute(action, args)
+            self._record(decision.get("thought", ""), action, args, observation, ok=ok)
+
+        return AgentResult(
+            status=status,
+            summary=summary,
+            steps=self.steps,
+            diff=self.overlay.diff(),
+            changes=self.overlay.file_changes(),
+            gates_green=self.last_gates_green,
+        )
+
+    # ----- ações -----
+
+    def _execute(self, action: str, args: dict) -> tuple[str, bool]:
+        try:
+            if action == "list_files":
+                files = self.overlay.list_files(str(args.get("path") or ""))
+                if not files:
+                    return "Nenhum arquivo.", True
+                extra = f"\n[... mais {len(files) - 300} arquivos]" if len(files) > 300 else ""
+                return "\n".join(files[:300]) + extra, True
+            if action == "read_file":
+                return self.overlay.read_for_model(str(args.get("path", ""))), True
+            if action == "search":
+                hits = self.overlay.search(str(args.get("query", "")))
+                return "\n".join(hits) if hits else "Nenhuma ocorrência.", True
+            if action == "edit_file":
+                rel = self.overlay.edit(str(args.get("path", "")), str(args.get("old", "")), str(args.get("new", "")))
+                self.edited_since_gates = True
+                return f"Editado (pendente de aprovação): {rel}", True
+            if action == "write_file":
+                rel = self.overlay.write(str(args.get("path", "")), args.get("content", ""))
+                self.edited_since_gates = True
+                return f"Arquivo gravado (pendente de aprovação): {rel}", True
+            if action == "run_gates":
+                return self._run_gates()
+        except AgentToolError as e:
+            return f"ERRO: {e}", False
+        return f"ERRO: ação desconhecida '{action}'.", False
+
+    def _run_gates(self) -> tuple[str, bool]:
+        if self.gates_fn is None:
+            return "Gates indisponíveis nesta sessão.", False
+        self.on_event({"type": "gates"})
+        green, text = self.gates_fn(self.overlay)
+        self.last_gates_green = green
+        self.edited_since_gates = False
+        return text, green
+
+    def _finish_refusal(self) -> str:
+        if not self.green_mode:
+            return ""
+        if self.edited_since_gates:
+            return "Recusado: houve edições depois do último run_gates. Rode run_gates antes de finish."
+        if not self.last_gates_green:
+            return "Recusado: os gates ainda têm FAIL/ERROR. Corrija e rode run_gates."
+        return ""
+
+    # ----- prompt e histórico -----
+
+    def _record(self, thought, action, args, observation, ok=True):
+        step = AgentStep(len(self.steps) + 1, thought or "", action, args, observation, ok)
+        self.steps.append(step)
+        self.on_event({"type": "step", "step": step})
+
+    def _is_repeating(self, action: str, args: dict) -> bool:
+        if action in ("run_gates", "finish"):
+            return False
+        same = 0
+        for s in reversed(self.steps):
+            if s.action == action and s.args == args:
+                same += 1
+            else:
+                break
+        return same >= MAX_REPEATS - 1
+
+    def _parse(self, raw: str) -> dict:
+        data = extract_json_object(raw)
+        action = str(data.get("action", "")).strip()
+        if action not in ACTIONS:
+            raise ProposalError(f"ação inválida '{action}'; use uma de {', '.join(ACTIONS)}")
+        data["action"] = action
+        return data
+
+    def _build_prompt(self) -> str:
+        header = INSTRUCTIONS + (GREEN_RULE if self.green_mode else "")
+        header += f"\nOBJETIVO:\n{self.goal}\n"
+        files = self.overlay.list_files()
+        header += f"\nARQUIVOS DO PROJETO ({len(files)}):\n" + "\n".join(files[:150])
+        if len(files) > 150:
+            header += f"\n[... mais {len(files) - 150}]"
+        header += "\n\nHISTÓRICO:\n"
+        footer = "\n\nResponda agora com o JSON do próximo passo."
+
+        budget = self.prompt_budget - len(header) - len(footer)
+        rendered = []
+        for age, step in enumerate(reversed(self.steps)):
+            cap = 6000 if age < 2 else 1500
+            obs = step.observation
+            if len(obs) > cap:
+                obs = obs[:cap] + f"\n[... resultado cortado, {len(step.observation)} caracteres]"
+            full = (f"### Passo {step.number}\nPensamento: {step.thought}\n"
+                    f"Ação: {step.action} {step.args_preview()}\nResultado:\n{obs}\n")
+            short = f"Passo {step.number}: {step.action} {step.args_preview()[:150]} (resultado omitido)\n"
+            if budget - len(full) > 0:
+                rendered.append(full)
+                budget -= len(full)
+            elif budget - len(short) > 0:
+                rendered.append(short)
+                budget -= len(short)
+            else:
+                break
+        history = "".join(reversed(rendered)) if rendered else "(nenhum passo ainda)\n"
+        return header + history + footer
+
+
+def gates_on_overlay(stack: str, timeout_s: int = 90):
+    """Cria a função de gates do agente: roda os gates numa cópia com as edições."""
+    from app.gates.runner import GateRunner, summarize_results
+
+    def run(overlay: Overlay) -> tuple[bool, str]:
+        temp_project = overlay.materialize()
+        try:
+            results = GateRunner(timeout_s=timeout_s).run_all(temp_project, stack)
+        finally:
+            shutil.rmtree(temp_project.parent, ignore_errors=True)
+        summary = summarize_results(results)
+        green = summary.get("FAIL", 0) == 0 and summary.get("ERROR", 0) == 0
+        lines = [f"Gates: {summary.get('PASS', 0)} PASS, {summary.get('FAIL', 0)} FAIL, "
+                 f"{summary.get('ERROR', 0)} ERROR, {summary.get('SKIP', 0)} SKIP"]
+        for r in results:
+            lines.append(f"- {r.name}: {r.status}")
+        for r in results:
+            if r.status in ("FAIL", "ERROR") and r.output:
+                lines.append(f"\n--- saída de {r.name} (final) ---\n{r.output[-2500:]}")
+        return green, "\n".join(lines)
+
+    return run

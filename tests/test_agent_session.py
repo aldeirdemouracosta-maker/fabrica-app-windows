@@ -1,0 +1,120 @@
+import json
+
+import pytest
+
+from app.agent.overlay import Overlay, AgentToolError
+from app.agent.session import AgentSession, gates_on_overlay
+
+
+def scripted(*replies):
+    """Modelo falso: devolve as respostas em ordem e guarda os prompts."""
+    queue = [r if isinstance(r, str) else json.dumps(r) for r in replies]
+    prompts = []
+
+    def chat(prompt):
+        prompts.append(prompt)
+        return queue.pop(0) if len(queue) > 1 else queue[0]
+
+    chat.prompts = prompts
+    return chat
+
+
+@pytest.fixture
+def project(tmp_path):
+    root = tmp_path / "proj"
+    (root / "tests").mkdir(parents=True)
+    (root / "calc.py").write_text("def add(a, b):\n    return a - b\n")
+    (root / "tests" / "test_calc.py").write_text(
+        "import sys, pathlib\nsys.path.insert(0, str(pathlib.Path(__file__).parents[1]))\n"
+        "from calc import add\n\ndef test_add():\n    assert add(2, 2) == 4\n"
+    )
+    return root
+
+
+def test_green_mode_fixes_bug_without_touching_disk(project):
+    chat = scripted(
+        {"thought": "ver o código", "action": "read_file", "path": "calc.py"},
+        {"thought": "corrigir", "action": "edit_file", "path": "calc.py",
+         "old": "return a - b", "new": "return a + b"},
+        {"thought": "testar", "action": "run_gates"},
+        {"thought": "pronto", "action": "finish", "summary": "soma corrigida"},
+    )
+    session = AgentSession(chat, Overlay(project), gates_fn=gates_on_overlay("Python", 60),
+                           green_mode=True)
+    result = session.run("Faça os testes passarem.")
+
+    assert result.status == "finished"
+    assert result.summary == "soma corrigida"
+    assert result.gates_green is True
+    assert result.steps[0].action == "run_gates" and result.steps[0].ok is False  # começou vermelho
+    assert "+    return a + b" in result.diff
+    assert [c.path for c in result.changes] == ["calc.py"]
+    assert "a - b" in (project / "calc.py").read_text()  # nada gravado sem aprovação
+    assert "FAIL" in chat.prompts[0]  # o modelo viu a falha inicial
+
+
+def test_finish_refused_while_red_in_green_mode(project):
+    chat = scripted({"thought": "acho que acabou", "action": "finish", "summary": "x"})
+    session = AgentSession(chat, Overlay(project), gates_fn=gates_on_overlay("Python", 60),
+                           green_mode=True, max_steps=2)
+    result = session.run("Faça os testes passarem.")
+    assert result.status == "max_steps"
+    assert "Recusado" in result.steps[1].observation
+
+
+def test_invalid_replies_stop_session(project):
+    result = AgentSession(scripted("não sou json"), Overlay(project)).run("x")
+    assert result.status == "error"
+    assert len(result.steps) == 3
+
+
+def test_tool_errors_are_observations_not_crashes(project):
+    chat = scripted(
+        {"thought": "", "action": "edit_file", "path": "calc.py", "old": "inexistente", "new": "x"},
+        {"thought": "", "action": "read_file", "path": "../fora.txt"},
+        {"thought": "", "action": "finish", "summary": "ok"},
+    )
+    result = AgentSession(chat, Overlay(project)).run("x")
+    assert result.status == "finished"
+    assert "não encontrado" in result.steps[0].observation
+    assert "fora do projeto" in result.steps[1].observation
+    assert result.changes == []
+
+
+def test_repetition_is_stopped(project):
+    chat = scripted({"thought": "", "action": "read_file", "path": "calc.py"})
+    result = AgentSession(chat, Overlay(project), max_steps=10).run("x")
+    assert result.status == "error"
+    assert len(result.steps) == 3
+
+
+def test_cancel_stops_before_next_step(project):
+    calls = []
+    session = AgentSession(scripted({"thought": "", "action": "list_files"}), Overlay(project),
+                           should_stop=lambda: len(calls) > 0,
+                           on_event=lambda e: calls.append(e) if e["type"] == "step" else None)
+    result = session.run("x")
+    assert result.status == "cancelled"
+    assert len(result.steps) == 1
+
+
+def test_prompt_stays_within_context_budget(project):
+    (project / "big.py").write_text("x = 1\n" * 5000)
+    reads = [{"thought": "", "action": "read_file", "path": p}
+             for p in ("big.py", "calc.py", "big.py", "tests/test_calc.py", "big.py")]
+    chat = scripted(*reads, {"thought": "", "action": "finish", "summary": "ok"})
+    session = AgentSession(chat, Overlay(project), context_tokens=4096, max_tokens=1024)
+    session.run("x")
+    assert max(len(p) for p in chat.prompts) <= (4096 - 1024) * 3
+
+
+def test_overlay_edit_rules_and_new_files(project):
+    ov = Overlay(project)
+    with pytest.raises(AgentToolError):
+        ov.edit("calc.py", "a", "z")  # "a" aparece várias vezes
+    ov.write("pkg/novo.py", "print('oi')\n")
+    assert "pkg/novo.py" in ov.list_files()
+    assert ov.search("print('oi')") == ["pkg/novo.py:1: print('oi')"]
+    with pytest.raises(AgentToolError):
+        ov.write(".git/config", "x")
+    assert not (project / "pkg").exists()

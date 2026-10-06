@@ -46,11 +46,11 @@ Transformar o Fábrica num agente de programação **tipo Codex / Claude Code co
 - [x] Checkpoint automático antes de aplicar alterações da IA (a sessão do agente da Etapa 6 usa o mesmo mecanismo)
 
 ## Etapa 6 — Agente com ferramentas (núcleo "tipo Codex")
-- [ ] Protocolo de ferramentas: listar/ler/buscar arquivos, editar trecho, rodar gates
-- [ ] Ciclo planejar → agir → observar, com limite de passos e cancelamento
-- [ ] Edições ficam pendentes até aprovação (diff), com rollback da sessão
-- [ ] Painel mostrando cada passo do agente em tempo real
-- [ ] Modo "corrigir até ficar verde" usando os gates
+- [x] Protocolo de ferramentas: listar/ler/buscar arquivos, editar trecho, rodar gates
+- [x] Ciclo planejar → agir → observar, com limite de passos e cancelamento
+- [x] Edições ficam pendentes até aprovação (diff), com rollback da sessão
+- [x] Painel mostrando cada passo do agente em tempo real
+- [x] Modo "corrigir até ficar verde" usando os gates
 
 ## Etapa 7 — Limpeza estrutural
 - [ ] Dividir `main_window.py`; consolidar módulos duplicados (benchmark, advisors)

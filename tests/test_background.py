@@ -88,3 +88,20 @@ def test_confirmer_asks_on_main_thread_from_background(qapp):
 def test_confirmer_direct_call_on_main_thread(qapp):
     confirmer = MainThreadConfirmer(lambda r: True)
     assert confirmer("x") is True
+
+
+def test_progress_events_reach_main_thread(qapp):
+    events, done = [], []
+
+    def work(task):
+        for i in range(3):
+            task.report(i)
+        return "fim"
+
+    task = BackgroundTask(work, pass_task=True)
+    task.progress.connect(events.append)
+    task.succeeded.connect(done.append)
+    task.start()
+    assert _wait(qapp, lambda: done)
+    qapp.processEvents()
+    assert events == [0, 1, 2]
