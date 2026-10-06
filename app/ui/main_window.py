@@ -52,6 +52,7 @@ from app.windows.validator import WindowsValidator
 from app.support.dialog import SupportDialog
 from app.editor.document import EditorError, save_document
 from app.core.background import BackgroundTask, MainThreadConfirmer
+from app.core.paths import AppPaths, default_paths, migrate_legacy_config
 import requests
 
 class Panel(QFrame):
@@ -66,7 +67,7 @@ class Panel(QFrame):
             self.layout.addWidget(lbl)
 
 class MainWindow(QMainWindow):
-    def __init__(self):
+    def __init__(self, paths: AppPaths | None = None):
         super().__init__()
         self.setWindowTitle(f"FÁBRICA - APP {APP_VERSION} — Local AI Software Engineering")
         self.resize(1600, 920)
@@ -74,22 +75,26 @@ class MainWindow(QMainWindow):
         self.setStyleSheet(STYLE)
         app_root = Path(__file__).resolve().parents[2]
         self.app_root = app_root
-        self.session_store = SessionStore(app_root / 'config' / 'session.json')
-        self.session_logger = SessionLogger(app_root / 'logs')
-        self.onboarding_state = OnboardingState(app_root / 'config' / 'onboarding.json')
-        self.profile_manager = ProfileManager(app_root / 'config' / 'ai_profiles.json')
+        self.paths = (paths or default_paths()).ensure()
+        migrated = migrate_legacy_config(app_root / 'config', self.paths)
+        cfg = self.paths.config
+        logs = self.paths.logs_dir
+        self.session_store = SessionStore(cfg('session.json'))
+        self.session_logger = SessionLogger(logs)
+        self.onboarding_state = OnboardingState(cfg('onboarding.json'))
+        self.profile_manager = ProfileManager(cfg('ai_profiles.json'))
         self.profile_manager.ensure_defaults()
-        self.task_routing_manager = TaskRoutingManager(app_root / 'config' / 'task_routes.json')
-        self.task_policy_manager = TaskPolicyManager(app_root / 'config' / 'task_policies.json')
+        self.task_routing_manager = TaskRoutingManager(cfg('task_routes.json'))
+        self.task_policy_manager = TaskPolicyManager(cfg('task_policies.json'))
         self.budget_manager = BudgetManager(
-            app_root / 'config' / 'api_budget.json',
-            app_root / 'logs' / 'api_spend.json'
+            cfg('api_budget.json'),
+            logs / 'api_spend.json'
         )
-        self.ai_audit_logger = AIAuditLogger(app_root / 'logs' / 'ai_audit.json')
-        self.global_ai_mode_manager = GlobalAIModeManager(app_root / 'config' / 'global_ai_mode.json')
+        self.ai_audit_logger = AIAuditLogger(logs / 'ai_audit.json')
+        self.global_ai_mode_manager = GlobalAIModeManager(cfg('global_ai_mode.json'))
         self.project_privacy_store = ProjectPrivacyStore()
-        self.config_health_checker = ConfigHealthChecker(app_root / 'config')
-        self.crash_marker = CrashMarker(app_root / 'logs' / 'run_state.json')
+        self.config_health_checker = ConfigHealthChecker(self.paths.config_dir)
+        self.crash_marker = CrashMarker(logs / 'run_state.json')
         self.previous_unclean_exit = self.crash_marker.previous_unclean_exit()
         self.crash_marker.mark_start()
         self.ai_router = AIRouter(
@@ -111,7 +116,7 @@ class MainWindow(QMainWindow):
         self.ai_action_widgets = []
         self.agent = EngineeringAgent(self.ai, self.external_ai)
         self.current_project = None
-        self.workspace = WorkspaceManager(app_root / 'workspace')
+        self.workspace = WorkspaceManager(self.paths.workspace_dir)
         self.pending_proposal = None
         self.last_transaction_id = None
         self.gate_thread = None
@@ -143,6 +148,9 @@ class MainWindow(QMainWindow):
         self._show_onboarding_if_needed()
         self._warn_previous_unclean_exit()
         self.log(f"[INFO] {APP_NAME} {APP_VERSION} iniciado.")
+        self.log(f"[INFO] Configurações: {self.paths.config_dir} • Dados: {self.paths.data_dir}")
+        if migrated:
+            self.log(f"[INFO] Configurações migradas da pasta antiga: {', '.join(migrated)}")
 
     def _topbar(self):
         row = QHBoxLayout()
@@ -356,7 +364,7 @@ class MainWindow(QMainWindow):
         dlg = InferenceBenchmarkDialog(
             self.ai_router,
             self.task_routing_manager,
-            self.app_root / "config" / "inference_benchmarks.json",
+            self.paths.config("inference_benchmarks.json"),
             self
         )
         dlg.exec()
@@ -434,7 +442,7 @@ class MainWindow(QMainWindow):
         )
 
     def open_support_dialog(self):
-        dlg = SupportDialog(self.app_root, self)
+        dlg = SupportDialog(self.app_root, self.paths, self)
         dlg.exec()
 
     def _center(self):
@@ -505,7 +513,8 @@ class MainWindow(QMainWindow):
             "✓ Timeout + cancelamento manual\n"
             "✓ shell=False\n"
             f"{job_line}\n"
-            "⚠ Rede: não bloqueada no SO"
+            + ("✓ Rede bloqueada nos gates" if caps.network_block
+               else "⚠ Rede: não bloqueada (instale bubblewrap: sudo apt install bubblewrap)")
         )
         self.sandbox_details.setWordWrap(True)
         sandbox.layout.addWidget(self.sandbox_details)

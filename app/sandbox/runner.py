@@ -13,6 +13,7 @@ import time
 import psutil
 
 from app.sandbox.windows_job import WindowsJobObject, JobObjectUnavailable
+from app.sandbox.network import network_isolation_prefix
 
 
 @dataclass
@@ -21,7 +22,7 @@ class SandboxPolicy:
     memory_limit_mb: int | None = 768
     copy_project: bool = True
     preserve_temp: bool = False
-    network_policy: str = "not_enforced"
+    network_policy: str = "not_enforced"   # "block" = sem rede, se o SO permitir
     allow_project_write: bool = True
     use_windows_job_object: bool = True
 
@@ -127,10 +128,18 @@ class SandboxRunner:
         killed = 0
         memory_limit_enforced = False
         isolation = ["temporary-copy", "process-tree"]
+        exec_command = list(command)
+        network_enforced = False
+        if self.policy.network_policy == "block":
+            prefix = network_isolation_prefix()
+            if prefix:
+                exec_command = prefix + exec_command
+                network_enforced = True
+                isolation.append("no-network")
 
         try:
             proc = subprocess.Popen(
-                command,
+                exec_command,
                 cwd=cwd,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
@@ -199,7 +208,7 @@ class SandboxRunner:
                 cancelled=cancelled,
                 killed_processes=killed,
                 isolation_level="+".join(isolation),
-                network_enforced=False,
+                network_enforced=network_enforced,
                 memory_limit_enforced=memory_limit_enforced,
             )
         finally:
@@ -241,6 +250,7 @@ class SandboxRunner:
             "LOCALAPPDATA", "APPDATA", "PROGRAMFILES",
             "PROGRAMFILES(X86)", "PROGRAMDATA",
             "PYTHONPATH", "PYTHONHOME",
+            "HOME", "LANG", "LC_ALL", "USER", "LOGNAME",
         ]
         env = {k: src[k] for k in keep if k in src}
         env["PYTHONUNBUFFERED"] = "1"

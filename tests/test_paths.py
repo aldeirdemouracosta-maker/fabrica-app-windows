@@ -1,0 +1,42 @@
+from pathlib import Path
+
+from app.core.paths import default_paths, migrate_legacy_config, AppPaths
+
+
+def test_xdg_paths(tmp_path):
+    env = {"HOME": str(tmp_path), "XDG_CONFIG_HOME": str(tmp_path / "c"), "XDG_DATA_HOME": str(tmp_path / "d")}
+    p = default_paths(env)
+    assert p.config_dir == tmp_path / "c" / "fabrica"
+    assert p.data_dir == tmp_path / "d" / "fabrica"
+    assert p.logs_dir == tmp_path / "d" / "fabrica" / "logs"
+
+
+def test_xdg_defaults_under_home(tmp_path):
+    p = default_paths({"HOME": str(tmp_path)})
+    assert p.config_dir == tmp_path / ".config" / "fabrica"
+    assert p.workspace_dir == tmp_path / ".local" / "share" / "fabrica" / "workspace"
+
+
+def test_portable_mode(tmp_path):
+    p = default_paths({"HOME": "/nada", "FABRICA_HOME": str(tmp_path)})
+    assert p.config_dir == tmp_path / "config"
+
+
+def test_migration_copies_once_without_overwriting_or_deleting(tmp_path):
+    legacy = tmp_path / "old"
+    legacy.mkdir()
+    (legacy / "ai_profiles.json").write_text("antigo", encoding="utf-8")
+    (legacy / "session.json").write_text("antigo", encoding="utf-8")
+    (legacy / "app.json").write_text("exemplo", encoding="utf-8")
+    paths = AppPaths(tmp_path / "cfg", tmp_path / "data")
+    paths.config_dir.mkdir()
+    (paths.config_dir / "session.json").write_text("novo", encoding="utf-8")
+
+    copied = migrate_legacy_config(legacy, paths)
+    assert copied == ["ai_profiles.json"]
+    assert (paths.config_dir / "session.json").read_text() == "novo"
+    assert not (paths.config_dir / "app.json").exists()
+    assert (legacy / "ai_profiles.json").exists()  # nada é apagado
+
+    (legacy / "task_routes.json").write_text("x", encoding="utf-8")
+    assert migrate_legacy_config(legacy, paths) == []  # só uma vez

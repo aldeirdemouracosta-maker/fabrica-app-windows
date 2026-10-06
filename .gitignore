@@ -12,6 +12,5 @@ dist/
 # Estado gerado em tempo de execução (não versionar)
 logs/
 workspace/
-config/*
-!config/app.json
+config/
 validation/reports/

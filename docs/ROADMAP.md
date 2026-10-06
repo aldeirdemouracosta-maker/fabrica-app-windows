@@ -36,9 +36,9 @@ Transformar o Fábrica num agente de programação **tipo Codex / Claude Code co
 - [x] Saída estruturada (JSON schema) quando o servidor suportar; nova tentativa se vier inválida
 
 ## Etapa 4 — Linux
-- [ ] Configs/logs em diretórios de usuário (XDG)
-- [ ] Gates usam o Python/venv do projeto, não `sys.executable`
-- [ ] Bloqueio de rede real nos gates quando disponível
+- [x] Configs/logs em diretórios de usuário (XDG)
+- [x] Gates usam o Python/venv do projeto, não `sys.executable`
+- [x] Bloqueio de rede real nos gates quando disponível
 - [ ] Código específico de Windows isolado em `packaging/windows/`
 
 ## Etapa 5 — Checkpoints restauráveis

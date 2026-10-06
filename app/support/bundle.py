@@ -54,8 +54,19 @@ class SupportBundleBuilder:
     - arquivos de configuração sensíveis.
     """
 
-    def __init__(self, app_root: Path):
+    def __init__(self, app_root: Path, config_dir: Path | None = None, logs_dir: Path | None = None):
         self.root = Path(app_root).resolve()
+        # Configurações e logs ficam fora do código (ver app/core/paths.py);
+        # no pacote continuam com os prefixos "config/" e "logs/".
+        self.config_dir = Path(config_dir) if config_dir else self.root / "config"
+        self.logs_dir = Path(logs_dir) if logs_dir else self.root / "logs"
+
+    def _source(self, rel: str) -> tuple[Path, str]:
+        if rel.startswith("config/"):
+            return self.config_dir, rel[len("config/"):]
+        if rel.startswith("logs/"):
+            return self.logs_dir, rel[len("logs/"):]
+        return self.root, rel
 
     def system_summary(self):
         return {
@@ -80,22 +91,25 @@ class SupportBundleBuilder:
             added += 1
 
             for rel in sorted(SAFE_TEXT_FILES):
-                p = self.root / rel
+                base, sub = self._source(rel)
+                p = base / sub
                 if p.exists() and p.is_file():
                     z.write(p, rel)
                     added += 1
 
             for pattern in SAFE_JSON_GLOBS:
-                for p in sorted(self.root.glob(pattern)):
+                base, sub = self._source(pattern)
+                prefix = pattern[: len(pattern) - len(sub)]
+                for p in sorted(base.glob(sub)):
                     if not p.is_file():
                         continue
                     if p.name in EXCLUDED_NAMES:
                         continue
                     try:
-                        rel = p.relative_to(self.root)
+                        rel = prefix + p.relative_to(base).as_posix()
                     except ValueError:
                         continue
-                    z.write(p, str(rel))
+                    z.write(p, rel)
                     added += 1
 
             # release metadata + app version are safe/useful

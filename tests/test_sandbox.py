@@ -64,5 +64,5 @@ def test_capabilities_are_truthful():
     assert caps.process_tree_control is True
     assert caps.temp_project_copy is True
     assert caps.shell_disabled is True
-    assert caps.network_block is False
+    assert isinstance(caps.network_block, bool)
     assert caps.appcontainer is False
