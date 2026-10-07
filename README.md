@@ -70,7 +70,8 @@ pytest -q                # testes (sem tela: QT_QPA_PLATFORM=offscreen)
    - **▶ Agente: executar objetivo** — ex.: "adicione validação de e-mail no cadastro";
    - **✔ Agente: corrigir até os testes passarem** — roda os testes, corrige e repete até ficarem verdes
      (com o campo vazio, o objetivo é "fazer os testes passarem").
-4. Acompanhe cada passo na aba **AGENTE** (pensamento → ação → resultado). **Cancelar IA** interrompe.
+4. Acompanhe cada passo na aba **AGENTE** (pensamento → ação → resultado). **Cancelar IA** interrompe
+   a geração no servidor na hora.
 5. No fim, revise a aba **DIFF** e clique **Aplicar DIFF** ou **Rejeitar DIFF**.
 
 Outras funções:
@@ -78,7 +79,7 @@ Outras funções:
 | Onde | O que faz |
 |---|---|
 | Analisar projeto / Explicar código | Análise e explicação pela IA, sem alterar arquivos |
-| Chat (Enter no campo de mensagem) | Conversa livre com a IA |
+| Chat (Enter no campo de mensagem) | Conversa livre com a IA; a resposta aparece aos poucos (streaming) |
 | Editor | Abas, busca, salvar (com checkpoint); botão IA chama o agente para o arquivo aberto |
 | Executar gates | Compilação e testes reais do projeto (pytest, npm test, cargo check, go test…) |
 | **Histórico** | Checkpoints do projeto; **Restaurar** volta a qualquer um (e pode ser desfeito) |
@@ -123,12 +124,12 @@ acesso fora da pasta do projeto.
 
 ## Estado do projeto (outubro de 2026)
 
-**Funciona e tem testes automatizados** (`pytest`, 152 testes):
+**Funciona e tem testes automatizados** (`pytest`, 157 testes):
 agente com ferramentas e modo "até ficar verde"; integração com servidores
 compatíveis com OpenAI e Ollama (contexto real, modelo automático, JSON schema
 com fallback); interface que não trava durante chamadas de IA; gates com Python
 do projeto e rede bloqueada; checkpoints restauráveis; busca de melhorias;
-instalação no Ubuntu.
+instalação no Ubuntu; respostas em streaming com cancelamento real.
 
 **Ainda não validado em condições reais:**
 - o agente com um LLM de verdade (os testes usam um modelo simulado; a qualidade
@@ -137,9 +138,8 @@ instalação no Ubuntu.
   desenvolvimento; PyPI e `git ls-remote` foram testados ao vivo);
 - scripts de Windows depois da reorganização (ver `packaging/windows/README.md`).
 
-**Próximos passos** (detalhes em [`docs/ROADMAP.md`](docs/ROADMAP.md)):
-respostas em streaming no chat e no agente; busca de projetos parecidos no
-GitHub/GitLab/Codeberg.
+**Próximo passo** (detalhes em [`docs/ROADMAP.md`](docs/ROADMAP.md)):
+busca de projetos parecidos no GitHub/GitLab/Codeberg.
 
 ## Estrutura
 

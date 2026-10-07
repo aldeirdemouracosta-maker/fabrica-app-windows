@@ -43,11 +43,22 @@ class AgentActionsMixin:
         def work(task):
             confirmed = []
 
+            generated = [0]
+
+            def on_token(piece):
+                # Progresso a cada ~40 pedaços; cancelar interrompe a geração no servidor.
+                generated[0] += 1
+                if generated[0] % 40 == 0:
+                    task.report({"type": "tokens", "count": generated[0]})
+                return not task.cancelled
+
             def chat_fn(prompt):
+                generated[0] = 0
                 # Confirma API externa uma vez por sessão, não a cada passo.
                 if confirmed:
-                    return self.ai_router.chat_confirmed_external(prompt, task="code", schema=AGENT_SCHEMA)
-                answer = self.external_ai.chat(prompt, task="code", schema=AGENT_SCHEMA)
+                    return self.ai_router.chat_confirmed_external(
+                        prompt, task="code", schema=AGENT_SCHEMA, on_token=on_token)
+                answer = self.external_ai.chat(prompt, task="code", schema=AGENT_SCHEMA, on_token=on_token)
                 confirmed.append(True)
                 return answer
 
@@ -66,7 +77,11 @@ class AgentActionsMixin:
     def _agent_event(self, event):
         kind = event.get("type")
         if kind == "thinking":
+            self._agent_step_no = event["step"]
             self.ai_busy_lbl.setText(f"⏳ Agente: pensando (passo {event['step']})…")
+        elif kind == "tokens":
+            self.ai_busy_lbl.setText(
+                f"⏳ Agente: passo {getattr(self, '_agent_step_no', '?')} — gerando… ~{event['count']} tokens")
         elif kind == "gates":
             self.ai_busy_lbl.setText("⏳ Agente: rodando gates…")
         elif kind == "step":

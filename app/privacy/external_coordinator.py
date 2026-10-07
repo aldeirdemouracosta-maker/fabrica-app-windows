@@ -22,10 +22,10 @@ class ExternalCallCoordinator:
         self.router = router
         self.confirm_callback = confirm_callback
 
-    def chat(self, prompt: str, task: str = "chat", schema: dict | None = None):
+    def chat(self, prompt: str, task: str = "chat", schema: dict | None = None, on_token=None):
         from app.privacy.confirmation import ExternalConfirmationRequired
 
-        extra = {"schema": schema} if schema else {}
+        extra = {k: v for k, v in (("schema", schema), ("on_token", on_token)) if v is not None}
         try:
             return self.router.chat(prompt, task=task, **extra)
         except ExternalConfirmationRequired as exc:

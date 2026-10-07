@@ -77,7 +77,7 @@ class AIActionsMixin:
             return
         task.cancel()
         self._finish_ai_task(task)
-        self.log("[IA] Cancelado. A resposta em andamento será descartada.")
+        self.log("[IA] Cancelado. A geração no servidor foi interrompida.")
         self.chat.appendPlainText("IA: operação cancelada.")
 
     def _report_ai_error(self, label, error, show_dialog, ai_task_name="chat"):
@@ -106,19 +106,54 @@ class AIActionsMixin:
         )
         return answer == QMessageBox.Yes
 
+    # ----- Respostas aos pedaços (streaming) no painel de chat -----
+
+    def _stream_ai(self, label, header, call, ai_task_name="chat", show_dialog_on_error=False,
+                   on_done=None):
+        """Roda ``call(on_token)`` em segundo plano mostrando a resposta no chat aos pedaços.
+        Cancelar interrompe a geração no servidor."""
+        def work(task):
+            def on_token(piece):
+                task.report(piece)
+                return not task.cancelled
+            return call(on_token)
+
+        started = []
+
+        def on_piece(piece):
+            if not started:
+                self.chat.appendPlainText(header)
+                started.append(True)
+            cursor = self.chat.textCursor()
+            cursor.movePosition(cursor.MoveOperation.End)
+            cursor.insertText(piece)
+            self.chat.setTextCursor(cursor)
+            self.chat.ensureCursorVisible()
+
+        def done(answer):
+            if not started:  # servidor respondeu sem pedaços
+                self.chat.appendPlainText(header + answer.strip())
+            if on_done:
+                on_done(answer)
+
+        self._run_ai(label, work, done, show_dialog_on_error=show_dialog_on_error,
+                     on_progress=on_piece, ai_task_name=ai_task_name)
+
     def analyze_project(self):
         if not self.current_project:
             QMessageBox.information(self, "Analisar projeto", "Abra ou importe um projeto primeiro.")
             return
         project = self.current_project
-        self._run_ai(
-            "Análise do projeto",
-            lambda: self.agent.analyze(project),
-            lambda answer: (self.chat.appendPlainText("IA:\n" + answer.strip()),
-                            self.agent.last_context_note
-                            and self.log(f"[IA:AVISO] {self.agent.last_context_note}"),
-                            self.log("[OK] Análise concluída.")),
-            ai_task_name="analysis",
+
+        def finished(_answer):
+            if self.agent.last_context_note:
+                self.log(f"[IA:AVISO] {self.agent.last_context_note}")
+            self.log("[OK] Análise concluída.")
+
+        self._stream_ai(
+            "Análise do projeto", "IA:\n",
+            lambda on_token: self.agent.analyze(project, on_token=on_token),
+            ai_task_name="analysis", show_dialog_on_error=True, on_done=finished,
         )
 
     def explain_code(self):
@@ -135,11 +170,9 @@ class AIActionsMixin:
             "Destaque função, fluxo, riscos e pontos de melhoria. Não proponha alteração automática.\n\n"
             + focus
         )
-        self._run_ai(
-            f"Explicação de {rel}",
-            lambda: self.external_ai.chat(prompt, task="code"),
-            lambda answer: self.chat.appendPlainText("IA:\n" + answer.strip()),
-            show_dialog_on_error=False,
+        self._stream_ai(
+            f"Explicação de {rel}", "IA:\n",
+            lambda on_token: self.external_ai.chat(prompt, task="code", on_token=on_token),
             ai_task_name="code",
         )
 
@@ -149,11 +182,9 @@ class AIActionsMixin:
             return
         self.chat.appendPlainText(f"Você: {text}")
         self.prompt.clear()
-        self._run_ai(
-            "Chat",
-            lambda: self.external_ai.chat(text, task="chat"),
-            lambda answer: self.chat.appendPlainText("IA: " + answer.strip()),
-            show_dialog_on_error=False,
+        self._stream_ai(
+            "Chat", "IA: ",
+            lambda on_token: self.external_ai.chat(text, task="chat", on_token=on_token),
         )
 
     def _editor_ask_ai(self, state, text):

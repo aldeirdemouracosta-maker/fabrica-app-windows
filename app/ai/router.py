@@ -1,6 +1,7 @@
 
 from __future__ import annotations
 
+import json
 import time
 import requests
 
@@ -12,6 +13,10 @@ from app.privacy.redaction import redact_secrets
 from app.privacy.external_guard import decide_external_call
 from app.privacy.confirmation import ExternalConfirmationRequired
 from app.ai.profiles import is_auto_model
+
+
+class GenerationCancelled(RuntimeError):
+    """A geração em streaming foi interrompida (on_token devolveu False)."""
 
 
 class AIRouter:
@@ -81,15 +86,19 @@ class AIRouter:
         headers = self._headers_for(p) if p.provider == "openai_compatible" else {}
         return self.discovery.discover(p, headers=headers)
 
-    def chat(self, prompt: str, task: str = "chat", schema: dict | None = None) -> str:
+    def chat(self, prompt: str, task: str = "chat", schema: dict | None = None, on_token=None) -> str:
+        """``on_token(texto)``: recebe a resposta aos pedaços (streaming); se devolver
+        False a geração é interrompida e ``GenerationCancelled`` é lançada."""
         primary_profile, primary_model = self.resolved_target(task)
         policy = self.task_policy_manager.get(task) if self.task_policy_manager else None
 
         try:
             return self._chat_target(
                 primary_profile, primary_model, prompt, task, policy, used_fallback=False,
-                schema=schema,
+                schema=schema, on_token=on_token,
             )
+        except GenerationCancelled:
+            raise
         except Exception as primary_error:
             if not policy or not policy.fallback_enabled or not policy.fallback_profile_id:
                 raise
@@ -100,7 +109,7 @@ class AIRouter:
             try:
                 return self._chat_target(
                     fallback_profile, fallback_model, prompt, task, policy, used_fallback=True,
-                    schema=schema,
+                    schema=schema, on_token=on_token,
                 )
             except Exception as fallback_error:
                 raise RuntimeError(
@@ -108,7 +117,8 @@ class AIRouter:
                     f"falha também no fallback: {fallback_error}"
                 ) from fallback_error
 
-    def chat_confirmed_external(self, prompt: str, task: str = "chat", schema: dict | None = None) -> str:
+    def chat_confirmed_external(self, prompt: str, task: str = "chat", schema: dict | None = None,
+                                on_token=None) -> str:
         """
         Executa uma chamada já confirmada pela UI.
         Respeita bloqueios offline/projeto/tarefa e redaction,
@@ -131,11 +141,11 @@ class AIRouter:
 
         return self._chat_target(
             p, model, prompt, task, policy, used_fallback=False, confirmed_external=True,
-            schema=schema,
+            schema=schema, on_token=on_token,
         )
 
     def _chat_target(self, p, model, prompt, task, policy, used_fallback, confirmed_external=False,
-                     schema=None):
+                     schema=None, on_token=None):
         external = bool(p.requires_key)
 
         global_mode = self.global_mode_manager.load() if self.global_mode_manager else None
@@ -184,7 +194,7 @@ class AIRouter:
                 payload = {
                     "model": model,
                     "prompt": prompt,
-                    "stream": False,
+                    "stream": on_token is not None,
                     "options": {
                         "temperature": temperature,
                         "num_predict": max_tokens,
@@ -194,22 +204,15 @@ class AIRouter:
                 use_schema = bool(schema) and p.base_url not in self._no_schema
                 if use_schema:
                     payload["format"] = schema
-                r = requests.post(
-                    f"{p.base_url}/api/generate",
-                    json=payload,
-                    timeout=p.timeout_s
-                )
+                r = self._post(f"{p.base_url}/api/generate", payload, None, p.timeout_s, on_token)
                 if use_schema and r.status_code in (400, 422, 500, 501):
                     # Ollama < 0.5 não aceita JSON schema em "format": repete sem ele.
+                    r.close()
                     self._no_schema.add(p.base_url)
                     payload.pop("format", None)
-                    r = requests.post(
-                        f"{p.base_url}/api/generate",
-                        json=payload,
-                        timeout=p.timeout_s
-                    )
+                    r = self._post(f"{p.base_url}/api/generate", payload, None, p.timeout_s, on_token)
                 r.raise_for_status()
-                response_text = r.json().get("response", "")
+                response_text = self._read(r, "ollama", on_token)
 
             elif p.provider == "openai_compatible":
                 headers = self._headers_for(p)
@@ -218,7 +221,7 @@ class AIRouter:
                     "messages": [{"role": "user", "content": prompt}],
                     "temperature": temperature,
                     "max_tokens": max_tokens,
-                    "stream": False,
+                    "stream": on_token is not None,
                 }
                 use_schema = bool(schema) and p.base_url not in self._no_schema
                 if use_schema:
@@ -226,25 +229,16 @@ class AIRouter:
                         "type": "json_schema",
                         "json_schema": {"name": "resposta", "strict": True, "schema": schema},
                     }
-                r = requests.post(
-                    f"{p.base_url}/chat/completions",
-                    json=payload,
-                    headers=headers,
-                    timeout=p.timeout_s
-                )
+                url = f"{p.base_url}/chat/completions"
+                r = self._post(url, payload, headers, p.timeout_s, on_token)
                 if use_schema and r.status_code in (400, 422, 501):
                     # Servidor não aceita saída estruturada: lembra e repete sem ela.
+                    r.close()
                     self._no_schema.add(p.base_url)
                     payload.pop("response_format", None)
-                    r = requests.post(
-                        f"{p.base_url}/chat/completions",
-                        json=payload,
-                        headers=headers,
-                        timeout=p.timeout_s
-                    )
+                    r = self._post(url, payload, headers, p.timeout_s, on_token)
                 r.raise_for_status()
-                data = r.json()
-                response_text = data["choices"][0]["message"]["content"]
+                response_text = self._read(r, "openai", on_token)
 
             else:
                 raise RuntimeError(f"Provider não suportado: {p.provider}")
@@ -284,6 +278,58 @@ class AIRouter:
                 used_fallback, estimated_cost, str(e)
             )
             raise
+
+    # ----- Envio e leitura (com ou sem streaming) -----
+
+    @staticmethod
+    def _post(url, payload, headers, timeout, on_token):
+        return requests.post(url, json=payload, headers=headers, timeout=timeout,
+                             stream=on_token is not None)
+
+    @staticmethod
+    def _read(r, kind: str, on_token) -> str:
+        if on_token is None:
+            data = r.json()
+            if kind == "ollama":
+                return data.get("response", "")
+            return data["choices"][0]["message"]["content"] or ""
+        r.encoding = r.encoding or "utf-8"
+        parts, raw, saw_event = [], [], False
+        try:
+            for line in r.iter_lines(decode_unicode=True):
+                if not line:
+                    continue
+                if kind != "ollama" and not saw_event and not line.startswith("data:"):
+                    raw.append(line)  # talvez JSON comum (servidor sem streaming)
+                    continue
+                if kind == "ollama":
+                    obj = json.loads(line)
+                    piece, done = obj.get("response", ""), bool(obj.get("done"))
+                else:
+                    if not line.startswith("data:"):
+                        continue
+                    saw_event = True
+                    data = line[5:].strip()
+                    if data == "[DONE]":
+                        break
+                    choice = (json.loads(data).get("choices") or [{}])[0]
+                    piece = (choice.get("delta") or {}).get("content") or ""
+                    done = False
+                if piece:
+                    parts.append(piece)
+                    if on_token(piece) is False:
+                        raise GenerationCancelled("Geração interrompida.")
+                if done:
+                    break
+            if kind != "ollama" and not saw_event and raw:
+                # Servidor ignorou "stream": a resposta veio inteira em JSON.
+                text = json.loads("\n".join(raw))["choices"][0]["message"]["content"] or ""
+                if text and on_token(text) is False:
+                    raise GenerationCancelled("Geração interrompida.")
+                return text
+        finally:
+            r.close()  # fechar a conexão faz o servidor parar de gerar
+        return "".join(parts)
 
     # ----- Modelo automático e orçamento de contexto -----
 

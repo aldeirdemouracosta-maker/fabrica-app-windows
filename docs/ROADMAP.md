@@ -70,7 +70,7 @@ Transformar o Fábrica num agente de programação **tipo Codex / Claude Code co
 - [x] Resumo pela IA local e "Atualizar com o agente"
 
 ## Depois
-- [ ] Respostas em streaming (chat e agente)
+- [x] Respostas em streaming (chat, análise, explicação; progresso do agente) com cancelamento real
 - [ ] Busca de projetos parecidos (GitHub/GitLab/Codeberg)
 
 ## Final

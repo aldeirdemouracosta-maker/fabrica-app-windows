@@ -18,10 +18,10 @@ class EngineeringAgent:
         self.context_builder = ContextBuilder()
         self.last_context_note = ""
 
-    def _chat(self, prompt: str, task: str, schema=None) -> str:
+    def _chat(self, prompt: str, task: str, on_token=None) -> str:
         target = self.external_coordinator or self.ai
-        if schema is not None:
-            return target.chat(prompt, task=task, schema=schema)
+        if on_token is not None:
+            return target.chat(prompt, task=task, on_token=on_token)
         return target.chat(prompt, task=task)
 
     def _context_chars(self, task: str, fixed_text: str) -> int:
@@ -50,7 +50,8 @@ class EngineeringAgent:
             self.last_context_note = ""
         return context
 
-    def analyze(self, project_root: Path, request: str = "Analise o projeto e aponte riscos e próximos passos.") -> str:
+    def analyze(self, project_root: Path, request: str = "Analise o projeto e aponte riscos e próximos passos.",
+                on_token=None) -> str:
         header = (
             "Você é um engenheiro de software local-first.\n\n"
             f"PEDIDO:\n{request}\n\n"
@@ -58,7 +59,7 @@ class EngineeringAgent:
         footer = "\n\nResponda de forma objetiva com achados, riscos e próximos passos."
         context = self._build_context(project_root, request, "analysis", header + footer)
         prompt = header + f"CONTEXTO DO PROJETO:\n{context}" + footer
-        return self._chat(prompt, "analysis")
+        return self._chat(prompt, "analysis", on_token=on_token)
 
     def preview_diff(self, project_root: Path, proposal: ChangeProposal) -> str:
         tx = ChangeTransaction(project_root)

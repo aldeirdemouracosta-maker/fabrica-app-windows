@@ -202,6 +202,9 @@ def test_old_ollama_without_schema_support_falls_back(tmp_path, monkeypatch):
             if not self.ok:
                 raise RuntimeError(self.status_code)
 
+        def close(self):
+            pass
+
         def json(self):
             return {"response": "ok"}
 
