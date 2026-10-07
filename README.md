@@ -1,296 +1,156 @@
-# FÁBRICA - APP — Windows v0.1
+# Fábrica — agente de programação com IA local
 
-Protótipo funcional inicial do Fábrica App para Windows 10/11.
+O Fábrica é um aplicativo desktop (Python + Qt) que funciona como um
+**Codex / Claude Code rodando com IA local**. Você abre um projeto, descreve
+um objetivo, e o agente lê o código, edita, roda os testes e repete até
+cumprir o objetivo. Nada é gravado no projeto sem você aprovar o DIFF, e
+tudo pode ser desfeito.
 
-## Objetivo
-Transformar a interface aprovada em uma aplicação real e modular, preparada para:
-- projetos locais;
-- assistente IA local via Ollama/llama.cpp;
-- editor de código;
-- terminal;
-- análise de projeto;
-- gates/testes;
-- sandbox;
-- build/exportação.
+- **IA local primeiro:** llama.cpp (`llama-server`) é o padrão; KoboldCpp, Jan,
+  llamafile, LocalAI, MLC LLM, mistral.rs, LM Studio e Ollama também funcionam.
+  APIs na nuvem são opcionais e passam por confirmação e remoção de segredos.
+- **Alvo:** Ubuntu/Linux. O código específico de Windows fica em
+  [`packaging/windows/`](packaging/windows/README.md).
 
-## Executar
-```powershell
-py -m venv .venv
-.\.venv\Scripts\Activate.ps1
-pip install -r requirements.txt
-python run.py
+---
+
+## Instalação (Ubuntu)
+
+Requisitos: Python 3.10+, `git` e um servidor de IA local.
+
+```bash
+sudo apt install python3 python3-venv git libxcb-cursor0 bubblewrap
+git clone https://github.com/aldeirdemouracosta-maker/fabrica-app-windows.git fabrica
+cd fabrica
+packaging/linux/install.sh
 ```
+
+O instalador não usa `sudo`. Ele cria `.venv` no repositório, o comando
+`~/.local/bin/fabrica` e o atalho **Fábrica** no menu de aplicativos.
+`libxcb-cursor0` é exigido pelo Qt 6 para abrir janelas; `bubblewrap` permite
+bloquear a rede durante os testes. Para remover: `packaging/linux/uninstall.sh`
+(configurações e dados são mantidos).
+
+### Servidor de IA (llama.cpp recomendado)
+
+Instale o llama.cpp com suporte a **Vulkan** (funciona em GPUs AMD antigas
+como a RX 580, além de NVIDIA/Intel) e inicie o servidor com um modelo GGUF:
+
+```bash
+llama-server -m Qwen2.5-Coder-7B-Instruct-Q4_K_M.gguf -ngl 99 -c 16384 --jinja --port 8080
+```
+
+- `-c 16384` ou mais: o agente precisa de contexto (com 8192 sessões longas ficam limitadas).
+- O Fábrica lê o contexto real do servidor e usa o modelo carregado (perfil com modelo `auto`).
+- **Várias GPUs:** `--device Vulkan0,Vulkan1 --split-mode layer --tensor-split 8,4` divide um
+  modelo entre placas; ou rode um servidor por GPU (portas diferentes) e escolha qual tarefa vai
+  para cada um em **☰ Mais → Modelos por tarefa**.
+
+Confira se o Fábrica vai enxergar o servidor:
+```bash
+curl -s http://127.0.0.1:8080/v1/models
+```
+
+### Rodar a partir do código (desenvolvimento)
+
+```bash
+python3 -m venv .venv && . .venv/bin/activate
+pip install -r requirements.txt
+python run.py            # ou: python run.py /caminho/do/projeto
+pytest -q                # testes (sem tela: QT_QPA_PLATFORM=offscreen)
+```
+
+---
+
+## Uso
+
+1. **Abra um projeto**: `▧ Abrir projeto` (pasta) ou `📁 Importar ZIP`, ou `fabrica ~/meu-projeto`.
+2. **Escolha a IA** em `IA / APIs` (na primeira execução um assistente detecta o hardware e os servidores).
+3. **Escreva um objetivo** no campo do painel direito e use o agente:
+   - **▶ Agente: executar objetivo** — ex.: "adicione validação de e-mail no cadastro";
+   - **✔ Agente: corrigir até os testes passarem** — roda os testes, corrige e repete até ficarem verdes
+     (com o campo vazio, o objetivo é "fazer os testes passarem").
+4. Acompanhe cada passo na aba **AGENTE** (pensamento → ação → resultado). **Cancelar IA** interrompe.
+5. No fim, revise a aba **DIFF** e clique **Aplicar DIFF** ou **Rejeitar DIFF**.
+
+Outras funções:
+
+| Onde | O que faz |
+|---|---|
+| Analisar projeto / Explicar código | Análise e explicação pela IA, sem alterar arquivos |
+| Chat (Enter no campo de mensagem) | Conversa livre com a IA |
+| Editor | Abas, busca, salvar (com checkpoint); botão IA chama o agente para o arquivo aberto |
+| Executar gates | Compilação e testes reais do projeto (pytest, npm test, cargo check, go test…) |
+| **Histórico** | Checkpoints do projeto; **Restaurar** volta a qualquer um (e pode ser desfeito) |
+| **Rollback** | Desfaz a última aplicação de DIFF |
+| **Atualização (N)** | Novidades do Fábrica (git), dependências desatualizadas ou com falhas de segurança (OSV.dev), repositórios acompanhados (ex.: llama.cpp); resumo pela IA e "Atualizar com o agente" |
+| ☰ Mais | Modelos por tarefa, Políticas IA, Benchmark IA (tokens/s), Privacidade, Auditoria, ZIP portátil, Sistema, Recovery, Suporte |
+
+### Como o agente trabalha
+
+A cada passo o modelo responde um JSON (formato garantido por JSON schema
+quando o servidor suporta) escolhendo uma ação: `list_files`, `read_file`,
+`search`, `edit_file` (troca um trecho exato), `write_file`, `run_gates` ou
+`finish`. As edições ficam numa cópia em memória; os testes rodam numa cópia
+temporária com as edições aplicadas. Limites: 25 passos, parada em respostas
+inválidas repetidas ou em repetição, sem comandos de terminal livres e sem
+acesso fora da pasta do projeto.
+
+---
+
+## Segurança e privacidade
+
+- **Nada muda sem aprovação:** toda alteração da IA vira DIFF; antes de aplicar é criado um checkpoint.
+- **Testes isolados:** os gates rodam numa cópia temporária, sem shell, com timeout e cancelamento,
+  e **sem rede** quando o sistema permite (bubblewrap ou namespaces do Linux; o card Sandbox mostra o estado real).
+  Não é uma sandbox completa de sistema de arquivos.
+- **Modos de privacidade:** 100% Offline, Híbrido ou Cloud (☰ Mais → Privacidade), também por projeto.
+  No modo Offline nada acessa a internet sozinho.
+- **APIs externas:** confirmação antes de enviar, remoção de segredos do texto, chave no cofre do sistema
+  (keyring), nunca no JSON; auditoria guarda só metadados.
+- **Busca de melhorias:** para registros de pacotes e OSV.dev saem apenas nome e versão das dependências.
+
+## Onde ficam os dados
+
+| O quê | Onde |
+|---|---|
+| Configurações | `~/.config/fabrica/` |
+| Logs, projetos importados, pacotes de suporte | `~/.local/share/fabrica/` |
+| Checkpoints, transações e relatórios de um projeto | `<projeto>/.fabrica/` |
+| Modo portátil | `FABRICA_HOME=/pasta fabrica` guarda tudo em `/pasta` |
+
+---
+
+## Estado do projeto (outubro de 2026)
+
+**Funciona e tem testes automatizados** (`pytest`, 152 testes):
+agente com ferramentas e modo "até ficar verde"; integração com servidores
+compatíveis com OpenAI e Ollama (contexto real, modelo automático, JSON schema
+com fallback); interface que não trava durante chamadas de IA; gates com Python
+do projeto e rede bloqueada; checkpoints restauráveis; busca de melhorias;
+instalação no Ubuntu.
+
+**Ainda não validado em condições reais:**
+- o agente com um LLM de verdade (os testes usam um modelo simulado; a qualidade
+  depende do modelo — comece com um modelo de código de 7B ou maior);
+- consultas ao OSV.dev e às notas de versão do GitHub (bloqueadas no ambiente de
+  desenvolvimento; PyPI e `git ls-remote` foram testados ao vivo);
+- scripts de Windows depois da reorganização (ver `packaging/windows/README.md`).
+
+**Próximos passos** (detalhes em [`docs/ROADMAP.md`](docs/ROADMAP.md)):
+respostas em streaming no chat e no agente; busca de projetos parecidos no
+GitHub/GitLab/Codeberg.
 
 ## Estrutura
-- `app/ui`: janela principal e tema.
-- `app/core`: estado e controladores.
-- `app/ai`: integração com IA local.
-- `app/hardware`: telemetria CPU/RAM.
-- `app/terminal`: terminal interno.
-- `app/builders`: build/exportação.
-- `workspace/projetos`: projetos do usuário.
-- `docs/mockup_reference.png`: mockup visual aprovado.
 
-## Estado atual
-Versão v0.1: shell funcional da interface. Os botões principais já têm handlers,
-logs no terminal e estrutura pronta para implementação real por módulos.
-
-
-## v0.2 — Workspace real
-- abertura real de diretórios;
-- importação segura de ZIP;
-- proteção contra Zip Slip;
-- limite de arquivos e tamanho descompactado;
-- detecção automática de stack;
-- detecção de manifests;
-- Explorer preenchido com arquivos reais;
-- checkpoint inicial em `.fabrica/checkpoints/`;
-- testes unitários.
-
-Execute os testes com:
-
-```powershell
-pytest -q
+```
+app/agent/     agente: ciclo com ferramentas (session.py), cópia em memória (overlay.py), transações
+app/ai/        perfis, roteador de IA, políticas, benchmark
+app/gates/     gates (compilação/testes) • app/sandbox/  execução isolada e bloqueio de rede
+app/history/   checkpoints restauráveis • app/update/  busca de melhorias
+app/ui/        janela principal (layout) + *_actions.py por assunto
+packaging/     linux/ (instalação) e windows/ (scripts, PyInstaller, Inno Setup)
+docs/          ROADMAP.md e archive/ (histórico das versões anteriores)
 ```
 
-
-## v0.3 — Agente de Engenharia
-O agente agora consegue montar contexto textual do projeto, analisar via Ollama,
-gerar uma proposta de arquivos completos em JSON, mostrar um DIFF e somente aplicar
-as alterações após confirmação do usuário.
-
-Cada aplicação cria backup em `.fabrica/transactions/<id>/`, permitindo rollback.
-O agente não pode escrever fora do projeto nem dentro de `.fabrica`.
-
-
-## v0.4 — Gates reais
-O card **GATES** agora executa verificações reais em thread separada.
-Para Python, o aplicativo roda `compileall` e, quando existe `tests/`, `pytest`.
-Também existe detecção inicial para Node, Rust, C/C++, Java, Go e .NET.
-
-Os gates são definidos pelo próprio aplicativo: a IA não pode injetar comandos
-arbitrários. A execução usa `shell=False`, timeout e diretório de trabalho limitado
-ao projeto.
-
-**Observação:** isto ainda não é uma sandbox de sistema operacional completa.
-
-
-## v0.5 — Execução segura por processo
-Os gates agora rodam sobre uma **cópia temporária do projeto**, com `shell=False`,
-timeout e encerramento da árvore de processos. Assim, testes e builds não modificam
-diretamente o projeto original.
-
-O painel Sandbox foi corrigido para mostrar somente garantias reais:
-**a rede ainda não é bloqueada no nível do Windows** nesta versão.
-
-
-## v0.6 — Controle Windows e Release
-No Windows, a sandbox tenta usar **Job Objects** para controlar o grupo de processos
-e aplicar limite de memória. Há também cancelamento manual dos Gates.
-
-Foi adicionado o primeiro empacotador de release: **Gerar ZIP portátil**, que cria
-o artefato, manifesto e SHA-256 sem incluir `.git`, `.fabrica`, ambientes virtuais
-ou caches.
-
-
-## v0.7 — Editor de Código real
-O Explorer agora abre arquivos no editor interno por duplo clique.
-Há realce de sintaxe leve, busca, linha/coluna, salvamento com checkpoint
-e integração direta **Editor → IA → DIFF**.
-
-Arquivos binários e arquivos de texto maiores que 2 MiB são recusados pelo editor interno.
-
-
-## v0.8 — IA Local ou API com chave
-
-O botão **IA / APIs** permite escolher entre:
-
-- Ollama local;
-- LM Studio local;
-- llama.cpp local;
-- endpoint compatível com OpenAI;
-- API externa com chave.
-
-A chave não é gravada no `ai_profiles.json`. Ela é enviada para o `keyring`,
-que no Windows normalmente utiliza o **Windows Credential Manager**.
-
-A aplicação inteira usa agora um `AIRouter`, então o Agente de Engenharia,
-o Editor e o restante da Fábrica usam automaticamente o perfil ativo.
-
-
-## v0.9 — Descoberta e roteamento de modelos
-O Fábrica App agora descobre automaticamente modelos em **Ollama** e em
-servidores **OpenAI-compatible** (LM Studio, llama.cpp e outros).
-
-Também existe o botão **Modelos por tarefa**, permitindo escolher um perfil/modelo
-diferente para chat, código, análise, interface, correção e tarefas leves.
-
-O `AIRouter` resolve automaticamente qual modelo usar em cada operação.
-
-# v1.0 Alpha
-
-O Fábrica App agora inclui editor com múltiplas abas, integração Gates → Problemas → arquivo/linha, histórico visual de checkpoints e scripts de build para Windows com PyInstaller.
-
-## Gerar executável no Windows
-
-```powershell
-build_scripts\build_windows.ps1
-```
-
-Saída esperada:
-
-```text
-dist\Fabrica-App\Fabrica-App.exe
-```
-
-A compilação do executável Windows deve ser feita no próprio Windows.
-
-
-# v1.1 Preview
-
-Melhorias de produto:
-- logs persistentes;
-- restauração automática de sessão;
-- suporte melhor a DPI;
-- verificação de atualização preparada;
-- instalador Inno Setup preparado.
-
-## Build do instalador
-
-```powershell
-build_scripts\build_installer.ps1
-```
-
-Isso gera o aplicativo com PyInstaller e depois chama o Inno Setup 6.
-
-
-# v1.2 Preview — Primeira inicialização
-
-Agora o Fábrica App possui um assistente de primeira execução que:
-- detecta hardware;
-- procura GPU e Vulkan;
-- procura Ollama, LM Studio e llama.cpp;
-- recomenda um backend local;
-- permite selecionar o perfil de IA inicial;
-- testa a conexão.
-
-Também existe o botão **Sistema** para repetir o diagnóstico a qualquer momento.
-
-
-# v1.3 Preview — Hardware Intelligence
-
-O botão **Hardware IA** agora:
-- consulta modelos Ollama já instalados;
-- estima adequação à RAM/VRAM;
-- recomenda modelos por tarefa;
-- pode aplicar o roteamento automaticamente;
-- executa um benchmark leve e offline de CPU/memória.
-
-As recomendações são heurísticas e explicáveis; o programa não afirma desempenho
-em tokens/s sem medir inferência real.
-
-
-# v1.4 Preview — Benchmark real de IA
-
-O botão **Benchmark IA** mede inferência local de verdade.
-
-Para modelos Ollama:
-- TTFT;
-- duração total;
-- `eval_count`;
-- `eval_duration`;
-- tokens/s real informado pelas métricas do Ollama.
-
-Os resultados ficam em `config/inference_benchmarks.json`.
-
-Também existem três modos automáticos:
-- **Econômico**
-- **Equilibrado**
-- **Máximo**
-
-Cada modo pode atualizar o roteamento de chat, código, análise, UI, correção e tarefas leves.
-
-
-# v1.5 Preview — Benchmark Pro
-
-O benchmark agora roda em thread e não congela a interface.
-
-Recursos:
-- cancelar benchmark;
-- gráfico de histórico de tokens/s;
-- detecção de regressão;
-- exportação de relatório Hardware + IA;
-- histórico persistente de medições.
-
-Quedas de desempenho são comparadas com a média recente e sinalizadas como
-`WARNING` ou `REGRESSION`.
-
-
-# v1.6 Preview — Políticas de IA
-
-O Fábrica App agora possui **Políticas IA** por tarefa:
-- temperatura;
-- limite de geração;
-- contexto desejado;
-- permissão de API externa;
-- fallback opcional.
-
-Também há:
-- orçamento diário opcional;
-- custo estimado por perfil;
-- auditoria local de chamadas;
-- botão **Auditoria IA**.
-
-A auditoria guarda apenas metadados e não grava o conteúdo de prompts ou respostas.
-
-
-# v1.7 Preview — Modos de Privacidade
-
-Agora existem três modos globais:
-- **100% Offline**
-- **Híbrido**
-- **Cloud**
-
-Também há política por projeto, confirmação de chamadas externas e redaction de
-possíveis segredos antes de enviar conteúdo para APIs externas.
-
-
-# v1.8 Preview — Hardening
-
-Nesta versão:
-- configurações usam escrita atômica;
-- backups `.bak` são mantidos;
-- existe tela **Recovery**;
-- encerramentos não limpos são detectados;
-- redaction cobre mais tipos de segredo;
-- confirmação externa foi centralizada para os fluxos comuns.
-
-
-# v1.9 RC — Windows Validation
-
-A aplicação agora possui `validate_windows.py` e o botão **Validar Windows**.
-
-No Windows:
-
-```powershell
-python validate_windows.py
-build_scripts\build_windows.ps1
-build_scripts\build_installer.ps1
-```
-
-O build executa validação estrutural e smoke test do executável gerado.
-A validação real de Win32, Job Objects e Inno Setup só pode ser concluída em Windows.
-
-
-# FÁBRICA - APP 2.0.0 Stable
-
-A linha 2.0 congela o escopo principal do Fábrica App.
-
-Documentação final:
-- `docs/INSTALL-WINDOWS.md`
-- `docs/USER-GUIDE.md`
-- `docs/SECURITY-NOTES.md`
-- `docs/RELEASE-NOTES-2.0.0.md`
-- `docs/RELEASE-CHECKLIST.md`
-
-Antes de distribuir amplamente, execute o checklist em Windows 10/11 real.
+Regras para quem contribui (pessoas ou agentes de IA): [`AGENTS.md`](AGENTS.md).

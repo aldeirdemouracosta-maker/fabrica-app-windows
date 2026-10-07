@@ -74,4 +74,4 @@ Transformar o Fábrica num agente de programação **tipo Codex / Claude Code co
 - [ ] Busca de projetos parecidos (GitHub/GitLab/Codeberg)
 
 ## Final
-- [ ] README com instalação, uso e estado do projeto
+- [x] README com instalação, uso e estado do projeto
