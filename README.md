@@ -84,7 +84,7 @@ Outras funções:
 | Executar gates | Compilação e testes reais do projeto (pytest, npm test, cargo check, go test…) |
 | **Histórico** | Checkpoints do projeto; **Restaurar** volta a qualquer um (e pode ser desfeito) |
 | **Rollback** | Desfaz a última aplicação de DIFF |
-| **Atualização (N)** | Novidades do Fábrica (git), dependências desatualizadas ou com falhas de segurança (OSV.dev), repositórios acompanhados (ex.: llama.cpp); resumo pela IA e "Atualizar com o agente" |
+| **Atualização (N)** | Novidades do Fábrica (git), dependências desatualizadas ou com falhas de segurança (OSV.dev), repositórios acompanhados (ex.: llama.cpp); **projetos parecidos** no GitHub/GitLab/Codeberg; resumo pela IA e "Atualizar com o agente" |
 | ☰ Mais | Modelos por tarefa, Políticas IA, Benchmark IA (tokens/s), Privacidade, Auditoria, ZIP portátil, Sistema, Recovery, Suporte |
 
 ### Como o agente trabalha
@@ -109,7 +109,8 @@ acesso fora da pasta do projeto.
   No modo Offline nada acessa a internet sozinho.
 - **APIs externas:** confirmação antes de enviar, remoção de segredos do texto, chave no cofre do sistema
   (keyring), nunca no JSON; auditoria guarda só metadados.
-- **Busca de melhorias:** para registros de pacotes e OSV.dev saem apenas nome e versão das dependências.
+- **Busca de melhorias:** para registros de pacotes e OSV.dev saem apenas nome e versão das dependências;
+  na busca de projetos parecidos saem só palavras-chave geradas pela IA local (nunca o código).
 
 ## Onde ficam os dados
 
@@ -124,22 +125,21 @@ acesso fora da pasta do projeto.
 
 ## Estado do projeto (outubro de 2026)
 
-**Funciona e tem testes automatizados** (`pytest`, 157 testes):
+**Funciona e tem testes automatizados** (`pytest`, 162 testes):
 agente com ferramentas e modo "até ficar verde"; integração com servidores
 compatíveis com OpenAI e Ollama (contexto real, modelo automático, JSON schema
 com fallback); interface que não trava durante chamadas de IA; gates com Python
 do projeto e rede bloqueada; checkpoints restauráveis; busca de melhorias;
-instalação no Ubuntu; respostas em streaming com cancelamento real.
+instalação no Ubuntu; respostas em streaming com cancelamento real; busca de projetos parecidos.
 
 **Ainda não validado em condições reais:**
 - o agente com um LLM de verdade (os testes usam um modelo simulado; a qualidade
   depende do modelo — comece com um modelo de código de 7B ou maior);
-- consultas ao OSV.dev e às notas de versão do GitHub (bloqueadas no ambiente de
-  desenvolvimento; PyPI e `git ls-remote` foram testados ao vivo);
+- consultas ao OSV.dev, às APIs do GitHub e ao Codeberg (bloqueadas no ambiente de
+  desenvolvimento; PyPI, busca do GitLab e `git ls-remote` foram testados ao vivo);
 - scripts de Windows depois da reorganização (ver `packaging/windows/README.md`).
 
-**Próximo passo** (detalhes em [`docs/ROADMAP.md`](docs/ROADMAP.md)):
-busca de projetos parecidos no GitHub/GitLab/Codeberg.
+Todas as etapas planejadas em [`docs/ROADMAP.md`](docs/ROADMAP.md) estão concluídas.
 
 ## Estrutura
 

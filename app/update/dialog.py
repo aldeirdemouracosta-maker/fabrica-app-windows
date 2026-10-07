@@ -6,8 +6,12 @@ from PySide6.QtWidgets import (
     QPlainTextEdit, QListWidget, QSplitter, QMessageBox, QInputDialog,
 )
 
+from PySide6.QtCore import QUrl
+from PySide6.QtGui import QDesktopServices
+
 from app.core.background import BackgroundTask
 from app.update.self_update import SelfUpdater
+from app.update.similar import comment_prompt, find_similar, github_token
 
 
 class UpdatesDialog(QDialog):
@@ -16,7 +20,7 @@ class UpdatesDialog(QDialog):
     Se o usuário pedir "Atualizar com o agente", ``agent_goal`` fica preenchido."""
 
     def __init__(self, report, check_fn, repo_store, app_root, summarize_fn=None,
-                 confirm_online=lambda: True, parent=None):
+                 confirm_online=lambda: True, parent=None, project_root=None, ai_chat=None):
         super().__init__(parent)
         self.report = report
         self.check_fn = check_fn
@@ -26,6 +30,9 @@ class UpdatesDialog(QDialog):
         self.confirm_online = confirm_online
         self.agent_goal = None
         self.task = None
+        self.project_root = project_root
+        self.ai_chat = ai_chat
+        self.similar = None
         self.setWindowTitle("Atualização e melhorias")
         self.resize(940, 600)
 
@@ -44,6 +51,7 @@ class UpdatesDialog(QDialog):
         self._build_app_tab()
         self._build_deps_tab()
         self._build_repos_tab()
+        self._build_similar_tab()
 
         bottom = QHBoxLayout()
         self.summary_btn = QPushButton("Resumir com a IA local")
@@ -112,6 +120,43 @@ class UpdatesDialog(QDialog):
             row.addWidget(b)
         lay.addLayout(row)
         self.tabs.addTab(w, "Repositórios acompanhados")
+
+    def _build_similar_tab(self):
+        w = QWidget()
+        lay = QVBoxLayout(w)
+        row = QHBoxLayout()
+        self.similar_info = QLabel(
+            "A IA local descreve o projeto aberto e só as palavras-chave são buscadas no "
+            "GitHub, GitLab e Codeberg (o código não sai da máquina).")
+        self.similar_info.setWordWrap(True)
+        row.addWidget(self.similar_info, 1)
+        self.similar_btn = QPushButton("Buscar projetos parecidos")
+        self.similar_btn.clicked.connect(self.search_similar)
+        self.similar_btn.setEnabled(self.project_root is not None)
+        row.addWidget(self.similar_btn)
+        lay.addLayout(row)
+        split = QSplitter()
+        self.similar_list = QListWidget()
+        self.similar_list.currentRowChanged.connect(self._show_similar)
+        self.similar_list.itemDoubleClicked.connect(lambda _i: self.open_similar())
+        split.addWidget(self.similar_list)
+        self.similar_text = QPlainTextEdit()
+        self.similar_text.setReadOnly(True)
+        split.addWidget(self.similar_text)
+        split.setSizes([420, 480])
+        lay.addWidget(split, 1)
+        buttons = QHBoxLayout()
+        self.open_similar_btn = QPushButton("Abrir no navegador")
+        self.open_similar_btn.clicked.connect(self.open_similar)
+        self.comment_btn = QPushButton("Comentar com a IA: o que vale reaproveitar?")
+        self.comment_btn.clicked.connect(self.comment_similar)
+        for b in (self.open_similar_btn, self.comment_btn):
+            b.setEnabled(False)
+            buttons.addWidget(b)
+        lay.addLayout(buttons)
+        if self.project_root is None:
+            self.similar_text.setPlainText("Abra um projeto para buscar projetos parecidos.")
+        self.tabs.addTab(w, "Projetos parecidos")
 
     # ----- exibição -----
 
@@ -268,6 +313,74 @@ class UpdatesDialog(QDialog):
             self.repo_store.mark_seen(s.repo.url, s.latest_tag, s.head)
             s.repo.seen_tag, s.repo.seen_head = s.latest_tag or s.repo.seen_tag, s.head or s.repo.seen_head
             self.render()
+
+    # ----- projetos parecidos -----
+
+    def search_similar(self):
+        if self.task is not None or self.project_root is None or not self.confirm_online():
+            return
+        root, ai_chat = self.project_root, self.ai_chat
+        self._busy(True, "Descrevendo o projeto com a IA e buscando projetos parecidos…")
+        self.similar_btn.setEnabled(False)
+        self.task = BackgroundTask(
+            lambda: find_similar(root, ai_chat, github_token=github_token()), self)
+        self.task.succeeded.connect(self._similar_found)
+        self.task.failed.connect(lambda e: (self._done_task(), self.similar_btn.setEnabled(True),
+                                            self.similar_text.setPlainText(f"Falha: {e}")))
+        self.task.start()
+
+    def _similar_found(self, result):
+        self._done_task()
+        self.similar_btn.setEnabled(True)
+        self.similar = result
+        prof = result.profile
+        origin = "IA local" if prof.from_ai else "sem IA (nome da pasta e dependências)"
+        self.similar_info.setText(
+            f"Projeto: {prof.description or '—'}\nPalavras-chave ({origin}): {', '.join(prof.keywords)}"
+            + (f" • linguagem: {prof.language}" if prof.language else ""))
+        self.status.setText(f"{len(result.repos)} projeto(s) encontrado(s)."
+                            + (" Avisos: " + "; ".join(result.errors) if result.errors else ""))
+        self.similar_list.clear()
+        for r in result.repos:
+            self.similar_list.addItem(f"★{r.stars}  {r.name}  ({r.source})")
+        self.comment_btn.setEnabled(bool(result.repos) and self.summarize_fn is not None)
+        if result.repos:
+            self.similar_list.setCurrentRow(0)
+        else:
+            self.similar_text.setPlainText("Nada encontrado." + ("\n" + "\n".join(result.errors)
+                                                                  if result.errors else ""))
+
+    def _show_similar(self, row):
+        repos = self.similar.repos if self.similar else []
+        if not (0 <= row < len(repos)):
+            self.open_similar_btn.setEnabled(False)
+            return
+        r = repos[row]
+        self.open_similar_btn.setEnabled(True)
+        self.similar_text.setPlainText(
+            f"{r.name} ({r.source})\n{r.url}\n\n{r.description or '(sem descrição)'}\n\n"
+            f"Estrelas: {r.stars}\nLicença: {r.license or 'não informada'}\n"
+            f"Linguagem: {r.language or '—'}\nÚltima atividade: {r.updated[:10] or '—'}\n"
+            f"Relevância: {r.score}")
+
+    def open_similar(self):
+        row = self.similar_list.currentRow()
+        if self.similar and 0 <= row < len(self.similar.repos):
+            url = self.similar.repos[row].url
+            if url.startswith("https://"):
+                QDesktopServices.openUrl(QUrl(url))
+
+    def comment_similar(self):
+        if not self.similar or not self.similar.repos or self.task is not None:
+            return
+        prompt = comment_prompt(self.similar)
+        self._busy(True, "IA local comentando os projetos encontrados…")
+        self.summary.setPlainText("…")
+        self.task = BackgroundTask(lambda: self.summarize_fn(prompt), self)
+        self.task.succeeded.connect(lambda text: (self._done_task(), self.summary.setPlainText(text.strip()),
+                                                  self.status.setText("Comentário da IA abaixo.")))
+        self.task.failed.connect(lambda e: (self._done_task(), self.summary.setPlainText(f"Falha da IA: {e}")))
+        self.task.start()
 
     def summary_source(self) -> str:
         r = self.report

@@ -186,6 +186,8 @@ class DialogActionsMixin:
             summarize_fn=lambda prompt: self.external_ai.chat(prompt, task="analysis"),
             confirm_online=self._confirm_online_check,
             parent=self,
+            project_root=self.current_project,
+            ai_chat=lambda prompt, schema=None: self.external_ai.chat(prompt, task="analysis", schema=schema),
         )
         dlg.exec()
         if dlg.report is not self.update_report:
