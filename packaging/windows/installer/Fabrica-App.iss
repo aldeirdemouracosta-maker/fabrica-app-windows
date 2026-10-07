@@ -1,6 +1,6 @@
 
 #define MyAppName "FÁBRICA - APP"
-#define MyAppVersion "1.1.0-preview"
+#define MyAppVersion "3.0.0"
 #define MyAppPublisher "Fábrica App"
 #define MyAppExeName "Fabrica-App.exe"
 

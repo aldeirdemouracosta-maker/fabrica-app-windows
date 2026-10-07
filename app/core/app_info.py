@@ -1,4 +1,4 @@
 
 APP_NAME = "FÁBRICA - APP"
-APP_VERSION = "2.0.3"
-APP_CHANNEL = "Support Ready"
+APP_VERSION = "3.0.0"
+APP_CHANNEL = "Agente Local"
