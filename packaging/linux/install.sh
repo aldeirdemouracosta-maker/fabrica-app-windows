@@ -33,6 +33,13 @@ echo "-- instalando dependências (requirements.txt)"
 "$VENV/bin/python" -m pip install --quiet --upgrade pip
 "$VENV/bin/python" -m pip install --quiet -r "$REPO/requirements.txt"
 
+echo "-- baixando gramáticas tree-sitter (mapa do código do agente; só nesta instalação)"
+"$VENV/bin/python" - <<'PY' || echo "   (não foi possível baixar agora; o mapa usa um modo simples)"
+from tree_sitter_language_pack import download
+download(["python", "javascript", "typescript", "tsx", "rust", "go", "java", "c", "cpp",
+          "csharp", "ruby", "php", "kotlin"])
+PY
+
 mkdir -p "$BIN_DIR" "$APP_DIR"
 cat > "$BIN_DIR/fabrica" <<LAUNCHER
 #!/usr/bin/env bash

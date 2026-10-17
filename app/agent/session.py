@@ -14,6 +14,7 @@ from typing import Callable
 
 from app.agent.overlay import Overlay, AgentToolError
 from app.agent.lint import quick_check
+from app.agent.repo_map import build_repo_map
 from app.agent.proposal import ProposalError, extract_json_object
 
 ACTIONS = ("list_files", "read_file", "search", "edit_file", "write_file", "run_gates", "finish")
@@ -142,6 +143,7 @@ class AgentSession:
         self.last_gates_green: bool | None = None
         self.project_instructions = load_project_instructions(overlay.root)
         self._base_files = None
+        self._repo_map = None
         self.edited_since_gates = False
 
     # ----- ciclo principal -----
@@ -299,6 +301,13 @@ class AgentSession:
         header += f"\nARQUIVOS DO PROJETO ({len(files)}):\n" + "\n".join(files[:150])
         if len(files) > 150:
             header += f"\n[... mais {len(files) - 150}]"
+        if self._repo_map is None:
+            try:
+                self._repo_map = build_repo_map(self.overlay.root, max_chars=min(4000, self.prompt_budget // 6))
+            except Exception:
+                self._repo_map = ""
+        if self._repo_map:
+            header += "\n\nMAPA DO CÓDIGO (principais definições, linha: assinatura):\n" + self._repo_map
         header += "\n\nHISTÓRICO:\n"
         footer = "\n\nResponda agora com o JSON do próximo passo."
 

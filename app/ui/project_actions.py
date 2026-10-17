@@ -2,6 +2,7 @@
 
 Mixin de ``MainWindow``: usa os atributos criados em ``MainWindow.__init__``.
 """
+from app.core.git_commit import commit_files, is_git_repo
 from pathlib import Path
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
@@ -148,8 +149,10 @@ class ProjectActionsMixin:
                 f"IA: alterações aplicadas com backup. Transação {tx_id}. "
                 "Use Rollback para desfazer."
             )
+            applied = self.pending_proposal
             self.pending_proposal = None
             self._reload_project_from_disk()
+            self._offer_git_commit(applied)
         except Exception as e:
             self.log(f"[ERRO] Falha ao aplicar alterações: {e}")
             QMessageBox.critical(self, "Falha ao aplicar", str(e))
@@ -264,4 +267,17 @@ class ProjectActionsMixin:
         self.gate_list.setText(f"O projeto mudou ({reason}) depois da última verificação. "
                                "Rode os gates de novo.")
         self.score_details.setText("Resultado anterior — o projeto mudou desde então.")
+
+    def _offer_git_commit(self, proposal):
+        if not is_git_repo(self.current_project):
+            return
+        answer = QMessageBox.question(
+            self, "Commit git",
+            "Este projeto usa git. Criar um commit só com os arquivos alterados pela IA?\n\n"
+            + "\n".join(c.path for c in proposal.changes[:15]))
+        if answer != QMessageBox.Yes:
+            return
+        ok, msg = commit_files(self.current_project, [c.path for c in proposal.changes], proposal.summary)
+        self.log(f"[GIT] {msg}")
+        self.chat.appendPlainText(f"Git: {msg}")
 
