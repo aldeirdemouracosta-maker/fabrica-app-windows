@@ -11,6 +11,7 @@ from pathlib import Path
 import difflib
 import os
 import shutil
+import subprocess
 import tempfile
 
 from app.agent.proposal import FileChange
@@ -24,6 +25,41 @@ VENV_DIRS = (".venv", "venv")
 
 class AgentToolError(RuntimeError):
     """Erro devolvido ao modelo como observação (não interrompe a sessão)."""
+
+
+def fuzzy_replace(text: str, old: str, new: str) -> str | None:
+    """Troca ``old`` por ``new`` ignorando espaços no fim das linhas e diferença de
+    indentação. Só aplica se houver exatamente uma posição compatível."""
+    lines = text.splitlines(keepends=True)
+    old_lines = [l.rstrip() for l in old.strip("\n").splitlines()]
+    if not old_lines or not any(old_lines):
+        return None
+    key = [l.strip() for l in old_lines]
+    n = len(key)
+    matches = [i for i in range(len(lines) - n + 1)
+               if [lines[i + j].strip() for j in range(n)] == key]
+    if len(matches) != 1:
+        return None
+    i = matches[0]
+    # Ajusta a indentação do trecho novo pela diferença encontrada na 1ª linha não vazia.
+    first = next(j for j, l in enumerate(old_lines) if l.strip())
+    file_indent = _indent(lines[i + first])
+    old_indent = _indent(old_lines[first])
+    new_lines = new.strip("\n").splitlines()
+    adjusted = []
+    for l in new_lines:
+        if l.strip() and l.startswith(old_indent):
+            l = file_indent + l[len(old_indent):]
+        elif l.strip() and not old_indent:
+            l = file_indent + l
+        adjusted.append(l)
+    newline = "\n" if lines[i + n - 1].endswith("\n") else ""
+    replacement = "\n".join(adjusted) + newline if adjusted else ""
+    return "".join(lines[:i]) + replacement + "".join(lines[i + n:])
+
+
+def _indent(line: str) -> str:
+    return line[: len(line) - len(line.lstrip())].rstrip("\n")
 
 
 class Overlay:
@@ -71,10 +107,25 @@ class Overlay:
             raise AgentToolError(f"Arquivo binário: {rel}")
         return data.decode("utf-8", errors="replace")
 
-    def read_for_model(self, path: str) -> str:
+    def read_for_model(self, path: str, start_line=None, end_line=None) -> str:
+        """Arquivo inteiro (até MAX_READ_CHARS) ou só as linhas pedidas (economiza contexto)."""
         text = self.read(path)
+        lines = text.splitlines(keepends=True)
+        if start_line or end_line:
+            try:
+                start = max(1, int(start_line or 1))
+                end = min(len(lines), int(end_line or start + 199))
+            except (TypeError, ValueError):
+                raise AgentToolError("start_line/end_line precisam ser números.")
+            if start > len(lines):
+                raise AgentToolError(f"O arquivo tem só {len(lines)} linhas.")
+            chunk = "".join(lines[start - 1:end])
+            return f"[linhas {start}-{end} de {len(lines)}]\n" + chunk[:MAX_READ_CHARS]
         if len(text) > MAX_READ_CHARS:
-            return text[:MAX_READ_CHARS] + f"\n[... cortado: arquivo tem {len(text)} caracteres]"
+            cut = text[:MAX_READ_CHARS]
+            shown = cut.count("\n")
+            return (cut + f"\n[... cortado: o arquivo tem {len(lines)} linhas; mostradas ~{shown}. "
+                    f"Use read_file com start_line/end_line para ver o resto.]")
         return text
 
     def list_files(self, subdir: str = "") -> list[str]:
@@ -90,8 +141,12 @@ class Overlay:
         if not q:
             raise AgentToolError("Informe 'query' (texto a procurar).")
         needle = q.lower()
-        hits = []
+        hits = [h for h in self._search_changed(needle)]
+        if shutil.which("rg"):
+            return (hits + self._search_rg(q))[:MAX_SEARCH_HITS]
         for rel in self.list_files():
+            if rel in self.changes:
+                continue
             try:
                 text = self.read(rel)
             except AgentToolError:
@@ -102,6 +157,34 @@ class Overlay:
                     if len(hits) >= MAX_SEARCH_HITS:
                         return hits
         return hits
+
+    def _search_changed(self, needle: str):
+        for rel, text in sorted(self.changes.items()):
+            for n, line in enumerate(text.splitlines(), 1):
+                if needle in line.lower():
+                    yield f"{rel}:{n}: {line.strip()[:200]}"
+
+    def _search_rg(self, query: str) -> list[str]:
+        """ripgrep: muito mais rápido em projetos grandes (usado se estiver instalado)."""
+        cmd = [shutil.which("rg"), "-n", "-i", "-F", "--no-heading", "--max-count", "5",
+               "--max-columns", "300"]
+        for d in SKIP_DIRS:
+            cmd += ["--glob", f"!{d}/"]
+        cmd += ["--", query, "."]
+        try:
+            cp = subprocess.run(cmd, cwd=self.root, capture_output=True, text=True, timeout=30)
+        except (OSError, subprocess.SubprocessError):
+            return []
+        out = []
+        for line in cp.stdout.splitlines():
+            rel, _, rest = line.removeprefix("./").partition(":")
+            if rel in self.changes:
+                continue
+            num, _, text = rest.partition(":")
+            out.append(f"{rel}:{num}: {text.strip()[:200]}")
+            if len(out) >= MAX_SEARCH_HITS:
+                break
+        return out
 
     def write(self, path: str, content: str):
         rel = self._rel(path)
@@ -116,15 +199,20 @@ class Overlay:
             raise AgentToolError("Informe 'old' (trecho exato a substituir). Para arquivo novo use write_file.")
         text = self.read(rel)
         count = text.count(old)
-        if count == 0:
-            raise AgentToolError(
-                f"'old' não encontrado em {rel}. Leia o arquivo de novo e copie o trecho exatamente."
-            )
         if count > 1:
             raise AgentToolError(
                 f"'old' aparece {count} vezes em {rel}. Inclua mais linhas para torná-lo único."
             )
-        self.changes[rel] = text.replace(old, new or "", 1)
+        if count == 1:
+            self.changes[rel] = text.replace(old, new or "", 1)
+            return rel
+        # Tolerância (ideia do Aider): modelos pequenos erram espaços e indentação.
+        fixed = fuzzy_replace(text, old, new or "")
+        if fixed is None:
+            raise AgentToolError(
+                f"'old' não encontrado em {rel}. Leia o arquivo de novo (read_file) e copie o trecho."
+            )
+        self.changes[rel] = fixed
         return rel
 
     # ----- resultado -----

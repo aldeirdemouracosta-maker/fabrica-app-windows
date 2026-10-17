@@ -13,6 +13,7 @@ import shutil
 from typing import Callable
 
 from app.agent.overlay import Overlay, AgentToolError
+from app.agent.lint import quick_check
 from app.agent.proposal import ProposalError, extract_json_object
 
 ACTIONS = ("list_files", "read_file", "search", "edit_file", "write_file", "run_gates", "finish")
@@ -23,6 +24,8 @@ AGENT_SCHEMA = {
         "thought": {"type": "string"},
         "action": {"type": "string", "enum": list(ACTIONS)},
         "path": {"type": "string"},
+        "start_line": {"type": "integer"},
+        "end_line": {"type": "integer"},
         "query": {"type": "string"},
         "old": {"type": "string"},
         "new": {"type": "string"},
@@ -41,6 +44,7 @@ Responda SEMPRE com um único objeto JSON:
 Ações:
 - list_files  {"path": "pasta opcional"}            lista arquivos
 - read_file   {"path": "arq"}                        lê um arquivo
+              (arquivo grande: {"path": "arq", "start_line": 100, "end_line": 200})
 - search      {"query": "texto"}                     procura texto no projeto
 - edit_file   {"path": "arq", "old": "trecho exato", "new": "novo trecho"}
               troca UM trecho; copie "old" exatamente como está no arquivo
@@ -50,6 +54,7 @@ Ações:
 
 Regras:
 - Leia um arquivo antes de editá-lo. Prefira edit_file a write_file em arquivos existentes.
+- Depois de cada edição você recebe uma checagem rápida (sintaxe/lint); corrija o que aparecer.
 - Caminhos são relativos ao projeto. Não há acesso a rede nem a comandos de terminal.
 - Suas edições só serão gravadas se o usuário aprovar o diff no final.
 - Depois de alterar código, use run_gates para verificar. Nunca afirme que testes passaram sem rodar.
@@ -62,6 +67,25 @@ não tiver nenhum FAIL/ERROR depois da sua última edição. finish antes disso 
 """
 
 CHARS_PER_TOKEN = 3
+INSTRUCTION_FILES = ("AGENTS.md", "CLAUDE.md", ".fabrica/instrucoes.md", "CONVENTIONS.md")
+MAX_INSTRUCTION_CHARS = 4000
+
+
+def load_project_instructions(root) -> str:
+    """Regras do próprio projeto (AGENTS.md, CLAUDE.md, .fabrica/instrucoes.md...)."""
+    from pathlib import Path
+    parts, total = [], 0
+    for name in INSTRUCTION_FILES:
+        p = Path(root) / name
+        if p.is_file():
+            text = p.read_text(encoding="utf-8", errors="replace").strip()
+            if text:
+                chunk = f"[{name}]\n{text}"
+                parts.append(chunk[: MAX_INSTRUCTION_CHARS - total])
+                total += len(chunk)
+                if total >= MAX_INSTRUCTION_CHARS:
+                    break
+    return "\n\n".join(parts)
 MAX_BAD_REPLIES = 3
 MAX_REPEATS = 3
 
@@ -116,6 +140,8 @@ class AgentSession:
         self.prompt_budget = max(4000, (context_tokens - max_tokens - 256) * CHARS_PER_TOKEN)
         self.steps: list[AgentStep] = []
         self.last_gates_green: bool | None = None
+        self.project_instructions = load_project_instructions(overlay.root)
+        self._base_files = None
         self.edited_since_gates = False
 
     # ----- ciclo principal -----
@@ -189,18 +215,19 @@ class AgentSession:
                 extra = f"\n[... mais {len(files) - 300} arquivos]" if len(files) > 300 else ""
                 return "\n".join(files[:300]) + extra, True
             if action == "read_file":
-                return self.overlay.read_for_model(str(args.get("path", ""))), True
+                return self.overlay.read_for_model(
+                    str(args.get("path", "")), args.get("start_line"), args.get("end_line")), True
             if action == "search":
                 hits = self.overlay.search(str(args.get("query", "")))
                 return "\n".join(hits) if hits else "Nenhuma ocorrência.", True
             if action == "edit_file":
                 rel = self.overlay.edit(str(args.get("path", "")), str(args.get("old", "")), str(args.get("new", "")))
                 self.edited_since_gates = True
-                return f"Editado (pendente de aprovação): {rel}", True
+                return self._after_edit(rel, "Editado (pendente de aprovação)")
             if action == "write_file":
                 rel = self.overlay.write(str(args.get("path", "")), args.get("content", ""))
                 self.edited_since_gates = True
-                return f"Arquivo gravado (pendente de aprovação): {rel}", True
+                return self._after_edit(rel, "Arquivo gravado (pendente de aprovação)")
             if action == "run_gates":
                 return self._run_gates()
         except AgentToolError as e:
@@ -209,6 +236,13 @@ class AgentSession:
             # Ex.: nome de arquivo longo demais ou inválido inventado pelo modelo.
             return f"ERRO: caminho inválido ({e.strerror or e.__class__.__name__}).", False
         return f"ERRO: ação desconhecida '{action}'.", False
+
+    def _after_edit(self, rel: str, message: str) -> tuple[str, bool]:
+        problems = quick_check(rel, self.overlay.changes.get(rel, ""), self.overlay.root)
+        if not problems:
+            return f"{message}: {rel}. Checagem rápida: OK.", True
+        return (f"{message}: {rel}.\n⚠ A checagem rápida encontrou problemas — corrija:\n- "
+                + "\n- ".join(problems)), False
 
     def _run_gates(self) -> tuple[str, bool]:
         if self.gates_fn is None:
@@ -256,8 +290,12 @@ class AgentSession:
 
     def _build_prompt(self) -> str:
         header = INSTRUCTIONS + (GREEN_RULE if self.green_mode else "")
+        if self.project_instructions:
+            header += f"\nINSTRUÇÕES DO PROJETO (siga-as):\n{self.project_instructions}\n"
         header += f"\nOBJETIVO:\n{self.goal}\n"
-        files = self.overlay.list_files()
+        if self._base_files is None:
+            self._base_files = self.overlay.list_files()  # lista o disco uma vez por sessão
+        files = sorted(set(self._base_files) | set(self.overlay.changes))
         header += f"\nARQUIVOS DO PROJETO ({len(files)}):\n" + "\n".join(files[:150])
         if len(files) > 150:
             header += f"\n[... mais {len(files) - 150}]"
