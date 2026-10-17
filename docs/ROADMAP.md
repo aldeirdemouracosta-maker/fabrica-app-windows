@@ -73,5 +73,13 @@ Transformar o Fábrica num agente de programação **tipo Codex / Claude Code co
 - [x] Respostas em streaming (chat, análise, explicação; progresso do agente) com cancelamento real
 - [x] Busca de projetos parecidos (GitHub/GitLab/Codeberg), aba em Atualização
 
+## Etapa 11 — Agente para modelos pequenos e ideias do Aether (2026-10-17)
+- [x] Edição tolerante, leitura por trechos, busca com ripgrep, instruções do projeto
+- [x] Checagem rápida após editar (compile/JSON/Ruff)
+- [x] Mapa do código (tree-sitter offline, com alternativas sem dependência)
+- [x] `!comandos` + `/enviar`, verificação que vence, sessões do agente, diagnóstico rápido
+- [x] Commit git opcional após aplicar o DIFF
+- [ ] Modo arquiteto (um modelo planeja, outro edita) — avaliar após teste com modelo real
+
 ## Final
 - [x] README com instalação, uso e estado do projeto

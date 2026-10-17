@@ -99,12 +99,13 @@ Outras funções:
 |---|---|
 | Analisar projeto / Explicar código | Análise e explicação pela IA, sem alterar arquivos |
 | Chat (Enter no campo de mensagem) | Conversa livre com a IA; a resposta aparece aos poucos (streaming) |
+| `!comando` no chat | Roda um comando seu no projeto (ex.: `!pip install -r requirements.txt`), sem gastar IA; `/enviar [pergunta]` manda o resultado à IA com segredos mascarados |
 | Editor | Abas, busca, salvar (com checkpoint); botão IA chama o agente para o arquivo aberto |
 | Executar gates | Compilação e testes reais do projeto (pytest, npm test, cargo check, go test…) |
 | **Histórico** | Checkpoints do projeto; **Restaurar** volta a qualquer um (e pode ser desfeito) |
 | **Rollback** | Desfaz a última aplicação de DIFF |
 | **Atualização (N)** | Novidades do Fábrica (git), dependências desatualizadas ou com falhas de segurança (OSV.dev), repositórios acompanhados (ex.: llama.cpp); **projetos parecidos** no GitHub/GitLab/Codeberg; resumo pela IA e "Atualizar com o agente" |
-| ☰ Mais | Modelos por tarefa, Políticas IA, Benchmark IA (tokens/s), Privacidade, Auditoria, ZIP portátil, Sistema, Recovery, Suporte |
+| ☰ Mais | **Sessões do agente** (rever, exportar relatório, retomar), **Diagnóstico rápido** (o que falta e como corrigir), Modelos por tarefa, Políticas IA, Benchmark IA, Privacidade, Auditoria, ZIP portátil, Sistema, Recovery, Suporte |
 
 ### Como o agente trabalha
 
@@ -115,6 +116,17 @@ quando o servidor suporta) escolhendo uma ação: `list_files`, `read_file`,
 temporária com as edições aplicadas. Limites: 25 passos, parada em respostas
 inválidas repetidas ou em repetição, sem comandos de terminal livres e sem
 acesso fora da pasta do projeto.
+
+Para funcionar bem com modelos pequenos (7B), o agente recebe um **mapa do código** (principais
+classes e funções, via tree-sitter), as **instruções do projeto** (`AGENTS.md`, `CLAUDE.md`,
+`.fabrica/instrucoes.md`), aceita edições com **pequenas diferenças de espaço/indentação**, lê
+arquivos grandes **por trechos** e recebe uma **checagem de sintaxe/lint** (Ruff) depois de cada
+edição. Num projeto git, depois de aplicar o DIFF o Fábrica oferece um **commit** só com os arquivos
+alterados. Quando o projeto muda, o resultado dos testes aparece como **"⚠ Desatualizado"**.
+
+Ideias inspiradas em projetos abertos (reimplementadas, sem copiar código): Aider (mapa do código,
+edição tolerante, commit), SWE-agent (checagem após editar, leitura por trechos) e Aether Agent
+(`!comandos`, verificação que vence, sessões, diagnóstico).
 
 ---
 
@@ -144,7 +156,7 @@ acesso fora da pasta do projeto.
 
 ## Estado do projeto (outubro de 2026)
 
-**Funciona e tem testes automatizados** (`pytest`, 163 testes):
+**Funciona e tem testes automatizados** (`pytest`, 184 testes):
 agente com ferramentas e modo "até ficar verde"; integração com servidores
 compatíveis com OpenAI e Ollama (contexto real, modelo automático, JSON schema
 com fallback); interface que não trava durante chamadas de IA; gates com Python
