@@ -10,7 +10,8 @@ from app.ai.profiles import AIProfile, ProfileManager
 from app.ai.router import AIRouter, GenerationCancelled
 from app.ai.task_policy import TaskPolicyManager
 
-WORDS = ["Olá", ", ", "eu ", "sou ", "o ", "Fábrica", "."]
+# Inclui separadores Unicode (U+2028, U+0085) que o llama.cpp envia sem escapar.
+WORDS = ["Olá", ", ", "eu\u2028", "sou ", "o\x85", "Fábrica", "."]
 
 
 class StreamServer:
@@ -43,9 +44,10 @@ class StreamServer:
                 try:
                     for i, w in enumerate(WORDS * 20):
                         if ollama:
-                            line = json.dumps({"response": w, "done": False}) + "\n"
+                            line = json.dumps({"response": w, "done": False}, ensure_ascii=False) + "\n"
                         else:
-                            line = "data: " + json.dumps({"choices": [{"delta": {"content": w}}]}) + "\n\n"
+                            line = "data: " + json.dumps({"choices": [{"delta": {"content": w}}]},
+                                                         ensure_ascii=False) + "\n\n"
                         self.wfile.write(line.encode())
                         self.wfile.flush()
                         fake.sent = i + 1
@@ -87,7 +89,7 @@ def test_streaming_delivers_pieces_in_order(tmp_path, server, provider, suffix):
     pieces = []
     text = router.chat("oi", on_token=pieces.append)
     assert pieces == WORDS
-    assert text == "Olá, eu sou o Fábrica."
+    assert text == "".join(WORDS)
 
 
 def test_on_token_false_stops_generation(tmp_path):
@@ -143,9 +145,9 @@ def test_server_that_ignores_stream_still_works(tmp_path, monkeypatch):
         def raise_for_status(self):
             pass
 
-        def iter_lines(self, decode_unicode=True):
-            yield '{"choices": [{"message":'
-            yield '  {"content": "resposta inteira"}}]}'
+        def iter_lines(self, decode_unicode=False, delimiter=None):
+            yield b'{"choices": [{"message":'
+            yield b'  {"content": "resposta inteira"}}]}'
 
         def close(self):
             pass

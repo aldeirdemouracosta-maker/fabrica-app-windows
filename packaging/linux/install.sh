@@ -54,15 +54,40 @@ Categories=Development;IDE;
 DESKTOP
 echo "-- atalho criado: $APP_DIR/fabrica.desktop"
 
-# Avisos sobre pacotes do sistema (não instala nada sozinho).
-missing=()
-if command -v ldconfig >/dev/null && ! ldconfig -p | grep -q "libxcb-cursor.so.0"; then
-  missing+=("libxcb-cursor0")   # exigido pelo Qt 6 para abrir janelas no X11
-fi
-command -v bwrap >/dev/null || missing+=("bubblewrap")  # bloqueio de rede nos gates
-if [ ${#missing[@]} -gt 0 ]; then
+# Bibliotecas do sistema que o Qt precisa para abrir janelas (não instala nada sozinho).
+# Num Ubuntu sem ambiente gráfico (ex.: WSL) várias costumam faltar.
+declare -A PKG=(
+  [libxcb-cursor.so.0]=libxcb-cursor0 [libxcb-icccm.so.4]=libxcb-icccm4
+  [libxcb-image.so.0]=libxcb-image0 [libxcb-keysyms.so.1]=libxcb-keysyms1
+  [libxcb-render-util.so.0]=libxcb-render-util0 [libxcb-util.so.1]=libxcb-util1
+  [libxcb-xkb.so.1]=libxcb-xkb1 [libxkbcommon-x11.so.0]=libxkbcommon-x11-0
+  [libxkbcommon.so.0]=libxkbcommon0 [libEGL.so.1]=libegl1 [libGL.so.1]=libgl1
+  [libOpenGL.so.0]=libopengl0 [libfontconfig.so.1]=libfontconfig1
+  [libfreetype.so.6]=libfreetype6 [libdbus-1.so.3]=libdbus-1-3
+  [libX11-xcb.so.1]=libx11-xcb1 [libX11.so.6]=libx11-6 [libxcb.so.1]=libxcb1
+  [libxcb-shape.so.0]=libxcb-shape0 [libxcb-randr.so.0]=libxcb-randr0
+  [libxcb-xfixes.so.0]=libxcb-xfixes0 [libxcb-sync.so.1]=libxcb-sync1
+  [libxcb-shm.so.0]=libxcb-shm0 [libxcb-render.so.0]=libxcb-render0
+  [libxcb-glx.so.0]=libxcb-glx0 [libxcb-xinput.so.0]=libxcb-xinput0
+  [libSM.so.6]=libsm6 [libICE.so.6]=libice6
+)
+QT_DIR="$("$VENV/bin/python" -c 'import PySide6, os; print(os.path.join(os.path.dirname(PySide6.__file__), "Qt"))')"
+missing_libs=$(ldd "$QT_DIR/plugins/platforms/libqxcb.so" "$QT_DIR"/lib/libQt6{XcbQpa,Gui,Widgets,Core,DBus}.so.6 2>/dev/null \
+  | awk '/not found/ {print $1}' | sort -u)
+required=() unknown=()
+for lib in $missing_libs; do
+  if [ -n "${PKG[$lib]:-}" ]; then required+=("${PKG[$lib]}"); else unknown+=("$lib"); fi
+done
+if [ ${#required[@]} -gt 0 ] || [ ${#unknown[@]} -gt 0 ]; then
   echo
-  echo "Recomendado instalar: sudo apt install ${missing[*]}"
+  echo "!! OBRIGATÓRIO: faltam bibliotecas para o Fábrica abrir a janela."
+  [ ${#required[@]} -gt 0 ] && echo "   sudo apt install $(printf '%s\n' "${required[@]}" | sort -u | tr '\n' ' ')"
+  [ ${#unknown[@]} -gt 0 ] && echo "   Outras bibliotecas ausentes (procure o pacote): ${unknown[*]}"
+fi
+command -v bwrap >/dev/null || { echo; echo "Recomendado (bloqueio de rede nos testes): sudo apt install bubblewrap"; }
+if grep -qi microsoft /proc/version 2>/dev/null; then
+  echo
+  echo "WSL detectado: as janelas aparecem via WSLg (Windows 11 ou Windows 10 com WSL atualizado: wsl --update)."
 fi
 case ":$PATH:" in
   *":$BIN_DIR:"*) ;;

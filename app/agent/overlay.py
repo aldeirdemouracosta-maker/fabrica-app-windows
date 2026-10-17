@@ -37,6 +37,9 @@ class Overlay:
         raw = (path or "").strip().replace("\\", "/").lstrip("/")
         if not raw:
             raise AgentToolError("Informe 'path' (caminho relativo ao projeto).")
+        if len(raw.encode()) > 1024 or any(len(part.encode()) > 255 for part in raw.split("/")) \
+                or "\x00" in raw:
+            raise AgentToolError("Caminho inválido (nome longo demais ou com caracteres proibidos).")
         target = (self.root / raw).resolve()
         if target == self.root or self.root not in target.parents:
             raise AgentToolError(f"Caminho fora do projeto: {path}")

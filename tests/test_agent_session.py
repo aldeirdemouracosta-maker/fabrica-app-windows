@@ -118,3 +118,15 @@ def test_overlay_edit_rules_and_new_files(project):
     with pytest.raises(AgentToolError):
         ov.write(".git/config", "x")
     assert not (project / "pkg").exists()
+
+
+def test_os_errors_from_bad_paths_do_not_end_session(project):
+    long_name = "x" * 300 + ".py"   # o sistema recusa: File name too long
+    chat = scripted(
+        {"thought": "", "action": "read_file", "path": long_name},
+        {"thought": "", "action": "write_file", "path": long_name, "content": "a"},
+        {"thought": "", "action": "finish", "summary": "ok"},
+    )
+    result = AgentSession(chat, Overlay(project)).run("x")
+    assert result.status == "finished"
+    assert result.steps[0].ok is False and "ERRO" in result.steps[0].observation

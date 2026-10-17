@@ -293,10 +293,13 @@ class AIRouter:
             if kind == "ollama":
                 return data.get("response", "")
             return data["choices"][0]["message"]["content"] or ""
-        r.encoding = r.encoding or "utf-8"
         parts, raw, saw_event = [], [], False
         try:
-            for line in r.iter_lines(decode_unicode=True):
+            # Lê em bytes e quebra só em "\n": com decode_unicode o requests usa
+            # str.splitlines(), que também quebra em U+2028, U+0085 etc. — caracteres
+            # que o llama.cpp envia sem escapar dentro do JSON, cortando a linha no meio.
+            for raw_line in r.iter_lines(delimiter=b"\n"):
+                line = raw_line.decode("utf-8", errors="replace").rstrip("\r")
                 if not line:
                     continue
                 if kind != "ollama" and not saw_event and not line.startswith("data:"):

@@ -19,7 +19,9 @@ tudo pode ser desfeito.
 Requisitos: Python 3.10+, `git` e um servidor de IA local.
 
 ```bash
-sudo apt install python3 python3-venv git libxcb-cursor0 bubblewrap
+sudo apt install python3 python3-venv git bubblewrap \
+  libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0 \
+  libxcb-util1 libxcb-xkb1 libxkbcommon-x11-0 libegl1 libgl1 libfontconfig1 libdbus-1-3
 git clone https://github.com/aldeirdemouracosta-maker/fabrica-app-windows.git fabrica
 cd fabrica
 packaging/linux/install.sh
@@ -27,8 +29,9 @@ packaging/linux/install.sh
 
 O instalador não usa `sudo`. Ele cria `.venv` no repositório, o comando
 `~/.local/bin/fabrica` e o atalho **Fábrica** no menu de aplicativos.
-`libxcb-cursor0` é exigido pelo Qt 6 para abrir janelas; `bubblewrap` permite
-bloquear a rede durante os testes. Para remover: `packaging/linux/uninstall.sh`
+As bibliotecas `libxcb-*`, `libegl1` etc. são exigidas pelo Qt 6 para abrir janelas
+(num Ubuntu sem ambiente gráfico, como o WSL, elas faltam — o instalador detecta e mostra
+o comando `apt` exato); `bubblewrap` permite bloquear a rede durante os testes. Para remover: `packaging/linux/uninstall.sh`
 (configurações e dados são mantidos).
 
 ### Servidor de IA (llama.cpp recomendado)
@@ -50,6 +53,22 @@ Confira se o Fábrica vai enxergar o servidor:
 ```bash
 curl -s http://127.0.0.1:8080/v1/models
 ```
+
+### Ubuntu no WSL (Windows)
+
+O Fábrica roda no Ubuntu do WSL e as janelas aparecem no Windows via **WSLg**
+(Windows 11, ou Windows 10 com o WSL atualizado: `wsl --update` no PowerShell).
+
+- **Projetos:** guarde-os dentro do Linux (ex.: `~/projetos`), não em `/mnt/c/...` (muito mais lento).
+- **GPU (ex.: RX 580):** dentro do WSL a GPU AMD não é acessada diretamente pelo Vulkan; o
+  caminho recomendado é rodar o **llama-server no Windows** (zip `win-vulkan-x64` das releases
+  do llama.cpp) e o Fábrica no WSL conectado a ele:
+  1. No Windows: `llama-server.exe -m modelo.gguf -ngl 99 -c 16384 --jinja --host 0.0.0.0 --port 8080`
+     (permita no firewall quando o Windows perguntar).
+  2. No Ubuntu (WSL), descubra o endereço do Windows: `ip route show default | awk '{print $3}'`.
+  3. No Fábrica: **IA / APIs** → perfil "llama.cpp" → Endpoint `http://<endereço>:8080/v1` → Salvar → Definir como ativo.
+  - No Windows 11 dá para usar `127.0.0.1` direto ativando a rede espelhada: arquivo
+    `%UserProfile%\.wslconfig` com `[wsl2]` e `networkingMode=mirrored`, depois `wsl --shutdown`.
 
 ### Rodar a partir do código (desenvolvimento)
 
@@ -125,16 +144,20 @@ acesso fora da pasta do projeto.
 
 ## Estado do projeto (outubro de 2026)
 
-**Funciona e tem testes automatizados** (`pytest`, 162 testes):
+**Funciona e tem testes automatizados** (`pytest`, 163 testes):
 agente com ferramentas e modo "até ficar verde"; integração com servidores
 compatíveis com OpenAI e Ollama (contexto real, modelo automático, JSON schema
 com fallback); interface que não trava durante chamadas de IA; gates com Python
 do projeto e rede bloqueada; checkpoints restauráveis; busca de melhorias;
 instalação no Ubuntu; respostas em streaming com cancelamento real; busca de projetos parecidos.
 
+**Testado com llama-server real** (compilado do código-fonte, numa VM Ubuntu com X11 virtual,
+modelo minúsculo de pesos aleatórios): instalação do zero, janela, perfil padrão, contexto e
+modelo automáticos, chat em streaming, cancelamento, benchmark e o agente rodando 25 passos
+com JSON schema sem quebrar e sem alterar arquivos.
+
 **Ainda não validado em condições reais:**
-- o agente com um LLM de verdade (os testes usam um modelo simulado; a qualidade
-  depende do modelo — comece com um modelo de código de 7B ou maior);
+- a qualidade do agente com um modelo treinado (comece com um modelo de código de 7B ou maior);
 - consultas ao OSV.dev, às APIs do GitHub e ao Codeberg (bloqueadas no ambiente de
   desenvolvimento; PyPI, busca do GitLab e `git ls-remote` foram testados ao vivo);
 - scripts de Windows depois da reorganização (ver `packaging/windows/README.md`).

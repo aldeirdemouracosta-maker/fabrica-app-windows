@@ -205,6 +205,9 @@ class AgentSession:
                 return self._run_gates()
         except AgentToolError as e:
             return f"ERRO: {e}", False
+        except OSError as e:
+            # Ex.: nome de arquivo longo demais ou inválido inventado pelo modelo.
+            return f"ERRO: caminho inválido ({e.strerror or e.__class__.__name__}).", False
         return f"ERRO: ação desconhecida '{action}'.", False
 
     def _run_gates(self) -> tuple[str, bool]:
