@@ -2,6 +2,9 @@
 
 Mixin de ``MainWindow``: usa os atributos criados em ``MainWindow.__init__``.
 """
+from pathlib import Path
+
+from app.core.local_shell import run_shell
 from PySide6.QtWidgets import (
     QMessageBox,
 )
@@ -180,6 +183,10 @@ class AIActionsMixin:
         text = self.prompt.text().strip()
         if not text:
             return
+        if text.startswith("!"):
+            return self._run_user_command(text[1:].strip())
+        if text == "/enviar" or text.startswith("/enviar "):
+            return self._send_shell_result(text[len("/enviar"):].strip())
         self.chat.appendPlainText(f"Você: {text}")
         self.prompt.clear()
         self._stream_ai(
@@ -196,3 +203,39 @@ class AIActionsMixin:
             "corrija apenas problemas claros."
         )
         self.run_agent(green=False, goal=f"Trabalhe no arquivo {rel}: {request}")
+
+    # ----- "!comando" no chat (ideia do Aether Agent) -----
+
+    def _run_user_command(self, command):
+        if not command:
+            return
+        cwd = str(self.current_project or Path.home())
+        self.prompt.clear()
+        self.chat.appendPlainText(f"$ {command}")
+
+        def done(result):
+            self.last_shell_result = result
+            status = "cancelado" if result.cancelled else f"código {result.returncode}"
+            self.chat.appendPlainText(
+                (result.output.rstrip()[-4000:] or "(sem saída)")
+                + f"\n[{status} • {result.duration_s}s] — digite /enviar (ou /enviar <pergunta>) "
+                "para mandar este resultado à IA.")
+            self.log(f"[TERMINAL] {command} → {status}")
+            if self.current_project and not result.cancelled:
+                self._mark_verification_stale("comando no terminal")
+
+        self._run_ai(f"Comando: {command[:40]}",
+                     lambda task: run_shell(command, cwd, should_stop=lambda: task.cancelled),
+                     done, show_dialog_on_error=False, on_progress=lambda _e: None)
+
+    def _send_shell_result(self, question):
+        result = getattr(self, "last_shell_result", None)
+        self.prompt.clear()
+        if result is None:
+            self.chat.appendPlainText("Nenhum comando executado ainda. Use !comando primeiro.")
+            return
+        prompt = result.for_ai(question)
+        self.chat.appendPlainText(f"Você: (enviando resultado de `{result.command}` à IA, segredos mascarados)")
+        self._stream_ai("Chat", "IA: ",
+                        lambda on_token: self.external_ai.chat(prompt, task="chat", on_token=on_token))
+

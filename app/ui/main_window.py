@@ -179,6 +179,9 @@ class MainWindow(AIActionsMixin, AgentActionsMixin, ProjectActionsMixin, GateAct
 
         more = QPushButton("☰ Mais")
         menu = QMenu(more)
+        menu.addAction("Sessões do agente…", self.open_agent_sessions)
+        menu.addAction("Diagnóstico rápido (doctor)…", self.open_doctor)
+        menu.addSeparator()
         menu.addAction("Modelos por tarefa…", self.open_task_routing)
         menu.addAction("Políticas IA…", self.open_ai_policies)
         menu.addAction("Benchmark IA…", self.open_inference_benchmark)

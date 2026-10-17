@@ -5,6 +5,7 @@ Mixin de ``MainWindow``: usa os atributos criados em ``MainWindow.__init__``.
 from app.core.background import BackgroundTask
 from app.update.dialog import UpdatesDialog
 from app.update.service import run_checks, automatic_checks_allowed
+from app.system.doctor import format_checks, run_doctor
 from PySide6.QtWidgets import (
     QMessageBox,
 )
@@ -195,4 +196,19 @@ class DialogActionsMixin:
         self._set_update_report(dlg.report)
         if dlg.agent_goal:
             self.run_agent(green=False, goal=dlg.agent_goal)
+
+    def open_doctor(self):
+        router, project, data_dir = self.ai_router, self.current_project, self.paths.data_dir
+        task = BackgroundTask(lambda: run_doctor(router, project, data_dir), self)
+
+        def show(checks):
+            self._doctor_task = None
+            worst = "ERRO" if any(c.status == "ERRO" for c in checks) else (
+                "AVISO" if any(c.status == "AVISO" for c in checks) else "OK")
+            title = {"OK": "Tudo certo", "AVISO": "Funciona, com avisos", "ERRO": "Precisa de atenção"}[worst]
+            QMessageBox.information(self, f"Diagnóstico — {title}", format_checks(checks))
+
+        task.succeeded.connect(show)
+        task.failed.connect(lambda e: QMessageBox.warning(self, "Diagnóstico", str(e)))
+        self._doctor_task = task.start()
 

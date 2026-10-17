@@ -9,6 +9,8 @@ from PySide6.QtWidgets import (
 from app.agent.proposal import ChangeProposal
 from app.agent.overlay import Overlay
 from app.agent.session import AgentSession, AGENT_SCHEMA, gates_on_overlay
+from app.agent.sessions_log import save_session
+from app.ui.sessions_dialog import AgentSessionsDialog
 
 
 
@@ -69,7 +71,12 @@ class AgentActionsMixin:
                 green_mode=green, on_event=task.report,
                 should_stop=lambda: task.cancelled,
             )
-            return project, session.run(goal)
+            result = session.run(goal)
+            try:
+                save_session(project, goal, green, result)
+            except OSError:
+                pass
+            return project, result
 
         self._run_ai("Agente", work, self._agent_finished, on_progress=self._agent_event,
                      ai_task_name="code")
@@ -105,6 +112,10 @@ class AgentActionsMixin:
             f"Gates: {gates} • Arquivos alterados: {len(res.changes)}"
         )
         self.log(f"[AGENTE] {res.status}: {res.summary}")
+        if res.gates_green is not None:
+            self.gate_summary.setText("Agente: ✓ verdes" if res.gates_green else "Agente: ✖ falhas")
+            self.gate_list.setText("Resultado dos gates do agente, na cópia com as edições pendentes. "
+                                   "Depois de aplicar o DIFF, rode os gates para confirmar.")
         if project != self.current_project:
             self.log("[AGENTE] Resultado descartado: o projeto foi trocado.")
             return
@@ -118,3 +129,14 @@ class AgentActionsMixin:
             f"Agente: {res.summary}\nGates {gates}. {len(res.changes)} arquivo(s) alterado(s). "
             "Revise a aba DIFF e use Aplicar DIFF ou Rejeitar DIFF."
         )
+
+    def open_agent_sessions(self):
+        if not self.current_project:
+            QMessageBox.information(self, "Sessões do agente", "Abra um projeto primeiro.")
+            return
+        dlg = AgentSessionsDialog(self.current_project, self)
+        dlg.exec()
+        if dlg.resume_with:
+            goal, green = dlg.resume_with
+            self.run_agent(green=green, goal=goal)
+

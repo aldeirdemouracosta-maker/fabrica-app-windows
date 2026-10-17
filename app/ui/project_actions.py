@@ -17,6 +17,7 @@ from app.editor.document import EditorError, save_document
 
 class ProjectActionsMixin:
     def _load_project_info(self, info):
+        same_project = self.current_project is not None and Path(self.current_project) == Path(info.root)
         self.current_project = info.root
         self.project_label.setText(info.name)
         self.project_type.setText(f"Tipo detectado: {info.stack}")
@@ -24,11 +25,15 @@ class ProjectActionsMixin:
         self.project_status.setText("Status: pronto para análise")
         self.project_path.setText(f"Caminho: {info.root}")
         self.status_project.setText(f"Projeto: {info.name}")
-        self.gate_summary.setText("Aguardando")
-        self.gate_list.setText("Nenhum gate executado.")
-        self.score.setValue(0)
-        self.score.setFormat("— / 100")
-        self.score_details.setText("Execute os gates para calcular.")
+        if same_project:
+            # Mesmo projeto recarregado após mudança nos arquivos: o resultado anterior vence.
+            self._mark_verification_stale("arquivos alterados")
+        else:
+            self.gate_summary.setText("Aguardando")
+            self.gate_list.setText("Nenhum gate executado.")
+            self.score.setValue(0)
+            self.score.setFormat("— / 100")
+            self.score_details.setText("Execute os gates para calcular.")
         self._populate_tree(info.root)
 
         manifests = ", ".join(info.manifests) if info.manifests else "nenhum manifesto principal"
@@ -113,6 +118,7 @@ class ProjectActionsMixin:
             if editor:
                 editor.mark_saved(text)
             self.log(f"[EDITOR] Arquivo salvo: {state.path}")
+            self._mark_verification_stale("arquivo salvo no editor")
             self.log(f"[EDITOR] Checkpoint: {checkpoint}")
         except Exception as e:
             self.log(f"[EDITOR:ERRO] {e}")
@@ -248,3 +254,14 @@ class ProjectActionsMixin:
             self.session_store.save(state)
         except Exception as e:
             self.log(f"[SESSÃO] Falha ao salvar sessão: {e}")
+
+    def _mark_verification_stale(self, reason):
+        """Ideia do Aether Agent: um resultado de testes só vale até o projeto mudar."""
+        if self.gate_summary.text() in ("Aguardando", "Executando...") or \
+                self.gate_summary.text().startswith("⚠"):
+            return
+        self.gate_summary.setText("⚠ Desatualizado")
+        self.gate_list.setText(f"O projeto mudou ({reason}) depois da última verificação. "
+                               "Rode os gates de novo.")
+        self.score_details.setText("Resultado anterior — o projeto mudou desde então.")
+
