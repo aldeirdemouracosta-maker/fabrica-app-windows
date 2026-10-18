@@ -16,6 +16,8 @@ from app.agent.proposal import ChangeProposal, FileChange
 import difflib
 import requests
 
+CHAT_LANGUAGE = "Responda em português do Brasil, de forma objetiva.\n\n"
+
 CHAT_HELP = """Comandos do chat:
   !comando            roda um comando no projeto (ex.: !pytest -q)
   /enviar [pergunta]  manda o resultado do último !comando à IA (segredos mascarados)
@@ -205,9 +207,10 @@ class AIActionsMixin:
             return self._chat_command(command, rest.strip())
         self.chat.appendPlainText(f"Você: {text}")
         self.prompt.clear()
+        question = CHAT_LANGUAGE + text
         self._stream_ai(
             "Chat", "IA: ",
-            lambda on_token: self.external_ai.chat(text, task="chat", on_token=on_token),
+            lambda on_token: self.external_ai.chat(question, task="chat", on_token=on_token),
         )
 
     # ----- comandos /… do chat (ideias do Claude Code / Codex) -----
@@ -302,7 +305,7 @@ class AIActionsMixin:
         if result is None:
             self.chat.appendPlainText("Nenhum comando executado ainda. Use !comando primeiro.")
             return
-        prompt = result.for_ai(question)
+        prompt = CHAT_LANGUAGE + result.for_ai(question)
         self.chat.appendPlainText(f"Você: (enviando resultado de `{result.command}` à IA, segredos mascarados)")
         self._stream_ai("Chat", "IA: ",
                         lambda on_token: self.external_ai.chat(prompt, task="chat", on_token=on_token))
