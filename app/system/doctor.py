@@ -31,6 +31,20 @@ def windows_host_ip() -> str | None:
         return None
 
 
+def _network_check() -> Check:
+    from app.sandbox.network import apparmor_blocks_userns, apparmor_fix_command, network_isolation_prefix
+    name = "Rede bloqueada nos testes"
+    if network_isolation_prefix():
+        return Check("OK", name, "ativo")
+    if not shutil.which("bwrap"):
+        return Check("AVISO", name, "indisponível: sudo apt install bubblewrap")
+    if apparmor_blocks_userns():
+        return Check("AVISO", name, "o AppArmor do Ubuntu bloqueia o bubblewrap. Para liberar só ele, "
+                     "rode no terminal:\n" + apparmor_fix_command() + "\ne reabra o Fábrica.")
+    return Check("AVISO", name, "o bubblewrap está instalado mas falhou ao isolar a rede "
+                 "(teste: bwrap --ro-bind / / --unshare-net true)")
+
+
 def run_doctor(router, project_root=None, data_dir=None) -> list[Check]:
     checks: list[Check] = []
     profile, model = router.resolved_target("code")
@@ -50,9 +64,7 @@ def run_doctor(router, project_root=None, data_dir=None) -> list[Check]:
                      "no perfil (IA / APIs) e inicie-o com --host 0.0.0.0.")
         checks.append(Check("ERRO", "Servidor de IA", f"sem resposta em {profile.base_url}. {hint}"))
 
-    from app.sandbox.network import network_isolation_prefix
-    checks.append(Check("OK", "Rede bloqueada nos testes", "ativo") if network_isolation_prefix()
-                  else Check("AVISO", "Rede bloqueada nos testes", "indisponível: sudo apt install bubblewrap"))
+    checks.append(_network_check())
     for tool, why, level in (("git", "Atualização e histórico do Fábrica", "AVISO"),
                              ("rg", "busca rápida do agente (sudo apt install ripgrep)", "AVISO")):
         checks.append(Check("OK", tool, shutil.which(tool)) if shutil.which(tool)

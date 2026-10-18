@@ -70,15 +70,37 @@ def test_invalid_replies_stop_session(project):
 
 def test_tool_errors_are_observations_not_crashes(project):
     chat = scripted(
+        {"thought": "", "action": "read_file", "path": "calc.py"},
         {"thought": "", "action": "edit_file", "path": "calc.py", "old": "inexistente", "new": "x"},
         {"thought": "", "action": "read_file", "path": "../fora.txt"},
         {"thought": "", "action": "finish", "summary": "ok"},
     )
     result = AgentSession(chat, Overlay(project)).run("x")
     assert result.status == "finished"
-    assert "não encontrado" in result.steps[0].observation
-    assert "fora do projeto" in result.steps[1].observation
+    assert "não encontrado" in result.steps[1].observation
+    assert "fora do projeto" in result.steps[2].observation
     assert result.changes == []
+
+
+def test_edit_requires_reading_the_file_first(project):
+    """Caso real (Qwen 7B): editou sem ler e deixou a linha antiga no arquivo."""
+    chat = scripted(
+        {"thought": "", "action": "edit_file", "path": "calc.py",
+         "old": "def add(a, b):", "new": "def add(a, b):\n    return a + b"},
+        {"thought": "", "action": "write_file", "path": "calc.py", "content": "x = 1\n"},
+        {"thought": "", "action": "write_file", "path": "novo.py", "content": "y = 2\n"},
+        {"thought": "", "action": "edit_file", "path": "novo.py", "old": "y = 2", "new": "y = 3"},
+        {"thought": "", "action": "read_file", "path": "./calc.py"},
+        {"thought": "", "action": "edit_file", "path": "calc.py", "old": "return a - b", "new": "return a + b"},
+        {"thought": "", "action": "finish", "summary": "ok"},
+    )
+    result = AgentSession(chat, Overlay(project)).run("x")
+    obs = [s.observation for s in result.steps]
+    assert "Leia calc.py com read_file" in obs[0] and "Leia calc.py" in obs[1]
+    assert result.steps[2].ok and result.steps[3].ok      # arquivo novo: não precisa ler
+    assert result.steps[5].ok
+    assert {c.path: c.content for c in result.changes} == {
+        "calc.py": "def add(a, b):\n    return a + b\n", "novo.py": "y = 3\n"}
 
 
 def test_repetition_is_stopped(project):

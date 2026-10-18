@@ -39,6 +39,25 @@ def _works(prefix: list[str]) -> bool:
         return False
 
 
+def apparmor_blocks_userns() -> bool:
+    """Ubuntu 23.10+: o AppArmor proíbe namespaces sem privilégio (bwrap/unshare falham)."""
+    try:
+        with open("/proc/sys/kernel/apparmor_restrict_unprivileged_userns") as f:
+            return f.read().strip() == "1"
+    except OSError:
+        return False
+
+
+def apparmor_fix_command(bwrap: str | None = None) -> str:
+    """Comando que libera só o bubblewrap no AppArmor (perfil igual ao de outros apps)."""
+    bwrap = bwrap or shutil.which("bwrap") or "/usr/bin/bwrap"
+    return ("sudo tee /etc/apparmor.d/bwrap >/dev/null <<'EOF'\n"
+            "abi <abi/4.0>,\ninclude <tunables/global>\n"
+            f"profile bwrap {bwrap} flags=(unconfined) {{\n  userns,\n"
+            "  include if exists <local/bwrap>\n}\nEOF\n"
+            "sudo apparmor_parser -r /etc/apparmor.d/bwrap")
+
+
 def network_isolation_prefix(refresh: bool = False) -> list[str] | None:
     """Prefixo de comando que executa sem rede, ou None se indisponível."""
     global _cached

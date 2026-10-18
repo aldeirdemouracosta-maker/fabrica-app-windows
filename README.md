@@ -31,7 +31,7 @@ O instalador não usa `sudo`. Ele cria `.venv` no repositório, o comando
 `~/.local/bin/fabrica` e o atalho **Fábrica** no menu de aplicativos.
 As bibliotecas `libxcb-*`, `libegl1` etc. são exigidas pelo Qt 6 para abrir janelas
 (num Ubuntu sem ambiente gráfico, como o WSL, elas faltam — o instalador detecta e mostra
-o comando `apt` exato); `bubblewrap` permite bloquear a rede durante os testes. Para remover: `packaging/linux/uninstall.sh`
+o comando `apt` exato); `bubblewrap` permite bloquear a rede durante os testes (no Ubuntu 24.04 o AppArmor pode bloqueá-lo: o instalador e o **Diagnóstico rápido** mostram o comando que libera só o bubblewrap). Para remover: `packaging/linux/uninstall.sh`
 (configurações e dados são mantidos).
 
 ### Servidor de IA (llama.cpp recomendado)
@@ -119,7 +119,7 @@ acesso fora da pasta do projeto.
 
 Para funcionar bem com modelos pequenos (7B), o agente recebe um **mapa do código** (principais
 classes e funções, via tree-sitter), as **instruções do projeto** (`AGENTS.md`, `CLAUDE.md`,
-`.fabrica/instrucoes.md`), aceita edições com **pequenas diferenças de espaço/indentação**, lê
+`.fabrica/instrucoes.md`), só edita arquivos **depois de lê-los** (como o Claude Code), aceita edições com **pequenas diferenças de espaço/indentação**, lê
 arquivos grandes **por trechos** e recebe uma **checagem de sintaxe/lint** (Ruff) depois de cada
 edição. Num projeto git, depois de aplicar o DIFF o Fábrica oferece um **commit** só com os arquivos
 alterados. Quando o projeto muda, o resultado dos testes aparece como **"⚠ Desatualizado"**.
@@ -156,7 +156,7 @@ edição tolerante, commit), SWE-agent (checagem após editar, leitura por trech
 
 ## Estado do projeto (outubro de 2026)
 
-**Funciona e tem testes automatizados** (`pytest`, 184 testes):
+**Funciona e tem testes automatizados** (`pytest`, 188 testes):
 agente com ferramentas e modo "até ficar verde"; integração com servidores
 compatíveis com OpenAI e Ollama (contexto real, modelo automático, JSON schema
 com fallback); interface que não trava durante chamadas de IA; gates com Python

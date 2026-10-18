@@ -86,7 +86,7 @@ def test_agent_gets_lint_feedback_and_project_instructions(tmp_path):
     (tmp_path / "AGENTS.md").write_text("Use sempre aspas duplas.")
     (tmp_path / "m.py").write_text("x = 1\n")
     chat = scripted(
-        {"thought": "", "action": "write_file", "path": "m.py", "content": "def f(:\n"},
+        {"thought": "", "action": "write_file", "path": "novo.py", "content": "def f(:\n"},
         {"thought": "", "action": "finish", "summary": "ok"},
     )
     result = AgentSession(chat, Overlay(tmp_path)).run("x")

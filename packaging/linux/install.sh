@@ -92,6 +92,15 @@ if [ ${#required[@]} -gt 0 ] || [ ${#unknown[@]} -gt 0 ]; then
   [ ${#unknown[@]} -gt 0 ] && echo "   Outras bibliotecas ausentes (procure o pacote): ${unknown[*]}"
 fi
 command -v bwrap >/dev/null || { echo; echo "Recomendado (bloqueio de rede nos testes): sudo apt install bubblewrap"; }
+if command -v bwrap >/dev/null && ! bwrap --ro-bind / / --unshare-net true 2>/dev/null \
+   && [ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null)" = "1" ]; then
+  echo
+  echo "Recomendado: o AppArmor do Ubuntu bloqueia o bubblewrap (testes rodam sem bloqueio de rede)."
+  echo "Para liberar só o bubblewrap, rode:"
+  echo
+  (cd "$REPO" && "$VENV/bin/python" -c 'from app.sandbox.network import apparmor_fix_command; print(apparmor_fix_command())') \
+    2>/dev/null | sed 's/^/   /'
+fi
 if grep -qi microsoft /proc/version 2>/dev/null; then
   echo
   echo "WSL detectado: as janelas aparecem via WSLg (Windows 11 ou Windows 10 com WSL atualizado: wsl --update)."

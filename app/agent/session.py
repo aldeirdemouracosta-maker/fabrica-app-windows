@@ -48,13 +48,15 @@ Ações:
               (arquivo grande: {"path": "arq", "start_line": 100, "end_line": 200})
 - search      {"query": "texto"}                     procura texto no projeto
 - edit_file   {"path": "arq", "old": "trecho exato", "new": "novo trecho"}
-              troca UM trecho; copie "old" exatamente como está no arquivo
+              troca UM trecho; copie "old" exatamente como está no arquivo.
+              "old" deve conter TODAS as linhas a substituir: o que não estiver em
+              "old" continua no arquivo.
 - write_file  {"path": "arq", "content": "conteúdo completo"}   cria/substitui arquivo
 - run_gates   {}                                     roda compilação/testes reais
 - finish      {"summary": "o que foi feito"}         encerra
 
 Regras:
-- Leia um arquivo antes de editá-lo. Prefira edit_file a write_file em arquivos existentes.
+- Leia um arquivo (read_file) antes de editá-lo; edições sem leitura são recusadas. Prefira edit_file a write_file em arquivos existentes.
 - Depois de cada edição você recebe uma checagem rápida (sintaxe/lint); corrija o que aparecer.
 - Caminhos são relativos ao projeto. Não há acesso a rede nem a comandos de terminal.
 - Suas edições só serão gravadas se o usuário aprovar o diff no final.
@@ -145,6 +147,7 @@ class AgentSession:
         self._base_files = None
         self._repo_map = None
         self.edited_since_gates = False
+        self.read_paths: set[str] = set()
 
     # ----- ciclo principal -----
 
@@ -217,11 +220,15 @@ class AgentSession:
                 extra = f"\n[... mais {len(files) - 300} arquivos]" if len(files) > 300 else ""
                 return "\n".join(files[:300]) + extra, True
             if action == "read_file":
-                return self.overlay.read_for_model(
-                    str(args.get("path", "")), args.get("start_line"), args.get("end_line")), True
+                text = self.overlay.read_for_model(
+                    str(args.get("path", "")), args.get("start_line"), args.get("end_line"))
+                self.read_paths.add(self.overlay._rel(str(args.get("path", ""))))
+                return text, True
             if action == "search":
                 hits = self.overlay.search(str(args.get("query", "")))
                 return "\n".join(hits) if hits else "Nenhuma ocorrência.", True
+            if action in ("edit_file", "write_file"):
+                self._require_read(str(args.get("path", "")))
             if action == "edit_file":
                 rel = self.overlay.edit(str(args.get("path", "")), str(args.get("old", "")), str(args.get("new", "")))
                 self.edited_since_gates = True
@@ -238,6 +245,14 @@ class AgentSession:
             # Ex.: nome de arquivo longo demais ou inválido inventado pelo modelo.
             return f"ERRO: caminho inválido ({e.strerror or e.__class__.__name__}).", False
         return f"ERRO: ação desconhecida '{action}'.", False
+
+    def _require_read(self, path: str):
+        """Como no Claude Code: só edita arquivo existente depois de lê-lo nesta sessão
+        (evita "old" inventado e edições que deixam a linha antiga no arquivo)."""
+        rel = self.overlay._rel(path)
+        if rel in self.overlay.changes or rel in self.read_paths or not self.overlay.exists(rel):
+            return
+        raise AgentToolError(f"Leia {rel} com read_file antes de alterá-lo.")
 
     def _after_edit(self, rel: str, message: str) -> tuple[str, bool]:
         problems = quick_check(rel, self.overlay.changes.get(rel, ""), self.overlay.root)

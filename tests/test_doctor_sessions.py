@@ -42,3 +42,14 @@ def test_sessions_save_list_export_resume(tmp_path):
     assert "abcdefghijklmnop1234" not in md and "limite de passos" in md
     goal = resume_goal(s)
     assert goal.startswith("corrigir testes") and "read_file" in goal and "CONTINUAÇÃO" in goal
+
+
+def test_doctor_explains_apparmor_block(monkeypatch):
+    import app.sandbox.network as net
+    import app.system.doctor as doctor
+    monkeypatch.setattr(net, "network_isolation_prefix", lambda refresh=False: None)
+    monkeypatch.setattr(net, "apparmor_blocks_userns", lambda: True)
+    monkeypatch.setattr(doctor.shutil, "which", lambda name: f"/usr/bin/{name}")
+    text = format_checks(run_doctor(FakeRouter(True)))
+    assert "AppArmor" in text and "profile bwrap /usr/bin/bwrap" in text
+    assert "apparmor_parser -r /etc/apparmor.d/bwrap" in text
