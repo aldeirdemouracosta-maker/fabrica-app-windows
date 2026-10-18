@@ -120,7 +120,7 @@ acesso fora da pasta do projeto.
 Para funcionar bem com modelos pequenos (7B), o agente recebe um **mapa do código** (principais
 classes e funções, via tree-sitter), as **instruções do projeto** (`AGENTS.md`, `CLAUDE.md`,
 `.fabrica/instrucoes.md`), só edita arquivos **depois de lê-los** e **vê o trecho resultante** de cada edição (como o Claude Code), aceita edições com **pequenas diferenças de espaço/indentação**, lê
-arquivos grandes **por trechos** e recebe uma **checagem de sintaxe/lint** (Ruff) depois de cada
+arquivos grandes **por trechos**, **compacta o histórico** quando o contexto enche (resumo do que já leu, editou e do que falhou) e recebe uma **checagem de sintaxe/lint** (Ruff) depois de cada
 edição. Num projeto git, depois de aplicar o DIFF o Fábrica oferece um **commit** só com os arquivos
 alterados. Quando o projeto muda, o resultado dos testes aparece como **"⚠ Desatualizado"**.
 
@@ -156,7 +156,7 @@ edição tolerante, commit), SWE-agent (checagem após editar, leitura por trech
 
 ## Estado do projeto (outubro de 2026)
 
-**Funciona e tem testes automatizados** (`pytest`, 193 testes):
+**Funciona e tem testes automatizados** (`pytest`, 194 testes):
 agente com ferramentas e modo "até ficar verde"; integração com servidores
 compatíveis com OpenAI e Ollama (contexto real, modelo automático, JSON schema
 com fallback); interface que não trava durante chamadas de IA; gates com Python

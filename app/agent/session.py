@@ -155,6 +155,7 @@ class AgentSession:
         self.read_paths: set[str] = set()
         self.plan: list[tuple[str, bool]] = []
         self._plan_warned = False
+        self._compacted = 0
 
     # ----- ciclo principal -----
 
@@ -368,25 +369,80 @@ class AgentSession:
         footer = "\n\nResponda agora com o JSON do próximo passo."
 
         budget = self.prompt_budget - len(header) - len(footer)
-        rendered = []
-        for age, step in enumerate(reversed(self.steps)):
-            cap = 6000 if age < 2 else 1500
-            obs = step.observation
-            if len(obs) > cap:
-                obs = obs[:cap] + f"\n[... resultado cortado, {len(step.observation)} caracteres]"
-            full = (f"### Passo {step.number}\nPensamento: {step.thought}\n"
-                    f"Ação: {step.action} {step.args_preview()}\nResultado:\n{obs}\n")
-            short = f"Passo {step.number}: {step.action} {step.args_preview()[:150]} (resultado omitido)\n"
-            if budget - len(full) > 0:
-                rendered.append(full)
-                budget -= len(full)
-            elif budget - len(short) > 0:
-                rendered.append(short)
-                budget -= len(short)
-            else:
-                break
-        history = "".join(reversed(rendered)) if rendered else "(nenhum passo ainda)\n"
+        recent, older = self._fit_recent(budget)
+        if older:
+            # Não cabe tudo: os passos antigos viram um resumo compacto (como o
+            # auto-compact do Claude Code, mas sem gastar uma chamada extra à IA).
+            reserve = min(2500, budget // 4)
+            recent, older = self._fit_recent(budget - reserve)
+            if not recent and self.steps:   # sempre mostra ao menos o último passo
+                recent, older = [self._render_step(self.steps[-1], 0)[:budget - reserve]], self.steps[:-1]
+            digest = self._digest(older)[:reserve]
+            if len(older) != self._compacted:
+                self._compacted = len(older)
+                self.on_event({"type": "compacted", "steps": len(older)})
+            history = (f"RESUMO DOS PASSOS 1-{older[-1].number} (compactados para caber no contexto):\n"
+                       f"{digest}\n\n" + "".join(recent))
+        else:
+            history = "".join(recent) if recent else "(nenhum passo ainda)\n"
         return header + history + footer
+
+    def _render_step(self, step: AgentStep, age: int) -> str:
+        cap = 6000 if age < 2 else 1500
+        obs = step.observation
+        if len(obs) > cap:
+            obs = obs[:cap] + f"\n[... resultado cortado, {len(step.observation)} caracteres]"
+        return (f"### Passo {step.number}\nPensamento: {step.thought}\n"
+                f"Ação: {step.action} {step.args_preview()}\nResultado:\n{obs}\n")
+
+    def _fit_recent(self, budget: int) -> tuple[list[str], list[AgentStep]]:
+        """Passos mais recentes completos que cabem no orçamento; devolve também os que sobraram."""
+        rendered: list[str] = []
+        for age, step in enumerate(reversed(self.steps)):
+            full = self._render_step(step, age)
+            if len(full) >= budget:
+                return list(reversed(rendered)), self.steps[: len(self.steps) - age]
+            rendered.append(full)
+            budget -= len(full)
+        return list(reversed(rendered)), []
+
+    def _digest(self, steps: list[AgentStep]) -> str:
+        """Fatos dos passos antigos: o que já foi lido, buscado, alterado e o que falhou."""
+        reads, searches, edited, errors = [], [], [], []
+        last_gates = ""
+        for st in steps:
+            path = str(st.args.get("path", ""))
+            if st.action == "read_file" and st.ok:
+                where = path
+                if st.args.get("start_line") or st.args.get("end_line"):
+                    where += f" (linhas {st.args.get('start_line', 1)}-{st.args.get('end_line', '')})"
+                if where not in reads:
+                    reads.append(where)
+            elif st.action == "search" and st.ok:
+                searches.append(f'"{st.args.get("query", "")}"')
+            elif st.action in ("edit_file", "write_file") and st.ok and path not in edited:
+                edited.append(path)
+            elif st.action == "run_gates":
+                last_gates = f"passo {st.number}: {st.observation.splitlines()[0] if st.observation else ''}"
+            if not st.ok and st.action != "run_gates":
+                first = st.observation.splitlines()[0] if st.observation else ""
+                errors.append(f"passo {st.number} {st.action} {path}: {first[:150]}".replace("  ", " "))
+        lines = []
+        if reads:
+            lines.append("- Arquivos já lidos: " + ", ".join(reads[-20:]))
+        if searches:
+            lines.append("- Buscas feitas: " + ", ".join(searches[-10:]))
+        if edited:
+            lines.append("- Arquivos editados nesses passos: " + ", ".join(edited))
+        if last_gates:
+            lines.append("- Último run_gates resumido: " + last_gates)
+        if errors:
+            lines.append("- Tentativas que falharam (não repita igual):\n  " + "\n  ".join(errors[-6:]))
+        pending = sorted(self.overlay.changes)
+        if pending:
+            lines.append("- Arquivos com edições pendentes agora: " + ", ".join(pending))
+        lines.append("- Para ver o conteúdo atual de um arquivo, use read_file de novo.")
+        return "\n".join(lines)
 
 
 def gates_on_overlay(stack: str, timeout_s: int = 90):

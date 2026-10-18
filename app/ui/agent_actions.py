@@ -91,6 +91,9 @@ class AgentActionsMixin:
                 f"⏳ Agente: passo {getattr(self, '_agent_step_no', '?')} — gerando… ~{event['count']} tokens")
         elif kind == "gates":
             self.ai_busy_lbl.setText("⏳ Agente: rodando gates…")
+        elif kind == "compacted":
+            self.agent_log.appendPlainText(
+                f"\nℹ Histórico compactado: passos 1-{event['steps']} resumidos para caber no contexto.")
         elif kind == "plan":
             done = sum(d for _, d in event["plan"])
             self.ai_busy_lbl.setText(f"⏳ Agente: plano {done}/{len(event['plan'])} etapas")

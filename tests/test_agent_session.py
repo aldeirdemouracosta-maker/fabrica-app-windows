@@ -213,3 +213,28 @@ def test_invalid_plan_is_an_observation(project):
                     {"thought": "", "action": "finish", "summary": "ok"})
     result = AgentSession(chat, Overlay(project)).run("x")
     assert result.steps[0].ok is False and "lista" in result.steps[0].observation
+
+
+def test_old_steps_are_compacted_into_a_digest(project):
+    (project / "big.py").write_text("x = 1\n" * 3000)
+    events = []
+    chat = scripted(
+        {"thought": "", "action": "search", "query": "soma"},
+        {"thought": "", "action": "edit_file", "path": "calc.py", "old": "nada", "new": "x"},
+        {"thought": "", "action": "read_file", "path": "calc.py"},
+        {"thought": "", "action": "edit_file", "path": "calc.py", "old": "return a - b", "new": "return a + b"},
+        *[{"thought": "", "action": "read_file", "path": "big.py", "start_line": i, "end_line": i + 1500}
+          for i in (1, 1501)],
+        {"thought": "", "action": "finish", "summary": "ok"},
+    )
+    session = AgentSession(chat, Overlay(project), context_tokens=4096, max_tokens=1024,
+                           on_event=lambda e: events.append(e) if e["type"] == "compacted" else None)
+    session.run("x")
+    last = chat.prompts[-1]
+    assert len(last) <= (4096 - 1024) * 3
+    assert "RESUMO DOS PASSOS 1-" in last
+    assert "Arquivos já lidos: calc.py" in last and 'Buscas feitas: "soma"' in last
+    assert "passo 2 edit_file calc.py: ERRO" in last           # tentativa que falhou
+    assert "edições pendentes agora: calc.py" in last
+    assert "### Passo 6" in last                               # passo mais recente completo
+    assert events and events[-1]["steps"] >= 4
