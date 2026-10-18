@@ -205,6 +205,11 @@ class AIActionsMixin:
         if command in ("/init", "/lembrar", "/memoria", "/memória", "/ajuda", "/help"):
             self.prompt.clear()
             return self._chat_command(command, rest.strip())
+        if self.prompt_mode.currentText() == "Agente":
+            if self.current_project:
+                return self.run_agent(green=False, goal=text)
+            self.chat.appendPlainText("(Sem projeto aberto: mensagem enviada ao chat. "
+                                      "Abra um projeto para o agente trabalhar nos arquivos.)")
         self.chat.appendPlainText(f"Você: {text}")
         self.prompt.clear()
         question = CHAT_LANGUAGE + text

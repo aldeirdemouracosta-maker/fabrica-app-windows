@@ -4,7 +4,7 @@ from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import (
     QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QFrame,
     QLabel, QPushButton, QPlainTextEdit, QLineEdit, QTreeWidget,
-    QTreeWidgetItem, QTabWidget, QProgressBar, QMenu,
+    QTreeWidgetItem, QTabWidget, QProgressBar, QMenu, QComboBox,
 )
 
 from app.hardware.monitor import snapshot
@@ -384,12 +384,26 @@ class MainWindow(AIActionsMixin, AgentActionsMixin, ProjectActionsMixin, GateAct
         self.chat.setReadOnly(True)
         panel.layout.addWidget(self.chat, 1)
 
+        # Como no Claude Code/Codex: o que se digita vai para o agente; "Chat" só conversa.
+        self.prompt_mode = QComboBox()
+        self.prompt_mode.addItems(["Agente", "Chat"])
+        self.prompt_mode.setToolTip("Agente: Enter executa o objetivo nos arquivos (com DIFF para aprovar).\n"
+                                    "Chat: Enter só conversa com a IA, sem alterar arquivos.")
+        self.prompt_mode.currentTextChanged.connect(self._update_prompt_placeholder)
         self.prompt = QLineEdit()
-        self.prompt.setPlaceholderText("Objetivo do agente ou mensagem (Enter = chat • /ajuda = comandos)")
         self.prompt.returnPressed.connect(self.send_prompt)
-        self.ai_action_widgets.append(self.prompt)
-        panel.layout.addWidget(self.prompt)
+        self._update_prompt_placeholder(self.prompt_mode.currentText())
+        self.ai_action_widgets.extend([self.prompt_mode, self.prompt])
+        prompt_row = QHBoxLayout()
+        prompt_row.addWidget(self.prompt_mode)
+        prompt_row.addWidget(self.prompt, 1)
+        panel.layout.addLayout(prompt_row)
         return panel
+
+    def _update_prompt_placeholder(self, mode):
+        self.prompt.setPlaceholderText(
+            "Objetivo para o agente (Enter executa • /ajuda = comandos)" if mode == "Agente"
+            else "Mensagem para a IA, sem alterar arquivos (Enter envia • /ajuda = comandos)")
 
     def _statusbar(self):
         frame = QFrame()

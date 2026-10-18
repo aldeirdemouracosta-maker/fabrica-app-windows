@@ -85,7 +85,7 @@ pytest -q                # testes (sem tela: QT_QPA_PLATFORM=offscreen)
 
 1. **Abra um projeto**: `▧ Abrir projeto` (pasta) ou `📁 Importar ZIP`, ou `fabrica ~/meu-projeto`.
 2. **Escolha a IA** em `IA / APIs` (na primeira execução um assistente detecta o hardware e os servidores).
-3. **Escreva um objetivo** no campo do painel direito e use o agente:
+3. **Escreva um objetivo** no campo do painel direito (seletor **Agente**, o padrão: Enter executa o agente; **Chat**: Enter só conversa) ou use os botões:
    - **▶ Agente: executar objetivo** — ex.: "adicione validação de e-mail no cadastro";
    - **✔ Agente: corrigir até os testes passarem** — roda os testes, corrige e repete até ficarem verdes
      (com o campo vazio, o objetivo é "fazer os testes passarem").
@@ -98,7 +98,7 @@ Outras funções:
 | Onde | O que faz |
 |---|---|
 | Analisar projeto / Explicar código | Análise e explicação pela IA, sem alterar arquivos |
-| Chat (Enter no campo de mensagem) | Conversa livre com a IA; a resposta aparece aos poucos (streaming) |
+| Chat (seletor **Chat** + Enter) | Conversa livre com a IA; a resposta aparece aos poucos (streaming) |
 | `!comando` no chat | Roda um comando seu no projeto (ex.: `!pip install -r requirements.txt`), sem gastar IA; `/enviar [pergunta]` manda o resultado à IA com segredos mascarados |
 | `/init`, `/lembrar`, `/memoria`, `/ajuda` no chat | `/init`: a IA escreve o `AGENTS.md` do projeto (revise no DIFF); `/lembrar <fato>`: anota na **memória do projeto** (`.fabrica/memoria.md`), que o agente lê em toda sessão; editar em ☰ Mais → Memória do projeto |
 | Editor | Abas, busca, salvar (com checkpoint); botão IA chama o agente para o arquivo aberto |
