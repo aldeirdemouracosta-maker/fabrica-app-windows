@@ -177,3 +177,39 @@ def test_edited_snippet_limits_size():
     assert "linhas 8-47" in text and "use read_file" in text
     assert edited_snippet(before, before) == ""
     assert "linhas 1-1" in edited_snippet("", "novo\n")
+
+
+def test_plan_checklist_is_kept_in_prompt_and_guards_finish(project):
+    events = []
+    chat = scripted(
+        {"thought": "", "action": "update_plan", "plan": ["[ ] ler calc.py", "[ ] corrigir soma"]},
+        {"thought": "", "action": "read_file", "path": "calc.py"},
+        {"thought": "", "action": "finish", "summary": "pronto"},
+        {"thought": "", "action": "update_plan", "plan": ["[x] ler calc.py", "✓ corrigir soma"]},
+        {"thought": "", "action": "finish", "summary": "pronto"},
+    )
+    result = AgentSession(chat, Overlay(project),
+                          on_event=lambda e: events.append(e) if e["type"] == "plan" else None).run("x")
+    assert result.status == "finished"
+    assert "Plano atualizado (0/2" in result.steps[0].observation
+    assert "PLANO ATUAL:\n[ ] ler calc.py\n[ ] corrigir soma" in chat.prompts[1]
+    assert "pendentes: ler calc.py; corrigir soma" in result.steps[2].observation
+    assert "(2/2 concluídas)" in result.steps[3].observation
+    assert events[-1]["plan"] == [("ler calc.py", True), ("corrigir soma", True)]
+
+
+def test_finish_with_pending_plan_is_refused_only_once(project):
+    chat = scripted(
+        {"thought": "", "action": "update_plan", "plan": ["[ ] algo"]},
+        {"thought": "", "action": "finish", "summary": "desisti"},
+    )
+    result = AgentSession(chat, Overlay(project)).run("x")
+    assert result.status == "finished" and result.summary == "desisti"
+    assert "Recusado" in result.steps[1].observation
+
+
+def test_invalid_plan_is_an_observation(project):
+    chat = scripted({"thought": "", "action": "update_plan", "plan": []},
+                    {"thought": "", "action": "finish", "summary": "ok"})
+    result = AgentSession(chat, Overlay(project)).run("x")
+    assert result.steps[0].ok is False and "lista" in result.steps[0].observation

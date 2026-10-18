@@ -17,7 +17,7 @@ from app.agent.lint import quick_check
 from app.agent.repo_map import build_repo_map
 from app.agent.proposal import ProposalError, extract_json_object
 
-ACTIONS = ("list_files", "read_file", "search", "edit_file", "write_file", "run_gates", "finish")
+ACTIONS = ("list_files", "read_file", "search", "edit_file", "write_file", "run_gates", "update_plan", "finish")
 
 AGENT_SCHEMA = {
     "type": "object",
@@ -32,6 +32,7 @@ AGENT_SCHEMA = {
         "new": {"type": "string"},
         "content": {"type": "string"},
         "summary": {"type": "string"},
+        "plan": {"type": "array", "items": {"type": "string"}},
     },
     "required": ["thought", "action"],
 }
@@ -53,9 +54,12 @@ Ações:
               "old" continua no arquivo.
 - write_file  {"path": "arq", "content": "conteúdo completo"}   cria/substitui arquivo
 - run_gates   {}                                     roda compilação/testes reais
+- update_plan {"plan": ["[x] etapa feita", "[ ] próxima etapa"]}   plano/checklist
 - finish      {"summary": "o que foi feito"}         encerra
 
 Regras:
+- Objetivo com 2 ou mais etapas: comece com update_plan e, ao concluir cada etapa,
+  envie o plano de novo marcando-a com [x]. finish com etapas [ ] pendentes é recusado uma vez.
 - Leia um arquivo (read_file) antes de editá-lo; edições sem leitura são recusadas. Prefira edit_file a write_file em arquivos existentes.
 - Depois de cada edição você recebe uma checagem rápida (sintaxe/lint); corrija o que aparecer.
 - Caminhos são relativos ao projeto. Não há acesso a rede nem a comandos de terminal.
@@ -90,6 +94,7 @@ def load_project_instructions(root) -> str:
                     break
     return "\n\n".join(parts)
 MAX_BAD_REPLIES = 3
+MAX_PLAN_ITEMS = 12
 MAX_REPEATS = 3
 
 
@@ -148,6 +153,8 @@ class AgentSession:
         self._repo_map = None
         self.edited_since_gates = False
         self.read_paths: set[str] = set()
+        self.plan: list[tuple[str, bool]] = []
+        self._plan_warned = False
 
     # ----- ciclo principal -----
 
@@ -242,6 +249,8 @@ class AgentSession:
                 return self._after_edit(rel, message, snippet)
             if action == "run_gates":
                 return self._run_gates()
+            if action == "update_plan":
+                return self._update_plan(args.get("plan"))
         except AgentToolError as e:
             return f"ERRO: {e}", False
         except OSError as e:
@@ -274,7 +283,33 @@ class AgentSession:
         self.edited_since_gates = False
         return text, green
 
+    def _update_plan(self, raw) -> tuple[str, bool]:
+        """Checklist do agente (como a lista de tarefas do Claude Code / update_plan do Codex)."""
+        if not isinstance(raw, list) or not raw:
+            raise AgentToolError('Envie "plan" como lista: ["[x] etapa feita", "[ ] próxima"].')
+        plan = []
+        for item in raw[:MAX_PLAN_ITEMS]:
+            text = str(item).strip()
+            done = text[:3].lower() == "[x]" or text.startswith(("✓", "✔"))
+            text = text[3:] if text[:3].lower() in ("[x]", "[ ]") else text.lstrip("✓✔ ")
+            if text.strip():
+                plan.append((text.strip()[:200], done))
+        if not plan:
+            raise AgentToolError("O plano está vazio.")
+        self.plan = plan
+        self.on_event({"type": "plan", "plan": list(plan)})
+        done = sum(d for _, d in plan)
+        return f"Plano atualizado ({done}/{len(plan)} concluídas):\n{self._render_plan()}", True
+
+    def _render_plan(self) -> str:
+        return "\n".join(f"[{'x' if d else ' '}] {t}" for t, d in self.plan)
+
     def _finish_refusal(self) -> str:
+        pending = [t for t, d in self.plan if not d]
+        if pending and not self._plan_warned:
+            self._plan_warned = True
+            return ("Recusado: o plano ainda tem etapas pendentes: " + "; ".join(pending)
+                    + ". Conclua-as, ou envie update_plan marcando [x] o que já foi feito.")
         if not self.green_mode:
             return ""
         if self.edited_since_gates:
@@ -314,6 +349,8 @@ class AgentSession:
         if self.project_instructions:
             header += f"\nINSTRUÇÕES DO PROJETO (siga-as):\n{self.project_instructions}\n"
         header += f"\nOBJETIVO:\n{self.goal}\n"
+        if self.plan:
+            header += f"\nPLANO ATUAL:\n{self._render_plan()}\n"
         if self._base_files is None:
             self._base_files = self.overlay.list_files()  # lista o disco uma vez por sessão
         files = sorted(set(self._base_files) | set(self.overlay.changes))

@@ -111,8 +111,8 @@ Outras funções:
 
 A cada passo o modelo responde um JSON (formato garantido por JSON schema
 quando o servidor suporta) escolhendo uma ação: `list_files`, `read_file`,
-`search`, `edit_file` (troca um trecho exato), `write_file`, `run_gates` ou
-`finish`. As edições ficam numa cópia em memória; os testes rodam numa cópia
+`search`, `edit_file` (troca um trecho exato), `write_file`, `run_gates`,
+`update_plan` (checklist das etapas, mantido no prompt e mostrado na aba AGENTE) ou `finish`. As edições ficam numa cópia em memória; os testes rodam numa cópia
 temporária com as edições aplicadas. Limites: 25 passos, parada em respostas
 inválidas repetidas ou em repetição, sem comandos de terminal livres e sem
 acesso fora da pasta do projeto.
@@ -156,7 +156,7 @@ edição tolerante, commit), SWE-agent (checagem após editar, leitura por trech
 
 ## Estado do projeto (outubro de 2026)
 
-**Funciona e tem testes automatizados** (`pytest`, 190 testes):
+**Funciona e tem testes automatizados** (`pytest`, 193 testes):
 agente com ferramentas e modo "até ficar verde"; integração com servidores
 compatíveis com OpenAI e Ollama (contexto real, modelo automático, JSON schema
 com fallback); interface que não trava durante chamadas de IA; gates com Python
