@@ -58,6 +58,25 @@ def fuzzy_replace(text: str, old: str, new: str) -> str | None:
     return "".join(lines[:i]) + replacement + "".join(lines[i + n:])
 
 
+def edited_snippet(before: str, after: str, context: int = 3, max_lines: int = 40) -> str:
+    """Trecho alterado (já com a edição) e números de linha, como o Claude Code mostra
+    depois de editar: o modelo confere na hora se sobrou ou faltou alguma linha."""
+    old_lines, new_lines = before.splitlines(), after.splitlines()
+    changed = [(j1, j2) for tag, _i1, _i2, j1, j2 in
+               difflib.SequenceMatcher(None, old_lines, new_lines, autojunk=False).get_opcodes()
+               if tag != "equal"]
+    if not changed:
+        return ""
+    start = max(0, changed[0][0] - context)
+    end = min(len(new_lines), max(changed[-1][1], changed[0][0] + 1) + context)
+    cut = end - start > max_lines
+    end = start + max_lines if cut else end
+    width = len(str(end))
+    body = "\n".join(f"{n:>{width}} | {new_lines[n - 1]}" for n in range(start + 1, end + 1))
+    return (f"Trecho atual (linhas {start + 1}-{end}):\n{body}"
+            + ("\n[... trecho maior; use read_file para ver o resto]" if cut else ""))
+
+
 def _indent(line: str) -> str:
     return line[: len(line) - len(line.lstrip())].rstrip("\n")
 

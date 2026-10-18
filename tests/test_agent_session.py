@@ -152,3 +152,28 @@ def test_os_errors_from_bad_paths_do_not_end_session(project):
     result = AgentSession(chat, Overlay(project)).run("x")
     assert result.status == "finished"
     assert result.steps[0].ok is False and "ERRO" in result.steps[0].observation
+
+
+def test_edit_shows_resulting_snippet_with_line_numbers(project):
+    """O modelo vê o resultado da edição: a linha velha que sobrou fica visível."""
+    chat = scripted(
+        {"thought": "", "action": "read_file", "path": "calc.py"},
+        {"thought": "", "action": "edit_file", "path": "calc.py",
+         "old": "def add(a, b):", "new": "def add(a, b):\n    return a + b"},
+        {"thought": "", "action": "finish", "summary": "ok"},
+    )
+    result = AgentSession(chat, Overlay(project)).run("x")
+    obs = result.steps[1].observation
+    assert "Trecho atual (linhas 1-3)" in obs
+    assert "2 |     return a + b" in obs and "3 |     return a - b" in obs
+    assert "3 |     return a - b" in chat.prompts[2]   # chegou ao modelo
+
+
+def test_edited_snippet_limits_size():
+    from app.agent.overlay import edited_snippet
+    before = "".join(f"x{i} = {i}\n" for i in range(200))
+    after = before.replace("x10 = 10", "x10 = 0").replace("x150 = 150", "x150 = 0")
+    text = edited_snippet(before, after, max_lines=40)
+    assert "linhas 8-47" in text and "use read_file" in text
+    assert edited_snippet(before, before) == ""
+    assert "linhas 1-1" in edited_snippet("", "novo\n")

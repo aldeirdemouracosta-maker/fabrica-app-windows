@@ -12,7 +12,7 @@ import json
 import shutil
 from typing import Callable
 
-from app.agent.overlay import Overlay, AgentToolError
+from app.agent.overlay import Overlay, AgentToolError, edited_snippet
 from app.agent.lint import quick_check
 from app.agent.repo_map import build_repo_map
 from app.agent.proposal import ProposalError, extract_json_object
@@ -228,15 +228,18 @@ class AgentSession:
                 hits = self.overlay.search(str(args.get("query", "")))
                 return "\n".join(hits) if hits else "Nenhuma ocorrência.", True
             if action in ("edit_file", "write_file"):
-                self._require_read(str(args.get("path", "")))
-            if action == "edit_file":
-                rel = self.overlay.edit(str(args.get("path", "")), str(args.get("old", "")), str(args.get("new", "")))
+                path = str(args.get("path", ""))
+                self._require_read(path)
+                before = self.overlay.read(path) if self.overlay.exists(self.overlay._rel(path)) else None
+                if action == "edit_file":
+                    rel = self.overlay.edit(path, str(args.get("old", "")), str(args.get("new", "")))
+                    message = "Editado (pendente de aprovação)"
+                else:
+                    rel = self.overlay.write(path, args.get("content", ""))
+                    message = "Arquivo gravado (pendente de aprovação)"
                 self.edited_since_gates = True
-                return self._after_edit(rel, "Editado (pendente de aprovação)")
-            if action == "write_file":
-                rel = self.overlay.write(str(args.get("path", "")), args.get("content", ""))
-                self.edited_since_gates = True
-                return self._after_edit(rel, "Arquivo gravado (pendente de aprovação)")
+                snippet = "" if before is None else edited_snippet(before, self.overlay.changes[rel])
+                return self._after_edit(rel, message, snippet)
             if action == "run_gates":
                 return self._run_gates()
         except AgentToolError as e:
@@ -254,12 +257,13 @@ class AgentSession:
             return
         raise AgentToolError(f"Leia {rel} com read_file antes de alterá-lo.")
 
-    def _after_edit(self, rel: str, message: str) -> tuple[str, bool]:
+    def _after_edit(self, rel: str, message: str, snippet: str = "") -> tuple[str, bool]:
         problems = quick_check(rel, self.overlay.changes.get(rel, ""), self.overlay.root)
+        tail = f"\n{snippet}" if snippet else ""
         if not problems:
-            return f"{message}: {rel}. Checagem rápida: OK.", True
+            return f"{message}: {rel}. Checagem rápida: OK.{tail}", True
         return (f"{message}: {rel}.\n⚠ A checagem rápida encontrou problemas — corrija:\n- "
-                + "\n- ".join(problems)), False
+                + "\n- ".join(problems) + tail), False
 
     def _run_gates(self) -> tuple[str, bool]:
         if self.gates_fn is None:
