@@ -99,3 +99,34 @@ def test_load_project_instructions_limits_size(tmp_path):
     (tmp_path / "AGENTS.md").write_text("a" * 10000)
     assert len(load_project_instructions(tmp_path)) <= 4000
     assert load_project_instructions(tmp_path / "nao-existe") == ""
+
+
+def test_tidy_edit_only_touches_changed_lines():
+    from app.agent.lint import tidy_edit
+    before = "def f():   \n    return 1\n"            # espaço antigo do usuário: fica
+    after = "def f():   \n    return 1\n\ndef g():  \n\treturn 2"
+    text, notes = tidy_edit("m.py", before, after)
+    assert text == "def f():   \n    return 1\n\ndef g():\n    return 2\n"
+    assert len(notes) == 3
+
+
+def test_tidy_edit_keeps_crlf_and_markdown_breaks():
+    from app.agent.lint import tidy_edit
+    text, notes = tidy_edit("a.txt", "a\r\nb\r\n", "a\r\nb\nc\n")
+    assert text == "a\r\nb\r\nc\r\n" and any("CRLF" in n for n in notes)
+    md, _ = tidy_edit("LEIA.md", "x\n", "x  \ny\n")
+    assert md == "x  \ny\n"
+    same, none = tidy_edit("m.py", "a = 1\n", "a = 2\n")
+    assert same == "a = 2\n" and none == []
+
+
+def test_agent_edit_is_tidied_and_reported(tmp_path):
+    (tmp_path / "m.py").write_text("x = 1\n")
+    chat = scripted(
+        {"thought": "", "action": "read_file", "path": "m.py"},
+        {"thought": "", "action": "edit_file", "path": "m.py", "old": "x = 1", "new": "x = 2   "},
+        {"thought": "", "action": "finish", "summary": "ok"},
+    )
+    result = AgentSession(chat, Overlay(tmp_path)).run("x")
+    assert "ajustes automáticos: espaços no fim de 1 linha(s) removidos" in result.steps[1].observation
+    assert result.changes[0].content == "x = 2\n"

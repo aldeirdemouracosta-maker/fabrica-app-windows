@@ -13,7 +13,7 @@ import shutil
 from typing import Callable
 
 from app.agent.overlay import Overlay, AgentToolError, edited_snippet
-from app.agent.lint import quick_check
+from app.agent.lint import quick_check, tidy_edit
 from app.agent.repo_map import build_repo_map
 from app.agent.proposal import ProposalError, extract_json_object
 
@@ -246,7 +246,11 @@ class AgentSession:
                     rel = self.overlay.write(path, args.get("content", ""))
                     message = "Arquivo gravado (pendente de aprovação)"
                 self.edited_since_gates = True
-                snippet = "" if before is None else edited_snippet(before, self.overlay.changes[rel])
+                tidied, notes = tidy_edit(rel, before, self.overlay.changes[rel])
+                self.overlay.changes[rel] = tidied
+                if notes:
+                    message += " • ajustes automáticos: " + "; ".join(notes)
+                snippet = "" if before is None else edited_snippet(before, tidied)
                 return self._after_edit(rel, message, snippet)
             if action == "run_gates":
                 return self._run_gates()
