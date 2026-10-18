@@ -10,7 +10,19 @@ from PySide6.QtWidgets import (
 )
 
 from app.core.background import BackgroundTask
+from app.agent.memory import add_note, load_memory
+from app.agent.project_init import TARGET as INIT_TARGET, clean_markdown, init_prompt
+from app.agent.proposal import ChangeProposal, FileChange
+import difflib
 import requests
+
+CHAT_HELP = """Comandos do chat:
+  !comando            roda um comando no projeto (ex.: !pytest -q)
+  /enviar [pergunta]  manda o resultado do último !comando à IA (segredos mascarados)
+  /init               a IA escreve o AGENTS.md do projeto (revise no DIFF)
+  /lembrar <fato>     anota um fato na memória do projeto (o agente lê em toda sessão)
+  /memoria            mostra a memória do projeto
+  /ajuda              esta lista"""
 
 
 
@@ -187,12 +199,68 @@ class AIActionsMixin:
             return self._run_user_command(text[1:].strip())
         if text == "/enviar" or text.startswith("/enviar "):
             return self._send_shell_result(text[len("/enviar"):].strip())
+        command, _, rest = text.partition(" ")
+        if command in ("/init", "/lembrar", "/memoria", "/memória", "/ajuda", "/help"):
+            self.prompt.clear()
+            return self._chat_command(command, rest.strip())
         self.chat.appendPlainText(f"Você: {text}")
         self.prompt.clear()
         self._stream_ai(
             "Chat", "IA: ",
             lambda on_token: self.external_ai.chat(text, task="chat", on_token=on_token),
         )
+
+    # ----- comandos /… do chat (ideias do Claude Code / Codex) -----
+
+    def _chat_command(self, command, arg):
+        if command in ("/ajuda", "/help"):
+            self.chat.appendPlainText(CHAT_HELP)
+            return
+        if not self.current_project:
+            self.chat.appendPlainText("Abra um projeto primeiro.")
+            return
+        if command == "/init":
+            return self.init_agents_md()
+        if command == "/lembrar":
+            if not arg:
+                self.chat.appendPlainText("Use: /lembrar <fato sobre o projeto>")
+                return
+            note = add_note(self.current_project, arg)
+            self.chat.appendPlainText(f"🧠 Anotado na memória do projeto: {note}")
+            return
+        memory = load_memory(self.current_project)
+        self.chat.appendPlainText("🧠 Memória do projeto:\n" + (memory or "(vazia — use /lembrar <fato>)"))
+
+    def init_agents_md(self):
+        project = self.current_project
+        prompt = init_prompt(project, getattr(self, "current_stack", ""))
+        self.chat.appendPlainText(f"Você: /init — gerar {INIT_TARGET} a partir do projeto")
+
+        def finished(answer):
+            if project != self.current_project:
+                return
+            content = clean_markdown(answer)
+            if not content.strip():
+                self.chat.appendPlainText("IA: resposta vazia; nada a propor.")
+                return
+            target = project / INIT_TARGET
+            old = target.read_text(encoding="utf-8", errors="replace") if target.is_file() else ""
+            if old == content:
+                self.chat.appendPlainText(f"{INIT_TARGET} já está igual ao proposto.")
+                return
+            self.pending_proposal = ChangeProposal(
+                summary=f"/init: {INIT_TARGET}", changes=[FileChange(INIT_TARGET, content, "/init")])
+            self.diff_view.setPlainText("".join(difflib.unified_diff(
+                old.splitlines(True), content.splitlines(True),
+                fromfile=f"a/{INIT_TARGET}", tofile=f"b/{INIT_TARGET}")))
+            self.center_tabs.setCurrentWidget(self.diff_view)
+            self.chat.appendPlainText(
+                f"\n{INIT_TARGET} proposto. Revise a aba DIFF e use Aplicar DIFF ou Rejeitar DIFF. "
+                "Depois de aplicado, o agente segue essas instruções em toda sessão.")
+
+        self._stream_ai(f"/init {INIT_TARGET}", "IA:\n",
+                        lambda on_token: self.external_ai.chat(prompt, task="analysis", on_token=on_token),
+                        ai_task_name="analysis", show_dialog_on_error=True, on_done=finished)
 
     def _editor_ask_ai(self, state, text):
         if not self.current_project:

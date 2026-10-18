@@ -14,10 +14,11 @@ from typing import Callable
 
 from app.agent.overlay import Overlay, AgentToolError, edited_snippet
 from app.agent.lint import quick_check, tidy_edit
+from app.agent.memory import add_note, load_memory
 from app.agent.repo_map import build_repo_map
 from app.agent.proposal import ProposalError, extract_json_object
 
-ACTIONS = ("list_files", "read_file", "search", "edit_file", "write_file", "run_gates", "update_plan", "finish")
+ACTIONS = ("list_files", "read_file", "search", "edit_file", "write_file", "run_gates", "update_plan", "remember", "finish")
 
 AGENT_SCHEMA = {
     "type": "object",
@@ -33,6 +34,7 @@ AGENT_SCHEMA = {
         "content": {"type": "string"},
         "summary": {"type": "string"},
         "plan": {"type": "array", "items": {"type": "string"}},
+        "note": {"type": "string"},
     },
     "required": ["thought", "action"],
 }
@@ -55,6 +57,8 @@ Ações:
 - write_file  {"path": "arq", "content": "conteúdo completo"}   cria/substitui arquivo
 - run_gates   {}                                     roda compilação/testes reais
 - update_plan {"plan": ["[x] etapa feita", "[ ] próxima etapa"]}   plano/checklist
+- remember    {"note": "fato curto"}                 guarda na memória do projeto um fato
+              duradouro (como rodar, armadilha descoberta); não use para o andamento da tarefa
 - finish      {"summary": "o que foi feito"}         encerra
 
 Regras:
@@ -149,6 +153,7 @@ class AgentSession:
         self.steps: list[AgentStep] = []
         self.last_gates_green: bool | None = None
         self.project_instructions = load_project_instructions(overlay.root)
+        self.memory = load_memory(overlay.root)
         self._base_files = None
         self._repo_map = None
         self.edited_since_gates = False
@@ -256,6 +261,13 @@ class AgentSession:
                 return self._run_gates()
             if action == "update_plan":
                 return self._update_plan(args.get("plan"))
+            if action == "remember":
+                try:
+                    note = add_note(self.overlay.root, str(args.get("note", "")))
+                except ValueError:
+                    raise AgentToolError('Informe "note" com o fato a lembrar.')
+                self.on_event({"type": "memory", "note": note})
+                return f"Anotado na memória do projeto: {note}", True
         except AgentToolError as e:
             return f"ERRO: {e}", False
         except OSError as e:
@@ -353,6 +365,8 @@ class AgentSession:
         header = INSTRUCTIONS + (GREEN_RULE if self.green_mode else "")
         if self.project_instructions:
             header += f"\nINSTRUÇÕES DO PROJETO (siga-as):\n{self.project_instructions}\n"
+        if self.memory:
+            header += f"\nMEMÓRIA DO PROJETO (aprendido em sessões anteriores):\n{self.memory}\n"
         header += f"\nOBJETIVO:\n{self.goal}\n"
         if self.plan:
             header += f"\nPLANO ATUAL:\n{self._render_plan()}\n"

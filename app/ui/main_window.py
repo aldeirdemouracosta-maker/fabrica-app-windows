@@ -180,6 +180,7 @@ class MainWindow(AIActionsMixin, AgentActionsMixin, ProjectActionsMixin, GateAct
         more = QPushButton("☰ Mais")
         menu = QMenu(more)
         menu.addAction("Sessões do agente…", self.open_agent_sessions)
+        menu.addAction("Memória do projeto…", self.open_project_memory)
         menu.addAction("Diagnóstico rápido (doctor)…", self.open_doctor)
         menu.addSeparator()
         menu.addAction("Modelos por tarefa…", self.open_task_routing)
@@ -384,7 +385,7 @@ class MainWindow(AIActionsMixin, AgentActionsMixin, ProjectActionsMixin, GateAct
         panel.layout.addWidget(self.chat, 1)
 
         self.prompt = QLineEdit()
-        self.prompt.setPlaceholderText("Objetivo do agente ou mensagem (Enter = chat)")
+        self.prompt.setPlaceholderText("Objetivo do agente ou mensagem (Enter = chat • /ajuda = comandos)")
         self.prompt.returnPressed.connect(self.send_prompt)
         self.ai_action_widgets.append(self.prompt)
         panel.layout.addWidget(self.prompt)

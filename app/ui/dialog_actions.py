@@ -7,8 +7,9 @@ from app.update.dialog import UpdatesDialog
 from app.update.service import run_checks, automatic_checks_allowed
 from app.system.doctor import format_checks, run_doctor
 from PySide6.QtWidgets import (
-    QMessageBox,
+    QDialog, QDialogButtonBox, QLabel, QMessageBox, QPlainTextEdit, QVBoxLayout,
 )
+from app.agent.memory import MEMORY_FILE, load_memory, save_memory
 
 from app.ai.settings_dialog import AISettingsDialog
 from app.ai.task_routing_dialog import TaskRoutingDialog
@@ -196,6 +197,26 @@ class DialogActionsMixin:
         self._set_update_report(dlg.report)
         if dlg.agent_goal:
             self.run_agent(green=False, goal=dlg.agent_goal)
+
+    def open_project_memory(self):
+        if not self.current_project:
+            QMessageBox.information(self, "Memória do projeto", "Abra um projeto primeiro.")
+            return
+        dlg = QDialog(self)
+        dlg.setWindowTitle("Memória do projeto")
+        dlg.resize(720, 420)
+        lay = QVBoxLayout(dlg)
+        lay.addWidget(QLabel(f"Fatos que o agente lê em toda sessão ({MEMORY_FILE}). "
+                             "Uma linha por fato; apague o que estiver errado."))
+        edit = QPlainTextEdit(load_memory(self.current_project))
+        lay.addWidget(edit)
+        buttons = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
+        buttons.accepted.connect(dlg.accept)
+        buttons.rejected.connect(dlg.reject)
+        lay.addWidget(buttons)
+        if dlg.exec() == QDialog.Accepted:
+            save_memory(self.current_project, edit.toPlainText())
+            self.log("[INFO] Memória do projeto salva.")
 
     def open_doctor(self):
         router, project, data_dir = self.ai_router, self.current_project, self.paths.data_dir

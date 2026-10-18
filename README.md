@@ -100,6 +100,7 @@ Outras funções:
 | Analisar projeto / Explicar código | Análise e explicação pela IA, sem alterar arquivos |
 | Chat (Enter no campo de mensagem) | Conversa livre com a IA; a resposta aparece aos poucos (streaming) |
 | `!comando` no chat | Roda um comando seu no projeto (ex.: `!pip install -r requirements.txt`), sem gastar IA; `/enviar [pergunta]` manda o resultado à IA com segredos mascarados |
+| `/init`, `/lembrar`, `/memoria`, `/ajuda` no chat | `/init`: a IA escreve o `AGENTS.md` do projeto (revise no DIFF); `/lembrar <fato>`: anota na **memória do projeto** (`.fabrica/memoria.md`), que o agente lê em toda sessão; editar em ☰ Mais → Memória do projeto |
 | Editor | Abas, busca, salvar (com checkpoint); botão IA chama o agente para o arquivo aberto |
 | Executar gates | Compilação e testes reais do projeto (pytest, npm test, cargo check, go test…) |
 | **Histórico** | Checkpoints do projeto; **Restaurar** volta a qualquer um (e pode ser desfeito) |
@@ -112,7 +113,8 @@ Outras funções:
 A cada passo o modelo responde um JSON (formato garantido por JSON schema
 quando o servidor suporta) escolhendo uma ação: `list_files`, `read_file`,
 `search`, `edit_file` (troca um trecho exato), `write_file`, `run_gates`,
-`update_plan` (checklist das etapas, mantido no prompt e mostrado na aba AGENTE) ou `finish`. As edições ficam numa cópia em memória; os testes rodam numa cópia
+`update_plan` (checklist das etapas, mantido no prompt e mostrado na aba AGENTE),
+`remember` (anota um fato duradouro na memória do projeto) ou `finish`. As edições ficam numa cópia em memória; os testes rodam numa cópia
 temporária com as edições aplicadas. Limites: 25 passos, parada em respostas
 inválidas repetidas ou em repetição, sem comandos de terminal livres e sem
 acesso fora da pasta do projeto.
@@ -156,7 +158,7 @@ edição tolerante, commit), SWE-agent (checagem após editar, leitura por trech
 
 ## Estado do projeto (outubro de 2026)
 
-**Funciona e tem testes automatizados** (`pytest`, 197 testes):
+**Funciona e tem testes automatizados** (`pytest`, 201 testes):
 agente com ferramentas e modo "até ficar verde"; integração com servidores
 compatíveis com OpenAI e Ollama (contexto real, modelo automático, JSON schema
 com fallback); interface que não trava durante chamadas de IA; gates com Python
