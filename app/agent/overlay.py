@@ -212,10 +212,22 @@ class Overlay:
         self.changes[rel] = content
         return rel
 
+    def append(self, path: str, new: str):
+        """edit_file com "old" vazio: acrescenta no fim (modelos pequenos fazem isso para
+        "adicionar uma função"). Separa com uma linha em branco; arquivo inexistente é criado."""
+        rel = self._rel(path)
+        if not (new or "").strip():
+            raise AgentToolError("Informe 'new' com o texto a acrescentar.")
+        text = self.read(rel) if self.exists(rel) else ""
+        if text.strip():
+            text = text.rstrip("\n") + "\n\n"
+        self.changes[rel] = text + new.strip("\n") + "\n"
+        return rel
+
     def edit(self, path: str, old: str, new: str):
         rel = self._rel(path)
         if not old:
-            raise AgentToolError("Informe 'old' (trecho exato a substituir). Para arquivo novo use write_file.")
+            return self.append(rel, new)
         text = self.read(rel)
         count = text.count(old)
         if count > 1:

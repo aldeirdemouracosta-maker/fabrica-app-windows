@@ -238,3 +238,31 @@ def test_old_steps_are_compacted_into_a_digest(project):
     assert "edições pendentes agora: calc.py" in last
     assert "### Passo 6" in last                               # passo mais recente completo
     assert events and events[-1]["steps"] >= 4
+
+
+def test_empty_old_appends_to_the_end(project):
+    """Caso real (Qwen 7B): "adicionar uma função" com old vazio entrou em repetição."""
+    chat = scripted(
+        {"thought": "", "action": "read_file", "path": "calc.py"},
+        {"thought": "", "action": "edit_file", "path": "calc.py", "old": "",
+         "new": "def media(lista):\n    return sum(lista) / len(lista) if lista else 0\n\n"},
+        {"thought": "", "action": "edit_file", "path": "novo.py", "old": "", "new": "x = 1"},
+        {"thought": "", "action": "edit_file", "path": "calc.py", "old": "", "new": "  \n"},
+        {"thought": "", "action": "finish", "summary": "ok"},
+    )
+    result = AgentSession(chat, Overlay(project)).run("x")
+    contents = {c.path: c.content for c in result.changes}
+    assert contents["calc.py"] == ("def add(a, b):\n    return a - b\n\n"
+                                   "def media(lista):\n    return sum(lista) / len(lista) if lista else 0\n")
+    assert contents["novo.py"] == "x = 1\n"
+    assert "4 | def media(lista):" in result.steps[1].observation
+    assert result.steps[3].ok is False and "'new'" in result.steps[3].observation
+
+
+def test_single_huge_step_does_not_break_prompt(project):
+    (project / "big.py").write_text("y = 2\n" * 5000)
+    chat = scripted({"thought": "", "action": "read_file", "path": "big.py"},
+                    {"thought": "", "action": "finish", "summary": "ok"})
+    AgentSession(chat, Overlay(project), context_tokens=4096, max_tokens=1024).run("x")
+    assert len(chat.prompts) == 2 and len(chat.prompts[1]) <= (4096 - 1024) * 3
+    assert "### Passo 1" in chat.prompts[1]

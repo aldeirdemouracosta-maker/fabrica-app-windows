@@ -54,6 +54,7 @@ Ações:
               troca UM trecho; copie "old" exatamente como está no arquivo.
               "old" deve conter TODAS as linhas a substituir: o que não estiver em
               "old" continua no arquivo.
+              "old" vazio ("") acrescenta "new" no FIM do arquivo.
 - write_file  {"path": "arq", "content": "conteúdo completo"}   cria/substitui arquivo
 - run_gates   {}                                     roda compilação/testes reais
 - update_plan {"plan": ["[x] etapa feita", "[ ] próxima etapa"]}   plano/checklist
@@ -395,12 +396,14 @@ class AgentSession:
             recent, older = self._fit_recent(budget - reserve)
             if not recent and self.steps:   # sempre mostra ao menos o último passo
                 recent, older = [self._render_step(self.steps[-1], 0)[:budget - reserve]], self.steps[:-1]
-            digest = self._digest(older)[:reserve]
-            if len(older) != self._compacted:
-                self._compacted = len(older)
-                self.on_event({"type": "compacted", "steps": len(older)})
-            history = (f"RESUMO DOS PASSOS 1-{older[-1].number} (compactados para caber no contexto):\n"
-                       f"{digest}\n\n" + "".join(recent))
+            history = "".join(recent)
+            if older:
+                digest = self._digest(older)[:reserve]
+                if len(older) != self._compacted:
+                    self._compacted = len(older)
+                    self.on_event({"type": "compacted", "steps": len(older)})
+                history = (f"RESUMO DOS PASSOS 1-{older[-1].number} (compactados para caber no contexto):\n"
+                           f"{digest}\n\n" + history)
         else:
             history = "".join(recent) if recent else "(nenhum passo ainda)\n"
         return header + history + footer
