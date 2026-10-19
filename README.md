@@ -304,3 +304,20 @@ CLIs Codex/Claude/Gemini/Aider/Aether instalados separadamente.
 
 No desktop: **Config → Terminal / agentes com login**.
 Consulte [o guia de instalação, autenticação e Nuitka](docs/GUIA-TERMINAL.md).
+
+## Correções de outubro de 2026 (janela Windows + terminal Linux)
+
+- **A janela não trava mais enquanto a IA responde**: chat, Analisar, Corrigir erros,
+  Gerar interface e Explicar código rodam em segundo plano, com indicação no chat e
+  botão **Cancelar IA**.
+- **Janela e terminal usam a mesma configuração**: perfis, políticas e logs ficam em
+  `%LOCALAPPDATA%\FabricaApp` (Windows) ou `~/.local/share/fabrica-app` (Linux), ou em
+  `FABRICA_HOME`. Configurações antigas da pasta do programa são copiadas na primeira
+  execução.
+- **llama.cpp é o perfil padrão** em instalações novas (`http://127.0.0.1:8080/v1`), com
+  modelo `auto` (usa o modelo carregado no servidor). Ollama recebe o tamanho de contexto
+  da política da tarefa.
+- **Correções da IA mais confiáveis**: até 4096 tokens de resposta para código, aviso claro
+  quando a resposta vem cortada, e "Corrigir erros" envia a saída dos testes que falharam.
+- **Erros de conexão explicados** na janela e no terminal ("o servidor de IA não respondeu
+  em 127.0.0.1:8080…").
