@@ -21,12 +21,12 @@ class ModelDiscovery:
     def discover(self, profile, headers: dict | None = None) -> list[ModelInfo]:
         if profile.provider == "ollama":
             return self._discover_ollama(profile)
-        if profile.provider == "openai_compatible":
+        if profile.provider in {"openai_compatible", "anthropic"}:
             return self._discover_openai_compatible(profile, headers or {})
         return []
 
     def _discover_ollama(self, profile):
-        r = requests.get(f"{profile.base_url}/api/tags", timeout=self.timeout_s)
+        r = requests.get(f"{profile.base_url}/api/tags", timeout=self.timeout_s, allow_redirects=False)
         r.raise_for_status()
         data = r.json()
         out = []
@@ -48,6 +48,7 @@ class ModelDiscovery:
             f"{profile.base_url}/models",
             headers=headers,
             timeout=self.timeout_s,
+            allow_redirects=False,
         )
         r.raise_for_status()
         data = r.json()

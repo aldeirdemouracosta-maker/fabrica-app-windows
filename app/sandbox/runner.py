@@ -53,7 +53,8 @@ class SandboxError(RuntimeError):
 class SandboxRunner:
     SKIP_NAMES = {
         ".git", ".fabrica", ".venv", "venv", "node_modules",
-        "__pycache__", ".pytest_cache", "dist", "build"
+        "__pycache__", ".pytest_cache", "dist", "build",
+        ".venv*", "venv-*", "venv_*"
     }
 
     def __init__(self, policy: SandboxPolicy | None = None):
@@ -82,7 +83,7 @@ class SandboxRunner:
             staged.mkdir(parents=True, exist_ok=True)
 
         self._last_temp = temp_root
-        return staged
+        return staged.resolve()
 
     def cancel(self):
         self._cancel_requested.set()

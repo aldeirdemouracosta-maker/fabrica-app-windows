@@ -294,3 +294,13 @@ Documentação final:
 - `docs/RELEASE-CHECKLIST.md`
 
 Antes de distribuir amplamente, execute o checklist em Windows 10/11 real.
+
+## Versão de terminal e IA híbrida
+
+Além do desktop, `python run_cli.py --project CAMINHO` inicia a versão de terminal
+Windows/Linux sem Qt. Usa o mesmo núcleo, permite revisar/aplicar/desfazer propostas,
+modo local com Ollama/LM Studio/llama.cpp, APIs compatíveis e Claude, e sessões dos
+CLIs Codex/Claude/Gemini/Aider/Aether instalados separadamente.
+
+No desktop: **Config → Terminal / agentes com login**.
+Consulte [o guia de instalação, autenticação e Nuitka](docs/GUIA-TERMINAL.md).

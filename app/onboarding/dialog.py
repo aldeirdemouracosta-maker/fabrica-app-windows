@@ -171,8 +171,8 @@ class FirstRunDialog(QDialog):
         profile_id = self.profile_combo.currentData()
         if not profile_id:
             return
-        self.pm.set_active(profile_id)
-        ok = self.router.health()
+        profile = self.router.profile_by_id(profile_id)
+        ok = self.router._health_profile(profile)
         QMessageBox.information(
             self,
             "Teste de IA",

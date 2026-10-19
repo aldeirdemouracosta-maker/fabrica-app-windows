@@ -25,6 +25,7 @@ class DocumentState:
     original_text: str
     current_text: str
     encoding: str = "utf-8"
+    newline: str = "\n"
 
     @property
     def dirty(self) -> bool:
@@ -58,10 +59,12 @@ def load_document(path: Path) -> DocumentState:
         raise EditorError("Arquivo binário detectado.")
 
     text = data.decode("utf-8", errors="replace")
-    return DocumentState(path=path, original_text=text, current_text=text)
+    newline = "\r\n" if "\r\n" in text else ("\r" if "\r" in text else "\n")
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
+    return DocumentState(path=path, original_text=text, current_text=text, newline=newline)
 
 
 def save_document(state: DocumentState, text: str) -> None:
-    state.path.write_text(text, encoding=state.encoding, newline="")
+    state.path.write_text(text, encoding=state.encoding, newline=state.newline)
     state.current_text = text
     state.original_text = text

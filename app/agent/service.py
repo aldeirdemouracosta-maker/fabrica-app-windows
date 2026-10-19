@@ -50,7 +50,7 @@ class EngineeringAgent:
             return self.external_coordinator.chat(prompt, task="analysis")
         return self.ai.chat(prompt, task="analysis")
 
-    def propose(self, project_root: Path, request: str) -> ChangeProposal:
+    def propose(self, project_root: Path, request: str, task: str = "fix") -> ChangeProposal:
         context = self.context_builder.build(project_root, request)
         prompt = (
             SYSTEM_INSTRUCTION
@@ -58,9 +58,9 @@ class EngineeringAgent:
             + "\n\nCONTEXTO DO PROJETO:\n" + context
         )
         if self.external_coordinator:
-            raw = self.external_coordinator.chat(prompt, task="fix")
+            raw = self.external_coordinator.chat(prompt, task=task)
         else:
-            raw = self.ai.chat(prompt, task="fix")
+            raw = self.ai.chat(prompt, task=task)
         return parse_proposal(raw)
 
     def preview_diff(self, project_root: Path, proposal: ChangeProposal) -> str:

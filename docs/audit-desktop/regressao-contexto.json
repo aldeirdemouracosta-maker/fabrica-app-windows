@@ -1,0 +1,8 @@
+{
+  "binary": "fabrica.exe",
+  "help": true,
+  "status": "C:\\Users\\Programador000\\AppData\\Roaming\\AionUi\\aionui\\conversations\\users\\01a151a7-ba96-7ff2-bd01-e7a11ead1f30\\2026\\10\\18\\codex-temp-0cd519c6\\fabrica-app-windows\nPython / PySide6 | 292 arquivos\nModo: hybrid | Perfil: Ollama Local",
+  "offline": "Modo: offline",
+  "local_response": "def add(a, b):\n    return a + b",
+  "analysis": "### Respostas objetivas\n\n1. **An�lise de Tempo de Execu��o:**\n   - **An�lise do Tempo de Execu��o:** O tempo de execu��o � crucial para entender o desempenho da IA. A an�lise do tempo de execu��o pode ser feita atrav�s de uma s�rie de metadados, como o tempo de resposta e o tempo de processamento.\n\n2. **An�lise do Tempo de Processamento:**\n   - **An�lise do Tempo de Processamento:** O tempo de processamento � tamb�m crucial para entender o desempenho da IA. A an�lise do tempo"
+}

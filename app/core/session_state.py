@@ -13,6 +13,11 @@ class SessionState:
     active_file: str | None = None
     window_width: int = 1600
     window_height: int = 920
+    desktop_sizes: list[int] | None = None
+    explorer_sizes: list[int] | None = None
+    assistant_visible: bool = True
+    explorer_visible: bool = True
+    light_theme: bool = False
 
     def __post_init__(self):
         if self.open_files is None:

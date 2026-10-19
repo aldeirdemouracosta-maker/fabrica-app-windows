@@ -148,6 +148,7 @@ class InferenceBenchmarkDialog(QDialog):
     def run_selected(self):
         item = self.models.currentData()
         if not item:
+            QMessageBox.information(self, "Benchmark", "Nenhum modelo Ollama selecionado. Instale um modelo e verifique a conexão local.")
             return
         self._start_worker([item])
 
@@ -178,6 +179,9 @@ class InferenceBenchmarkDialog(QDialog):
         self.worker.cancelled.connect(self._on_cancelled)
         self.worker.failed.connect(self._on_failed)
 
+        self.worker.finished.connect(self.worker.deleteLater)
+        self.worker.cancelled.connect(self.worker.deleteLater)
+        self.worker.failed.connect(self.worker.deleteLater)
         self.worker.finished.connect(self.thread.quit)
         self.worker.cancelled.connect(self.thread.quit)
         self.worker.failed.connect(self.thread.quit)
@@ -227,8 +231,6 @@ class InferenceBenchmarkDialog(QDialog):
         self.output.appendPlainText(f"\nErro no worker: {message}")
 
     def _cleanup_worker(self):
-        if self.worker:
-            self.worker.deleteLater()
         if self.thread:
             self.thread.deleteLater()
         self.worker = None
@@ -239,6 +241,7 @@ class InferenceBenchmarkDialog(QDialog):
 
     def apply_mode(self):
         if not self.assessments:
+            QMessageBox.information(self, "Modo", "Nenhum modelo disponível para aplicar este modo.")
             return
 
         mode_id = self.mode.currentData()
@@ -314,4 +317,7 @@ class InferenceBenchmarkDialog(QDialog):
                 event.ignore()
                 return
             self.worker.request_cancel()
+            event.ignore()
+            QMessageBox.information(self, "Cancelamento solicitado", "Aguarde o benchmark terminar antes de fechar esta janela.")
+            return
         event.accept()

@@ -1,0 +1,344 @@
+{
+  "buttons": [
+    {
+      "label": "Tema",
+      "enabled": true,
+      "connected": true
+    },
+    {
+      "label": "Config",
+      "enabled": true,
+      "connected": true
+    },
+    {
+      "label": "Ajuda",
+      "enabled": true,
+      "connected": true
+    },
+    {
+      "label": "Início",
+      "enabled": true,
+      "connected": true
+    },
+    {
+      "label": "Projeto",
+      "enabled": true,
+      "connected": true
+    },
+    {
+      "label": "Conclusão",
+      "enabled": true,
+      "connected": true
+    },
+    {
+      "label": "Agente IA",
+      "enabled": true,
+      "connected": true
+    },
+    {
+      "label": "Visual Lab",
+      "enabled": true,
+      "connected": true
+    },
+    {
+      "label": "Execução Segura",
+      "enabled": true,
+      "connected": true
+    },
+    {
+      "label": "Alterações",
+      "enabled": true,
+      "connected": true
+    },
+    {
+      "label": "Editor de Código",
+      "enabled": true,
+      "connected": true
+    },
+    {
+      "label": "Gates e Testes",
+      "enabled": true,
+      "connected": true
+    },
+    {
+      "label": "Sistema",
+      "enabled": true,
+      "connected": true
+    },
+    {
+      "label": "Configuração",
+      "enabled": true,
+      "connected": true
+    },
+    {
+      "label": "Analisar projeto",
+      "enabled": true,
+      "connected": true
+    },
+    {
+      "label": "Corrigir erros",
+      "enabled": true,
+      "connected": true
+    },
+    {
+      "label": "Gerar interface",
+      "enabled": true,
+      "connected": true
+    },
+    {
+      "label": "Explicar código",
+      "enabled": true,
+      "connected": true
+    },
+    {
+      "label": "Aplicar DIFF",
+      "enabled": false,
+      "connected": true
+    },
+    {
+      "label": "Rejeitar",
+      "enabled": false,
+      "connected": true
+    },
+    {
+      "label": "Rollback",
+      "enabled": false,
+      "connected": true
+    },
+    {
+      "label": "Enviar",
+      "enabled": true,
+      "connected": true
+    },
+    {
+      "label": "Ver registro completo",
+      "enabled": true,
+      "connected": true
+    },
+    {
+      "label": "IMPORTAR ZIP",
+      "enabled": true,
+      "connected": true
+    },
+    {
+      "label": "ABRIR PROJETO",
+      "enabled": true,
+      "connected": true
+    },
+    {
+      "label": "Executar gates",
+      "enabled": true,
+      "connected": true
+    },
+    {
+      "label": "Cancelar execução",
+      "enabled": false,
+      "connected": true
+    },
+    {
+      "label": "Gerar ZIP portátil",
+      "enabled": true,
+      "connected": true
+    },
+    {
+      "label": "HTML",
+      "enabled": true,
+      "connected": true
+    },
+    {
+      "label": "Limpar",
+      "enabled": true,
+      "connected": true
+    },
+    {
+      "label": "Novo",
+      "enabled": true,
+      "connected": true
+    },
+    {
+      "label": "Pasta",
+      "enabled": true,
+      "connected": true
+    },
+    {
+      "label": "Atualizar",
+      "enabled": true,
+      "connected": true
+    }
+  ],
+  "config_actions": [
+    {
+      "label": "IA / APIs",
+      "enabled": true
+    },
+    {
+      "label": "Modelos por tarefa",
+      "enabled": true
+    },
+    {
+      "label": "Políticas e orçamento de IA",
+      "enabled": true
+    },
+    {
+      "label": "Privacidade",
+      "enabled": true
+    },
+    {
+      "label": "Privacidade do projeto",
+      "enabled": true
+    },
+    {
+      "label": "Auditoria de IA",
+      "enabled": true
+    },
+    {
+      "label": "Hardware IA",
+      "enabled": true
+    },
+    {
+      "label": "Benchmark IA",
+      "enabled": true
+    },
+    {
+      "label": "Sistema",
+      "enabled": true
+    },
+    {
+      "label": "Validar Windows",
+      "enabled": true
+    },
+    {
+      "label": "Recuperação",
+      "enabled": true
+    },
+    {
+      "label": "Suporte",
+      "enabled": true
+    },
+    {
+      "label": "Histórico de checkpoints",
+      "enabled": true
+    },
+    {
+      "label": "Atualização",
+      "enabled": true
+    },
+    {
+      "label": "Exibir / Explorador de projeto",
+      "enabled": true
+    },
+    {
+      "label": "Exibir / Assistente IA",
+      "enabled": true
+    },
+    {
+      "label": "Exibir / Tela inteira",
+      "enabled": true
+    },
+    {
+      "label": "Exibir / Restaurar disposição",
+      "enabled": true
+    }
+  ],
+  "shortcuts": [
+    {
+      "label": "Abrir projeto",
+      "key": "Ctrl+O"
+    },
+    {
+      "label": "Importar ZIP",
+      "key": "Ctrl+Shift+O"
+    },
+    {
+      "label": "Novo arquivo",
+      "key": "Ctrl+N"
+    },
+    {
+      "label": "Salvar arquivo",
+      "key": "Ctrl+S"
+    },
+    {
+      "label": "Buscar no arquivo",
+      "key": "Ctrl+F"
+    },
+    {
+      "label": "Executar gates",
+      "key": "F5"
+    },
+    {
+      "label": "Atualizar explorador",
+      "key": "Ctrl+R"
+    },
+    {
+      "label": "Exibir explorador",
+      "key": "F9"
+    },
+    {
+      "label": "Exibir assistente",
+      "key": "F10"
+    },
+    {
+      "label": "Tela inteira",
+      "key": "F11"
+    },
+    {
+      "label": "Ajuda",
+      "key": "F1"
+    },
+    {
+      "label": "Focar assistente",
+      "key": "Ctrl+L"
+    }
+  ],
+  "steps": [
+    {
+      "screenshot": "01-inicio.png",
+      "description": "Inicialização sem projeto; indicadores sem dados fictícios",
+      "size": [
+        1280,
+        720
+      ]
+    },
+    {
+      "screenshot": "03-projeto.png",
+      "description": "Botão Abrir projeto carrega arquivos e atualiza o projeto atual",
+      "size": [
+        1280,
+        720
+      ]
+    },
+    {
+      "screenshot": "04-editor-salvo.png",
+      "description": "Duplo clique abre o editor; Salvar escreve no disco e cria checkpoint",
+      "size": [
+        1280,
+        720
+      ]
+    },
+    {
+      "screenshot": "05-gates.png",
+      "description": "Gates reais executados em cópia temporária; score calculado",
+      "size": [
+        1280,
+        720
+      ]
+    },
+    {
+      "screenshot": "06-exportacao.png",
+      "description": "Gerar ZIP portátil produz arquivo, tamanho e SHA-256 reais",
+      "size": [
+        1280,
+        720
+      ]
+    },
+    {
+      "screenshot": "07-ia-indisponivel.png",
+      "description": "IA indisponível informa limite e preserva a mensagem",
+      "size": [
+        1280,
+        720
+      ]
+    }
+  ],
+  "live_ai_tested": false
+}
