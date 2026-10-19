@@ -680,6 +680,11 @@ class MainWindow(DesktopActions, QMainWindow):
         request = self.prompt.text().strip()
         if not request:
             request = "Encontre e corrija os problemas mais evidentes do projeto sem alterar sua arquitetura desnecessariamente."
+        failures = self._gate_failures_text() if task == "fix" else ""
+        if failures:
+            request += ("\n\nRESULTADO DA ÚLTIMA EXECUÇÃO DOS GATES (corrija estas falhas; "
+                        "não remova nem enfraqueça testes):\n" + failures)
+            self.log("[AGENTE] As falhas da última execução dos gates foram incluídas no pedido.")
         project = self.current_project
 
         def work():
@@ -861,6 +866,7 @@ class MainWindow(DesktopActions, QMainWindow):
         self.gate_list.setText(f"Executando: {gate_name}")
 
     def _gates_finished(self, results, report_path):
+        self.last_gate_results = (self.current_project, list(results))
         summary = summarize_results(results)
         self.gate_summary.setText(
             f"{summary.get('PASS',0)} PASS / {summary.get('total',0)}"
@@ -1031,6 +1037,15 @@ class MainWindow(DesktopActions, QMainWindow):
         button = getattr(self, "cancel_ai_btn", None)
         if button is not None:
             button.setEnabled(running)
+
+    def _gate_failures_text(self, limit=4000):
+        """Saída dos gates que falharam na última execução deste projeto (para a IA)."""
+        project, results = getattr(self, "last_gate_results", (None, []))
+        if project != self.current_project:
+            return ""
+        parts = [f"[{r.name}: {r.status}]\n{(r.output or '').strip()[-1500:]}"
+                 for r in results if r.status in ("FAIL", "ERROR")]
+        return "\n\n".join(parts)[-limit:]
 
     def _show_proposal(self, proposal, diff, message):
         self.pending_proposal = proposal

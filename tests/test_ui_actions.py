@@ -705,3 +705,21 @@ def test_window_and_terminal_share_config_and_old_config_is_migrated(monkeypatch
     terminal = TerminalApp(data_root(), tmp_path)
     terminal.profiles.ensure_defaults()
     assert (tmp_path / "compartilhado" / "config" / "ai_profiles.json").exists()
+
+
+def test_fix_request_includes_last_gate_failures(window, monkeypatch, tmp_path):
+    import json
+    project = make_project(window, tmp_path)
+    monkeypatch.setattr(window.ai, "health", lambda task="chat": True)
+    prompts = []
+    def reply(prompt, task="chat"):
+        prompts.append(prompt)
+        return json.dumps({"summary": "s", "changes": [{"path": "main.py", "content": "x=2\n"}]})
+    monkeypatch.setattr(window.external_ai, "chat", reply)
+    window.last_gate_results = (project, [GateResult("pytest", "FAIL", ["pytest"], 1, 0.1, "assert -1 == 5")])
+    click(window, "Corrigir erros")
+    assert "assert -1 == 5" in prompts[-1] and "não remova nem enfraqueça testes" in prompts[-1]
+    window.last_gate_results = (tmp_path / "outro", window.last_gate_results[1])
+    click(window, "Rejeitar")
+    click(window, "Corrigir erros")
+    assert "assert -1 == 5" not in prompts[-1]      # falhas de outro projeto não entram
