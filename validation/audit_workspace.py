@@ -42,6 +42,7 @@ def main():
         if (fonts / name).exists():
             QFontDatabase.addApplicationFont(str(fonts / name))
     with tempfile.TemporaryDirectory() as folder, ExitStack() as stack:
+        os.environ["FABRICA_HOME"] = str(Path(folder) / "home")  # configurações isoladas
         temporary = Path(folder).resolve()
         for name in ("_show_onboarding_if_needed", "_restore_previous_session", "_warn_previous_unclean_exit"):
             stack.enter_context(patch.object(module.MainWindow, name, lambda s: None))

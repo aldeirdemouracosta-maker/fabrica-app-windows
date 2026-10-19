@@ -16,6 +16,7 @@ def window(monkeypatch, tmp_path):
     app = QApplication.instance() or QApplication([])
     import app.ui.main_window as module
     monkeypatch.setattr(module, "__file__", str(tmp_path / "app" / "ui" / "main_window.py"))
+    monkeypatch.setenv("FABRICA_HOME", str(tmp_path / "home"))
     from app.update.checker import UpdateChecker, UpdateInfo
     monkeypatch.setattr(UpdateChecker, "check", lambda s: UpdateInfo("2.0.3", "2.0.3", False, None))
     monkeypatch.setattr(MainWindow, "_show_onboarding_if_needed", lambda s: None)
@@ -413,7 +414,7 @@ def test_discover_models_and_policies_buttons(window, monkeypatch):
 
 def test_recovery_button_restores_selected_file(window):
     from app.recovery.dialog import RecoveryDialog
-    config = window.app_root / "config/broken.json"
+    config = window.home / "config/broken.json"
     config.write_text("broken", encoding="utf-8")
     config.with_suffix(".json.bak").write_text('{"restored": true}', encoding="utf-8")
     dialog = RecoveryDialog(window.config_health_checker, window)
@@ -569,7 +570,7 @@ def test_terminal_launcher_keeps_project_and_config(window, monkeypatch, tmp_pat
         monkeypatch.setattr(shutil, "which", lambda _: "/usr/bin/xterm")
     window.open_terminal()
     args, kwargs = calls[0]
-    assert args[args.index("--home") + 1] == str(window.app_root)
+    assert args[args.index("--home") + 1] == str(window.home)   # mesma configuração da janela
     assert args[args.index("--project") + 1] == str(project)
     assert kwargs["cwd"] == project
 
@@ -682,3 +683,25 @@ def test_ai_errors_are_friendly(window, monkeypatch, tmp_path):
     text = window.chat.toPlainText()
     assert "não respondeu em 127.0.0.1:8080" in text and "HTTPConnectionPool" not in text
     assert window.prompt.text() == "oi"
+
+
+def test_window_and_terminal_share_config_and_old_config_is_migrated(monkeypatch, tmp_path):
+    import json
+    from app.core.paths import migrate_legacy_state
+    from app.cli import TerminalApp
+    old = tmp_path / "programa"
+    (old / "config").mkdir(parents=True)
+    (old / "config" / "ai_profiles.json").write_text('{"antigo": true}', encoding="utf-8")
+    home = tmp_path / "dados"
+    (home / "config").mkdir(parents=True)
+    (home / "config" / "task_routes.json").write_text('{"novo": true}', encoding="utf-8")
+    (old / "config" / "task_routes.json").write_text('{"velho": true}', encoding="utf-8")
+    assert migrate_legacy_state(old, home) == ["config/ai_profiles.json"]
+    assert json.loads((home / "config/task_routes.json").read_text())["novo"] is True  # não sobrescreve
+    assert migrate_legacy_state(old, home) == []                                        # só uma vez
+
+    monkeypatch.setenv("FABRICA_HOME", str(tmp_path / "compartilhado"))
+    from app.core.paths import data_root
+    terminal = TerminalApp(data_root(), tmp_path)
+    terminal.profiles.ensure_defaults()
+    assert (tmp_path / "compartilhado" / "config" / "ai_profiles.json").exists()

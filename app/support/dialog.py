@@ -11,9 +11,10 @@ from app.support.bundle import SupportBundleBuilder
 
 
 class SupportDialog(QDialog):
-    def __init__(self, app_root, parent=None):
+    def __init__(self, app_root, parent=None, state_root=None):
         super().__init__(parent)
         self.app_root = Path(app_root)
+        self.state_root = Path(state_root) if state_root else self.app_root
         self.setWindowTitle("Suporte / Diagnóstico")
         self.resize(700, 500)
 
@@ -55,7 +56,7 @@ class SupportDialog(QDialog):
         if not filename:
             return
 
-        result = SupportBundleBuilder(self.app_root).build(Path(filename))
+        result = SupportBundleBuilder(self.app_root, self.state_root).build(Path(filename))
         QMessageBox.information(
             self,
             "Pacote de suporte",

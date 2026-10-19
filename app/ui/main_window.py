@@ -25,6 +25,7 @@ from app.history.dialog import CheckpointHistoryDialog
 from app.logging.session_log import SessionLogger
 from app.core.session_state import SessionStore, SessionState
 from app.core.app_info import APP_VERSION, APP_CHANNEL
+from app.core.paths import data_root, migrate_legacy_state
 from app.update.checker import UpdateChecker
 from app.onboarding.state import OnboardingState
 from app.onboarding.dialog import FirstRunDialog
@@ -60,22 +61,27 @@ class MainWindow(DesktopActions, QMainWindow):
         self.setStyleSheet(STYLE)
         app_root = Path(__file__).resolve().parents[2]
         self.app_root = app_root
-        self.session_store = SessionStore(app_root / 'config' / 'session.json')
-        self.session_logger = SessionLogger(app_root / 'logs')
-        self.onboarding_state = OnboardingState(app_root / 'config' / 'onboarding.json')
-        self.profile_manager = ProfileManager(app_root / 'config' / 'ai_profiles.json')
+        # Configurações e logs ficam na pasta de dados do usuário (a mesma do terminal),
+        # não na pasta do programa — que pode ser somente leitura depois de instalado.
+        self.home = data_root()
+        self.migrated_state = migrate_legacy_state(app_root, self.home)
+        state = self.home
+        self.session_store = SessionStore(state / 'config' / 'session.json')
+        self.session_logger = SessionLogger(state / 'logs')
+        self.onboarding_state = OnboardingState(state / 'config' / 'onboarding.json')
+        self.profile_manager = ProfileManager(state / 'config' / 'ai_profiles.json')
         self.profile_manager.ensure_defaults()
-        self.task_routing_manager = TaskRoutingManager(app_root / 'config' / 'task_routes.json')
-        self.task_policy_manager = TaskPolicyManager(app_root / 'config' / 'task_policies.json')
+        self.task_routing_manager = TaskRoutingManager(state / 'config' / 'task_routes.json')
+        self.task_policy_manager = TaskPolicyManager(state / 'config' / 'task_policies.json')
         self.budget_manager = BudgetManager(
-            app_root / 'config' / 'api_budget.json',
-            app_root / 'logs' / 'api_spend.json'
+            state / 'config' / 'api_budget.json',
+            state / 'logs' / 'api_spend.json'
         )
-        self.ai_audit_logger = AIAuditLogger(app_root / 'logs' / 'ai_audit.json')
-        self.global_ai_mode_manager = GlobalAIModeManager(app_root / 'config' / 'global_ai_mode.json')
+        self.ai_audit_logger = AIAuditLogger(state / 'logs' / 'ai_audit.json')
+        self.global_ai_mode_manager = GlobalAIModeManager(state / 'config' / 'global_ai_mode.json')
         self.project_privacy_store = ProjectPrivacyStore()
-        self.config_health_checker = ConfigHealthChecker(app_root / 'config')
-        self.crash_marker = CrashMarker(app_root / 'logs' / 'run_state.json')
+        self.config_health_checker = ConfigHealthChecker(state / 'config')
+        self.crash_marker = CrashMarker(state / 'logs' / 'run_state.json')
         self.previous_unclean_exit = self.crash_marker.previous_unclean_exit()
         self.crash_marker.mark_start()
         self.ai_router = AIRouter(
@@ -95,7 +101,7 @@ class MainWindow(DesktopActions, QMainWindow):
         self._ai_task = None
         self.agent = EngineeringAgent(self.ai, self.external_ai)
         self.current_project = None
-        self.workspace = WorkspaceManager(app_root / 'workspace')
+        self.workspace = WorkspaceManager(state / 'workspace')
         self.pending_proposal = None
         self.last_transaction_id = None
         self.gate_thread = None
@@ -112,6 +118,10 @@ class MainWindow(DesktopActions, QMainWindow):
         self._show_onboarding_if_needed()
         self._warn_previous_unclean_exit()
         self.log(f"[INFO] Fábrica App {APP_VERSION} iniciado.")
+        self.log(f"[INFO] Configurações e logs (compartilhados com o terminal): {self.home}")
+        if self.migrated_state:
+            self.log("[INFO] Configurações antigas copiadas da pasta do programa: "
+                     + ", ".join(self.migrated_state))
         self.log("[INFO] Arraste uma pasta ou ZIP para abrir um projeto. F1: ajuda • F5: gates.")
 
 
@@ -337,7 +347,7 @@ class MainWindow(DesktopActions, QMainWindow):
         dlg = InferenceBenchmarkDialog(
             self.ai_router,
             self.task_routing_manager,
-            self.app_root / "config" / "inference_benchmarks.json",
+            self.home / "config" / "inference_benchmarks.json",
             self
         )
         dlg.exec()
@@ -416,7 +426,7 @@ class MainWindow(DesktopActions, QMainWindow):
         )
 
     def open_support_dialog(self):
-        dlg = SupportDialog(self.app_root, self)
+        dlg = SupportDialog(self.app_root, self, state_root=self.home)
         dlg.exec()
 
 
