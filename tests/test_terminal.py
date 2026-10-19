@@ -87,8 +87,11 @@ def test_local_ollama_works_in_offline(terminal, monkeypatch):
         calls.append((url, kw))
         return SimpleNamespace(raise_for_status=lambda: None, json=lambda: {"response": "local response"})
     monkeypatch.setattr(module.requests, "post", post)
+    ollama = next(p for p in terminal.profiles.list_profiles() if p.provider == "ollama")
+    terminal.profiles.set_active(ollama.id)
     terminal.execute("/modo offline")
     assert terminal.ai.chat("hello") == "local response"
+    assert calls[0][1]["json"]["options"]["num_ctx"] >= 8192      # contexto não fica no padrão de 2-4k
     assert calls[0][0].startswith("http://127.0.0.1:11434/")
     assert calls[0][1]["allow_redirects"] is False
 
