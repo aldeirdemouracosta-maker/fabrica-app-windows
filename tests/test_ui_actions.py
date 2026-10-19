@@ -186,6 +186,21 @@ def click(window, text):
     candidates = [b for b in window.findChildren(QPushButton) if b.text() == text]
     assert len(candidates) == 1, text
     candidates[0].click()
+    wait_ai(window)
+
+
+def wait_ai(window, timeout_s=10):
+    """As chamadas de IA rodam em segundo plano; espera a resposta chegar à interface."""
+    import time
+    app = QApplication.instance()
+    deadline = time.monotonic() + timeout_s
+    if not hasattr(window, "_ai_task"):  # diálogos também usam click()
+        return
+    while window._ai_task is not None and time.monotonic() < deadline:
+        app.processEvents()
+        time.sleep(0.005)
+    app.processEvents()
+    assert window._ai_task is None, "a IA não terminou a tempo"
 
 
 def make_project(window, tmp_path):
@@ -620,3 +635,50 @@ def test_first_run_all_buttons_and_completion(window, monkeypatch):
     assert window.profile_manager.get_active().id == selected
     click(dialog, "Concluir")
     assert window.onboarding_state.completed()
+
+
+def test_ai_runs_in_background_window_stays_responsive_and_cancel(window, monkeypatch, tmp_path):
+    import time
+    from PySide6.QtCore import QTimer
+    make_project(window, tmp_path)
+    monkeypatch.setattr(window.ai, "health", lambda task="chat": True)
+    monkeypatch.setattr(window.external_ai, "chat", lambda prompt, task="chat": time.sleep(0.6) or "pronto")
+    ticks = []
+    timer = QTimer()
+    timer.timeout.connect(lambda: ticks.append(1))
+    timer.start(20)
+    window.prompt.setText("demora")
+    started = time.monotonic()
+    click_no_wait = [b for b in window.findChildren(QPushButton) if b.text() == "Enviar"][0]
+    click_no_wait.click()
+    assert time.monotonic() - started < 0.3          # o clique volta na hora
+    assert window.cancel_ai_btn.isEnabled()
+    wait_ai(window)
+    timer.stop()
+    assert len(ticks) >= 10                           # a janela processou eventos durante a espera
+    assert "IA: pronto" in window.chat.toPlainText()
+    assert not window.cancel_ai_btn.isEnabled()
+
+    window.prompt.setText("outra")
+    click_no_wait.click()
+    window.cancel_ai()
+    assert window._ai_task is None and "pedido cancelado" in window.chat.toPlainText()
+    time.sleep(0.8)
+    QApplication.instance().processEvents()
+    assert window.chat.toPlainText().count("IA: pronto") == 1   # resposta tardia ignorada
+
+
+def test_ai_errors_are_friendly(window, monkeypatch, tmp_path):
+    import requests
+    make_project(window, tmp_path)
+    monkeypatch.setattr(window.ai, "health", lambda task="chat": True)
+
+    def down(prompt, task="chat"):
+        raise requests.exceptions.ConnectionError(
+            "HTTPConnectionPool(host='127.0.0.1', port=8080): Max retries exceeded")
+    monkeypatch.setattr(window.external_ai, "chat", down)
+    window.prompt.setText("oi")
+    click(window, "Enviar")
+    text = window.chat.toPlainText()
+    assert "não respondeu em 127.0.0.1:8080" in text and "HTTPConnectionPool" not in text
+    assert window.prompt.text() == "oi"
