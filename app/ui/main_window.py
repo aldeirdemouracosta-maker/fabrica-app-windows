@@ -1000,7 +1000,7 @@ class MainWindow(AutomationActions, DesktopActions, QMainWindow):
         task = getattr(self, "_ai_task", None)
         if task is not None and task.is_running():
             QMessageBox.information(self, "IA ocupada",
-                                    "A IA ainda está respondendo ao pedido anterior. Aguarde ou use Cancelar IA.")
+                                    "A IA ainda está respondendo ao pedido anterior. Aguarde ou use o botão Parar.")
             return True
         return False
 
