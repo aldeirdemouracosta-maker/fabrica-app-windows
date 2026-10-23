@@ -1,6 +1,6 @@
 """Desktop interactions shared by the native workspace."""
 from pathlib import Path
-from PySide6.QtCore import Qt, QUrl
+from PySide6.QtCore import Qt, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QApplication, QMenu, QInputDialog, QMessageBox, QPlainTextEdit
 from app.ui.desktop_shell import add_action
@@ -225,6 +225,7 @@ class DesktopActions:
             self.log("[OK] Checkpoint de abertura/importação criado em .fabrica/checkpoints/")
             self._reset_project_state(info.root)
             self._load_project_info(info)
+            QTimer.singleShot(0, self.automation_project_opened)   # automação ao abrir
             self.navigate("Início")
             return True
         except Exception as exc:

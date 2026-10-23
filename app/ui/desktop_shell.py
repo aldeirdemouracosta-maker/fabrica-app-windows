@@ -125,6 +125,7 @@ def config_menu(w):
         ("Privacidade", w.open_privacy_mode), ("Privacidade do projeto", w.open_project_privacy),
         ("Auditoria de IA", w.open_ai_audit),
         ("Terminal / agentes com login", w.open_terminal),
+        ("Automação IA…", w.open_automation_settings), ("Fila de tarefas…", w.open_task_queue),
     ]:
         add_action(menu, text, callback)
     menu.addSeparator()
@@ -324,6 +325,11 @@ def workspace_tabs(w):
     w.editor_tabs.save_requested.connect(w._save_editor_document)
     w.editor_tabs.ai_requested.connect(w._editor_ask_ai)
     w.content_tabs.addTab(w.editor_tabs, "EDITOR")
+    w.agent_log = QPlainTextEdit()
+    w.agent_log.setReadOnly(True)
+    w.agent_log.setPlainText("Escreva um objetivo no chat (ex.: \"adicione validação de e-mail no cadastro\") "
+                             "e a IA trabalha aqui passo a passo: lê, edita, testa e corrige.")
+    w.content_tabs.addTab(w.agent_log, "AGENTE")
     w.problems_widget = ProblemsWidget()
     w.problems_widget.problem_activated.connect(w._open_problem)
     w.content_tabs.addTab(w.problems_widget, "PROBLEMAS")
@@ -393,7 +399,7 @@ def assistant(w):
     prompt.setSpacing(4)
     w.prompt = QLineEdit()
     w.prompt.setAccessibleName("Mensagem para a assistente IA")
-    w.prompt.setPlaceholderText("Digite sua mensagem...")
+    w.prompt.setPlaceholderText("Peça: \"adicione…\", \"corrija os testes\", \"roda os testes\", \"desfaz\" ou pergunte algo")
     w.prompt.returnPressed.connect(w.send_prompt)
     prompt.addWidget(w.prompt, 1)
     prompt.addWidget(button("Enviar", w.send_prompt, stock="SP_ArrowForward", name="primary"))
