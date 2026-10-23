@@ -86,3 +86,20 @@ def _first_json_object(text: str):
 def _looks_truncated(text: str) -> bool:
     body = text.strip().removesuffix("```").rstrip()
     return body.startswith(("{", "```")) and not body.endswith("}")
+
+
+def extract_json_object(text: str) -> dict:
+    """Objeto JSON de uma resposta do modelo (tolera <think>, cercas e texto em volta)."""
+    raw = re.sub(r"<think>.*?</think>", "", text or "", flags=re.S | re.I).strip()
+    fenced = re.search(r"```(?:json)?\s*(\{.*?\})\s*```", raw, re.S | re.I)
+    if fenced:
+        raw = fenced.group(1)
+    try:
+        data = json.loads(raw)
+    except json.JSONDecodeError as e:
+        data = _first_json_object(raw)
+        if data is None:
+            raise ProposalError(f"A IA não retornou JSON válido: {e}") from e
+    if not isinstance(data, dict):
+        raise ProposalError("A resposta precisa ser um objeto JSON.")
+    return data
