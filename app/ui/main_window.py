@@ -1048,6 +1048,7 @@ class MainWindow(AutomationActions, DesktopActions, QMainWindow):
         self._set_ai_running(False)
         self.chat.appendPlainText("IA: pedido cancelado (a resposta, se chegar, será ignorada).")
         self.log("[IA] Pedido cancelado pelo usuário.")
+        self.automation_ai_cancelled()
 
     def _set_ai_running(self, running):
         button = getattr(self, "cancel_ai_btn", None)

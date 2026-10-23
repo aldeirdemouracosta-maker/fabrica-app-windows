@@ -441,16 +441,29 @@ class AutomationActions:
         if not queue["pending"] or queue["project"] != self.current_project:
             return self._queue_finish()
         goal = queue["pending"].pop(0)
+        queue["current"] = goal
         n = len(queue["done"]) + 1
         self.log(f"[FILA] Tarefa {n}: {goal}")
 
         def finished(entry):
+            if self._queue is not queue:      # fila já encerrada (cancelada)
+                return
+            queue["current"] = None
             queue["done"].append(entry)
             QTimer.singleShot(0, self._queue_next)
 
         if self.run_objective(goal, ask=False, on_finished=finished, force_automatic=True) is None:
             queue["done"].append(QueueEntry(goal, "falhou", "não foi possível iniciar"))
             QTimer.singleShot(0, self._queue_next)
+
+    def automation_ai_cancelled(self):
+        """Cancelar a IA durante a fila encerra a fila (com relatório)."""
+        queue = self._queue
+        if queue is None:
+            return
+        if queue.get("current"):
+            queue["done"].append(QueueEntry(queue["current"], "cancelado", "cancelado pelo usuário"))
+        self._queue_finish()
 
     def _queue_finish(self):
         queue, self._queue = self._queue, None

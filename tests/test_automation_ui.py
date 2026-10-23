@@ -151,3 +151,15 @@ def test_task_queue_runs_in_sequence_and_writes_report(window, monkeypatch, tmp_
     reports = list((project / ".fabrica" / "relatorios").glob("*.md"))
     assert len(reports) == 1 and "segunda tarefa de teste" in reports[0].read_text()
     assert "fila concluída" in window.chat.toPlainText()
+
+
+def test_cancel_during_queue_finishes_with_report(window, monkeypatch, tmp_path):
+    project = make_project(window, tmp_path)
+    fake_ai(window, monkeypatch)
+    window.start_task_queue(["adicione media", "outra tarefa"])
+    assert window._ai_task is not None
+    window.cancel_ai()
+    wait_all(window)
+    assert window._queue is None and window._ai_task is None
+    report = next((project / ".fabrica" / "relatorios").glob("*.md")).read_text()
+    assert "cancelado" in report and "outra tarefa" in report
