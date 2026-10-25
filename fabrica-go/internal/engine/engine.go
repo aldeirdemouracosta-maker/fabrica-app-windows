@@ -493,7 +493,18 @@ func (e *Engine) runTask(t tasks.Task) {
 				if !ev.Step.OK {
 					line += " ✖"
 				}
-				e.Tasks.Update(t.ID, func(x *tasks.Task) { x.Log = append(x.Log, line) })
+				out := ev.Step.Observation
+				if len(out) > 3000 {
+					out = out[:3000] + "\n[…]"
+				}
+				st := tasks.Step{N: ev.Step.N, Action: ev.Step.Action, Target: ev.Step.Target,
+					Thought: ev.Step.Thought, OK: ev.Step.OK, Output: out}
+				e.Tasks.Update(t.ID, func(x *tasks.Task) {
+					x.Log = append(x.Log, line)
+					if len(x.Steps) < 80 {
+						x.Steps = append(x.Steps, st)
+					}
+				})
 			}
 		},
 	}

@@ -23,6 +23,16 @@ const (
 	Undone    = "desfeita"
 )
 
+// Step é uma etapa do agente, com o que ele pensou, fez e o resultado.
+type Step struct {
+	N       int    `json:"n"`
+	Action  string `json:"action"`
+	Target  string `json:"target"`
+	Thought string `json:"thought"`
+	OK      bool   `json:"ok"`
+	Output  string `json:"output"`
+}
+
 type Task struct {
 	ID         string    `json:"id"`
 	Project    string    `json:"project"`
@@ -35,6 +45,7 @@ type Task struct {
 	Checkpoint string    `json:"checkpoint,omitempty"`
 	Gates      string    `json:"gates"`
 	Log        []string  `json:"log"`
+	Steps      []Step    `json:"steps,omitempty"`
 	Created    time.Time `json:"created"`
 	Updated    time.Time `json:"updated"`
 }

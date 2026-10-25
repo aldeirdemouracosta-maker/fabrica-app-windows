@@ -86,3 +86,14 @@ func TestReadOnlyCommands(t *testing.T) {
 		}
 	}
 }
+
+func TestPartialThought(t *testing.T) {
+	th, act := partial(`{"thought": "vou ler o \"jogo.py\" para ent`)
+	if th != `vou ler o "jogo.py" para ent` || act != "" {
+		t.Fatalf("%q %q", th, act)
+	}
+	_, act = partial(`{"thought":"x","action":"read_file","pa`)
+	if act != "read_file" {
+		t.Fatal(act)
+	}
+}

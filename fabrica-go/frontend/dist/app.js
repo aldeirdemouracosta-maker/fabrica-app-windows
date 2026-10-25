@@ -102,13 +102,7 @@ function fillCard(c, t) {
     for (const f of t.files || []) files.append(button(f, "file", () => viewFile(f)));
   }
   if (t.status !== "trabalhando") $(".live", c).textContent = "";
-  const ol = $(".steps ol", c);
-  const steps = (t.log || []).filter((l) => !l.startsWith("OBJETIVO: "));
-  if (steps.length !== ol.children.length) {
-    ol.textContent = "";
-    for (const s of steps) ol.append(el("li", "", s.replace(/^\d+\.\s*/, "")));
-  }
-  $(".steps", c).hidden = steps.length === 0;
+  renderSteps(c, t);
   const diff = $(".diff", c);
   diff.hidden = !t.diff;
   if (t.diff && diff._diff !== t.diff) { colorDiff($("pre", diff), t.diff); diff._diff = t.diff; }
@@ -137,6 +131,52 @@ function fillCard(c, t) {
       a.append(button("Tentar de novo", "ghost small", () => submit(t.goal)));
       break;
   }
+}
+
+// ---------- etapas (como "View Steps" do AionUi: cada etapa abre e mostra o resultado) ----------
+
+const ACTION_NAMES = {
+  read_file: "Leu o arquivo", list_files: "Listou arquivos", search: "Buscou", edit_file: "Editou",
+  write_file: "Gravou", run_gates: "Rodou os testes", run_command: "Executou comando",
+  mcp_call: "Usou ferramenta", finish: "Terminou", "?": "Resposta inválida",
+};
+
+function stepBlock(s) {
+  const d = el("details", "step");
+  const sum = el("summary");
+  sum.append(el("span", "mark " + (s.ok ? "ok" : "bad"), s.ok ? "✓" : "✖"),
+    el("span", "", `${s.n}. ${ACTION_NAMES[s.action] || s.action}`),
+    el("span", "target", s.target || ""), el("code", "", s.action));
+  d.append(sum);
+  const body = el("div", "stepbody");
+  if (s.thought) body.append(el("div", "thought", "💭 " + s.thought));
+  if (s.action === "run_command" || s.action === "mcp_call") {
+    const box = el("div", "cmdbox");
+    box.append(el("b", "", s.action === "run_command" ? "Comando: " : "Ferramenta: "), s.target || "");
+    body.append(box);
+  }
+  const out = s.output ?? s.observation ?? "";
+  if (out) body.append(el("pre", s.ok ? "" : "result-bad", out));
+  d.append(body);
+  return d;
+}
+
+function renderSteps(c, t) {
+  const box = $(".steps", c), list = $(".steplist", c);
+  let steps = t.steps || [];
+  if (!steps.length) { // tarefas antigas: só o resumo de uma linha
+    steps = (t.log || []).filter((l) => !l.startsWith("OBJETIVO: ")).map((l, i) => {
+      const m = l.replace(/^\d+\.\s*/, "").split(" ");
+      return { n: i + 1, action: m[0], target: m.slice(1).join(" ").replace(" ✖", ""), ok: !l.endsWith("✖") };
+    });
+  }
+  if (list.childElementCount !== steps.length) {
+    list.textContent = "";
+    for (const s of steps) list.append(stepBlock(s));
+  }
+  $(".nsteps", c).textContent = steps.length;
+  box.hidden = steps.length === 0;
+  if (c._stepsStatus !== t.status) { box.open = t.status === "trabalhando"; c._stepsStatus = t.status; }
 }
 
 function upsertTask(t) {
@@ -409,14 +449,19 @@ function bind() {
     if (!c) return;
     const live = $(".live", c);
     if (event.kind === "thinking") live.textContent = `passo ${event.n}: pensando…`;
-    else if (event.kind === "tokens") live.textContent = `passo ${event.n}: gerando… ~${event.text} tokens`;
+    else if (event.kind === "tokens") {
+      const act = event.action ? ` → ${ACTION_NAMES[event.action] || event.action}` : "";
+      live.textContent = `passo ${event.n}${act} · ~${event.text} tokens` + (event.thought ? `\n💭 ${event.thought}` : "");
+    }
     else if (event.kind === "gates") live.textContent = "rodando os testes…";
     else if (event.kind === "step" && event.step) {
       const s = event.step;
       live.textContent = `${s.ok ? "✓" : "✖"} ${s.action} ${s.target || ""}`;
-      const ol = $(".steps ol", c);
-      ol.append(el("li", "", `${s.action} ${s.target || ""}${s.ok ? "" : " ✖"}`));
-      $(".steps", c).hidden = false;
+      const box = $(".steps", c), list = $(".steplist", c);
+      list.append(stepBlock(s));
+      $(".nsteps", c).textContent = list.childElementCount;
+      box.hidden = false;
+      box.open = true;
     }
   });
   on("gates", (rs) => {

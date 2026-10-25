@@ -85,13 +85,16 @@ const ok = (msg) => console.log(`✓ ${++n}. ${msg}`);
   await page.evaluate(() => {
     window.__sawTokens = false;
     new MutationObserver(() => {
-      if ([...document.querySelectorAll(".live")].some((e) => e.textContent.includes("gerando"))) window.__sawTokens = true;
+      const lives = [...document.querySelectorAll(".live")].map((e) => e.textContent);
+      if (lives.some((t) => t.includes("tokens"))) window.__sawTokens = true;
+      if (lives.some((t) => t.includes("💭"))) window.__sawThought = true;
     }).observe(document.body, { subtree: true, childList: true, characterData: true });
   });
   await send(goal);
   await status(goal, "aplicada");
-  if (!(await page.evaluate(() => window.__sawTokens))) throw new Error("não mostrou 'gerando… N tokens'");
-  ok("mostra 'gerando… N tokens' durante a resposta");
+  if (!(await page.evaluate(() => window.__sawTokens))) throw new Error("não mostrou o progresso em tokens");
+  if (!(await page.evaluate(() => window.__sawThought))) throw new Error("não mostrou o pensamento da IA em tempo real");
+  ok("mostra em tempo real o progresso e o que a IA está pensando");
   if (!calc().includes("// Add soma")) throw new Error("comentário não aplicado");
   await shot("aplicada");
   ok("pedido vira tarefa aplicada (arquivo mudou)");
@@ -105,8 +108,8 @@ const ok = (msg) => console.log(`✓ ${++n}. ${msg}`);
   ok("clicar no arquivo mostra o conteúdo; Esc fecha");
 
   // Passos e mudanças
-  await card(goal).locator(".steps summary").click();
-  await card(goal).locator(".steps li", { hasText: "edit_file" }).waitFor();
+  await card(goal).locator(".steps > summary").click();
+  await card(goal).locator(".steps .step", { hasText: "edit_file" }).waitFor();
   await card(goal).locator(".diff summary").click();
   await card(goal).locator(".diff .add", { hasText: "// Add soma" }).waitFor();
   ok("'passos' e 'mudanças' abrem");
@@ -122,8 +125,12 @@ const ok = (msg) => console.log(`✓ ${++n}. ${msg}`);
   await send(inst);
   await status(inst, "sem mudanças");
   if (!dialogs.some((d) => d.includes("echo instalado-ok"))) throw new Error("não pediu aprovação do comando");
-  await card(inst).locator(".steps summary").click();
-  await card(inst).locator(".steps li", { hasText: "run_command" }).waitFor();
+  await card(inst).locator(".steps > summary").click();
+  await card(inst).locator(".steps .step", { hasText: "run_command" }).waitFor();
+  await card(inst).locator(".steps .step", { hasText: "run_command" }).locator("summary").click();
+  await card(inst).locator(".cmdbox", { hasText: "echo instalado-ok" }).waitFor();
+  await card(inst).locator(".step pre", { hasText: "instalado-ok" }).waitFor();
+  await shot("etapas");
   ok("comando pede aprovação e roda");
 
   // ✕ apaga a tarefa

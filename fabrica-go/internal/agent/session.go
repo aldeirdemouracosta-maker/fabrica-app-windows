@@ -72,10 +72,28 @@ type Step struct {
 }
 
 type Event struct {
-	Kind string `json:"kind"` // thinking | step | gates | info
-	Step *Step  `json:"step,omitempty"`
-	Text string `json:"text,omitempty"`
-	N    int    `json:"n,omitempty"`
+	Kind    string `json:"kind"` // thinking | tokens | step | gates
+	Step    *Step  `json:"step,omitempty"`
+	Text    string `json:"text,omitempty"`
+	N       int    `json:"n,omitempty"`
+	Thought string `json:"thought,omitempty"` // o que a IA está pensando, enquanto escreve
+	Action  string `json:"action,omitempty"`  // a ação que ela está escolhendo
+}
+
+var (
+	liveThought = regexp.MustCompile(`"thought"\s*:\s*"((?:[^"\\]|\\.)*)`)
+	liveAction  = regexp.MustCompile(`"action"\s*:\s*"([a-z_]+)"`)
+)
+
+// partial lê o pensamento e a ação de um JSON ainda incompleto (streaming).
+func partial(raw string) (thought, action string) {
+	if m := liveThought.FindStringSubmatch(raw); m != nil {
+		thought = strings.NewReplacer(`\"`, `"`, `\n`, " ", `\\`, `\`).Replace(m[1])
+	}
+	if m := liveAction.FindStringSubmatch(raw); m != nil {
+		action = m[1]
+	}
+	return
 }
 
 type Result struct {
@@ -128,10 +146,13 @@ func (s *Session) Run(ctx context.Context, goal string) Result {
 		n := len(s.steps) + 1
 		s.emit(Event{Kind: "thinking", N: n})
 		pieces := 0
-		raw, err := s.Chat(ctx, s.messages(goal, ws), Schema(), func(string) {
-			// cada pedaço do streaming ≈ 1 token; avisa a tela a cada 20
-			if pieces++; pieces%20 == 0 {
-				s.emit(Event{Kind: "tokens", N: n, Text: fmt.Sprint(pieces)})
+		var sofar strings.Builder
+		raw, err := s.Chat(ctx, s.messages(goal, ws), Schema(), func(piece string) {
+			// cada pedaço do streaming ≈ 1 token; a cada 8 mostra o que a IA está pensando
+			sofar.WriteString(piece)
+			if pieces++; pieces%8 == 0 {
+				th, act := partial(sofar.String())
+				s.emit(Event{Kind: "tokens", N: n, Text: fmt.Sprint(pieces), Thought: th, Action: act})
 			}
 		})
 		if err != nil {

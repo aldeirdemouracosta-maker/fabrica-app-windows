@@ -50,7 +50,7 @@ button.small { padding: 3px 9px; font-size: 12px; }
 .chip-status.falhou { color: var(--bad); }
 .del { opacity: .45; border: 0; }
 .task:hover .del { opacity: 1; }
-.live { font-size: 12px; margin-top: 4px; min-height: 0; }
+.live { font-size: 12px; margin-top: 4px; min-height: 0; white-space: pre-wrap; }
 .live:empty, .summary:empty, .actions:empty { display: none; }
 .summary { margin-top: 6px; white-space: pre-wrap; }
 .actions { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
@@ -96,4 +96,17 @@ pre { background: #070c10; border: 1px solid var(--line); border-radius: 8px; pa
 .recent .menu-item small { display: block; color: var(--muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .recent.current .menu-item { color: var(--accent); }
 .menu-note { font-size: 11px; margin: 6px 8px 2px; }
+.steplist { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.step { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; margin: 0; }
+.step > summary { color: var(--text); font-size: 13px; list-style: none; display: flex; gap: 8px; align-items: baseline; }
+.step > summary::-webkit-details-marker { display: none; }
+.step .mark { font-weight: 700; } .step .mark.ok { color: var(--ok); } .step .mark.bad { color: var(--bad); }
+.step code { font: 11px Consolas, "Cascadia Mono", monospace; color: var(--muted); margin-left: auto; }
+.step .target { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 60%; }
+.stepbody { margin-top: 6px; font-size: 12px; }
+.stepbody .thought { color: var(--muted); margin-bottom: 6px; }
+.cmdbox { border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; margin-bottom: 6px; font: 12px Consolas, monospace; white-space: pre-wrap; word-break: break-all; }
+.cmdbox b { color: var(--muted); font-weight: 400; }
+.stepbody pre { margin: 0; max-height: 260px; }
+.result-ok { color: var(--ok); } .result-bad { color: var(--bad); }
 [hidden] { display: none !important; }
