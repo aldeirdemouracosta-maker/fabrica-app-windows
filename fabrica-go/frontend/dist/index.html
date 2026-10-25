@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fábrica</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="bar">
+  <button id="project" class="project" title="Trocar de projeto">
+    <span class="dot" id="aidot"></span><span id="projname">Abrir projeto…</span>
+  </button>
+  <span id="working" class="working" hidden>trabalhando…</span>
+  <div class="spacer"></div>
+  <button id="tasksbtn" class="ghost" title="Tarefas anteriores">Tarefas <span id="taskcount" class="count" hidden></span></button>
+  <button id="settingsbtn" class="ghost" title="Ajustes">Ajustes</button>
+</header>
+
+<div id="warning" class="warning" hidden></div>
+
+<main id="feed" class="feed">
+  <section id="welcome" class="welcome">
+    <h1>O que vamos fazer?</h1>
+    <p>Escreva como falaria com uma pessoa. A IA lê o projeto, faz a mudança, roda os testes e aplica sozinha. Se não gostar, é só escrever <b>desfaz</b>.</p>
+    <div class="chips">
+      <button class="chip">adicione testes para as funções principais</button>
+      <button class="chip">corrija os testes</button>
+      <button class="chip">o que este projeto faz?</button>
+      <button class="chip">decompile a função main do binário (Ghidra)</button>
+    </div>
+  </section>
+</main>
+
+<footer class="composer">
+  <textarea id="input" rows="1" placeholder="Peça algo… (Enter envia, Shift+Enter quebra linha)"></textarea>
+  <button id="send" class="primary">Enviar</button>
+</footer>
+
+<aside id="drawer" class="drawer" hidden>
+  <div class="drawer-head">
+    <h2>Tarefas</h2>
+    <button id="clearbtn" class="ghost small" title="Apaga as concluídas, desfeitas e canceladas">Limpar encerradas</button>
+    <button class="ghost small close" data-close="drawer">✕</button>
+  </div>
+  <div id="tasklist" class="tasklist"></div>
+</aside>
+
+<div id="settings" class="modal" hidden>
+  <form id="settingsform" class="panel">
+    <div class="drawer-head"><h2>Ajustes</h2><button type="button" class="ghost small close" data-close="settings">✕</button></div>
+
+    <h3>IA</h3>
+    <label>Endereço do servidor <input name="base_url" placeholder="http://localhost:8080/v1"></label>
+    <label>Modelo <input name="model" placeholder="auto"></label>
+    <div class="row"><button type="button" id="checkai" class="ghost small">Testar conexão</button><span id="checkres" class="muted"></span></div>
+
+    <h3>Autonomia</h3>
+    <label class="radio"><input type="radio" name="level" value="automatico"> <b>Automático</b> — aplica sozinho quando os testes passam (desfazer volta atrás)</label>
+    <label class="radio"><input type="radio" name="level" value="sugerir"> <b>Sugerir</b> — mostra a mudança e espera você aprovar</label>
+    <label class="check"><input type="checkbox" name="green_mode"> Trabalhar até os testes passarem</label>
+    <label class="check"><input type="checkbox" name="auto_fix_gates"> Se os testes quebrarem, corrigir sozinho</label>
+    <label class="check"><input type="checkbox" name="on_open_init"> Ao abrir um projeto novo, escrever o AGENTS.md</label>
+    <label>Limite de passos por tarefa <input name="max_steps" type="number" min="5" max="60"></label>
+
+    <h3>Pastas fora do projeto</h3>
+    <p class="muted">A IA pergunta uma vez antes de usar outra pasta. Permitidas:</p>
+    <div id="dirs" class="dirs"></div>
+
+    <h3>Ghidra (ReVa)</h3>
+    <p class="muted">No Ghidra 12+, instale o ReVa, abra um projeto e mude a porta do ReVa para 8090 (Edit → Tool Options → ReVa), porque o llama-server usa a 8080.</p>
+    <label class="check"><input type="checkbox" name="reva_enabled"> Conectar ao ReVa</label>
+    <label>Endereço do ReVa <input name="reva_url" placeholder="http://localhost:8090/mcp/message"></label>
+    <div id="mcpstatus" class="muted"></div>
+
+    <div class="row end"><button type="submit" class="primary">Salvar</button></div>
+  </form>
+</div>
+
+<template id="taskcard">
+  <article class="task">
+    <div class="task-head">
+      <span class="chip-status"></span>
+      <span class="goal"></span>
+      <button class="del ghost small" title="Apagar tarefa">✕</button>
+    </div>
+    <div class="live muted"></div>
+    <div class="summary"></div>
+    <div class="actions"></div>
+    <details class="steps"><summary>passos</summary><ol></ol></details>
+    <details class="diff" hidden><summary>mudanças</summary><pre></pre></details>
+  </article>
+</template>
+
+<script src="app.js"></script>
+</body>
+</html>

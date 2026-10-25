@@ -1,3 +1,8 @@
 /build/
 *.exe
 /fabrica-cli
+
+# a .gitignore da raiz ignora config/ e workspace/ (dados do app Python); aqui são pacotes Go
+!internal/config/
+!internal/workspace/
+!frontend/dist/

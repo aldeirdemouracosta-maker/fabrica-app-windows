@@ -1,0 +1,308 @@
+"use strict";
+// Tela do Fábrica: uma conversa só. Pedidos viram cartões de tarefa que se
+// atualizam sozinhos; os botões aparecem só quando fazem sentido.
+
+const api = () => window.go.main.App;
+const $ = (s, el = document) => el.querySelector(s);
+const feed = $("#feed"), input = $("#input");
+
+const cards = new Map();      // id -> cartão no feed (tarefas desta sessão)
+let tasks = [];               // última lista (para a gaveta)
+let config = null;
+let chatEl = null;            // resposta de chat sendo escrita
+
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text != null) e.textContent = text;
+  return e;
+}
+
+function scrollEnd() { feed.scrollTop = feed.scrollHeight; }
+
+function say(cls, text) {
+  $("#welcome").hidden = true;
+  const m = el("div", "msg " + cls, text);
+  feed.append(m);
+  scrollEnd();
+  return m;
+}
+
+// ---------- estado ----------
+
+async function refresh() {
+  const st = await api().State();
+  config = st.config;
+  tasks = st.tasks || [];
+  renderStatus(st.status);
+  renderDrawer();
+  for (const t of tasks) if (cards.has(t.id)) fillCard(cards.get(t.id), t);
+}
+
+function renderStatus(s) {
+  const name = s.project ? s.project.split(/[\\/]/).filter(Boolean).pop() : "Abrir projeto…";
+  $("#projname").textContent = name;
+  $("#project").title = s.project || "Abrir projeto";
+  $("#working").hidden = !s.working;
+  const w = $("#warning");
+  w.hidden = !s.warning;
+  w.textContent = s.warning ? "⚠ " + s.warning : "";
+}
+
+async function checkAI() {
+  const r = await api().CheckAI();
+  const d = $("#aidot");
+  d.className = "dot " + (r.ok ? "ok" : "bad");
+  d.title = r.message;
+  return r;
+}
+
+// ---------- cartões de tarefa ----------
+
+const slug = (s) => (s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/\s+/g, "-");
+
+function makeCard(t) {
+  const c = $("#taskcard").content.firstElementChild.cloneNode(true);
+  c.dataset.id = t.id;
+  $(".del", c).onclick = () => removeTask(t.id);
+  fillCard(c, t);
+  return c;
+}
+
+function button(label, cls, fn) {
+  const b = el("button", cls, label);
+  b.onclick = fn;
+  return b;
+}
+
+function colorDiff(pre, diff) {
+  pre.textContent = "";
+  for (const line of (diff || "").split("\n")) {
+    const span = el("span", line.startsWith("+") && !line.startsWith("+++") ? "add"
+      : line.startsWith("-") && !line.startsWith("---") ? "rem" : line.startsWith("@@") ? "hunk" : "", line + "\n");
+    pre.append(span);
+  }
+}
+
+function fillCard(c, t) {
+  c._task = t;
+  $(".goal", c).textContent = t.goal;
+  const chip = $(".chip-status", c);
+  chip.textContent = t.status;
+  chip.className = "chip-status " + slug(t.status);
+  $(".del", c).hidden = t.status === "trabalhando";
+  let summary = t.summary || "";
+  if (t.status === "aplicada") summary = `${summary}\n✓ ${t.files.length} arquivo(s) alterado(s) • testes ${t.gates}`.trim();
+  $(".summary", c).textContent = summary;
+  if (t.status !== "trabalhando") $(".live", c).textContent = "";
+  const ol = $(".steps ol", c);
+  const steps = (t.log || []).filter((l) => !l.startsWith("OBJETIVO: "));
+  if (steps.length !== ol.children.length) {
+    ol.textContent = "";
+    for (const s of steps) ol.append(el("li", "", s.replace(/^\d+\.\s*/, "")));
+  }
+  $(".steps", c).hidden = steps.length === 0;
+  const diff = $(".diff", c);
+  diff.hidden = !t.diff;
+  if (t.diff && diff._diff !== t.diff) { colorDiff($("pre", diff), t.diff); diff._diff = t.diff; }
+  if (t.status === "para revisar") diff.open = true;
+
+  const a = $(".actions", c);
+  a.textContent = "";
+  const act = async (fn) => { const err = await fn(); if (err) say("notice error", err); refresh(); };
+  switch (t.status) {
+    case "trabalhando":
+      a.append(button("Parar", "ghost small", () => api().Cancel()));
+      break;
+    case "na fila":
+      break;
+    case "para revisar":
+      a.append(button("Aplicar", "primary", () => act(() => api().ApplyTask(t.id))),
+               button("Descartar", "ghost", () => act(() => api().DiscardTask(t.id))));
+      break;
+    case "aplicada":
+      a.append(button("Desfazer", "ghost small", () => act(() => api().UndoTask(t.id))));
+      break;
+    case "falhou":
+    case "cancelada":
+      a.append(button("Tentar de novo", "ghost small", () => submit(t.goal)));
+      break;
+  }
+}
+
+function upsertTask(t) {
+  const i = tasks.findIndex((x) => x.id === t.id);
+  if (i >= 0) tasks[i] = t; else tasks.unshift(t);
+  let c = cards.get(t.id);
+  if (!c) {
+    $("#welcome").hidden = true;
+    c = makeCard(t);
+    cards.set(t.id, c);
+    feed.append(c);
+    scrollEnd();
+  } else {
+    fillCard(c, t);
+  }
+  renderDrawer();
+}
+
+async function removeTask(id) {
+  const err = await api().DeleteTask(id);
+  if (err) return say("notice error", err);
+  cards.get(id)?.remove();
+  cards.delete(id);
+  refresh();
+}
+
+function renderDrawer() {
+  const active = tasks.filter((t) => ["na fila", "trabalhando", "para revisar", "falhou"].includes(t.status));
+  const cnt = $("#taskcount");
+  cnt.hidden = active.length === 0;
+  cnt.textContent = active.length;
+  if ($("#drawer").hidden) return;
+  const list = $("#tasklist");
+  list.textContent = "";
+  if (!tasks.length) list.append(el("div", "empty", "Nenhuma tarefa. Tudo limpo."));
+  for (const t of tasks) list.append(makeCard(t));
+}
+
+// ---------- enviar ----------
+
+async function submit(text) {
+  text = (text ?? input.value).trim();
+  if (!text) return;
+  input.value = "";
+  autosize();
+  say("user", text);
+  const r = await api().Send(text);
+  if (r.error) {
+    if (r.error.includes("abra um projeto")) {
+      say("notice", "Primeiro escolha a pasta do projeto.");
+      return pickProject();
+    }
+    return say("notice error", r.error);
+  }
+  if (r.kind === "chat") { chatEl = say("ai", ""); chatEl.classList.add("muted"); chatEl.textContent = "…"; }
+  else if (r.kind === "undo") say("notice", "Desfeito.");
+  else if (r.kind === "apply") say("notice", "Aplicado.");
+  else if (r.kind === "reject") say("notice", "Descartado.");
+}
+
+async function pickProject() {
+  const err = await api().PickProject();
+  if (err) say("notice error", err);
+  for (const c of cards.values()) c.remove();
+  cards.clear();
+  refresh();
+}
+
+function autosize() { input.style.height = "auto"; input.style.height = Math.min(input.scrollHeight, 180) + "px"; }
+
+// ---------- ajustes ----------
+
+function reva(cfg) {
+  cfg.mcp = cfg.mcp || [];
+  let r = cfg.mcp.find((m) => m.name === "ReVa");
+  if (!r) { r = { name: "ReVa", url: "http://localhost:8090/mcp/message", enabled: false }; cfg.mcp.push(r); }
+  return r;
+}
+
+function openSettings() {
+  const f = $("#settingsform"), c = config;
+  f.base_url.value = c.base_url; f.model.value = c.model;
+  f.level.value = c.level;
+  f.green_mode.checked = c.green_mode; f.auto_fix_gates.checked = c.auto_fix_gates;
+  f.on_open_init.checked = c.on_open_init; f.max_steps.value = c.max_steps;
+  const r = reva(c);
+  f.reva_enabled.checked = r.enabled; f.reva_url.value = r.url;
+  const dirs = $("#dirs"); dirs.textContent = "";
+  (c.allowed_dirs || []).forEach((d, i) => {
+    const row = el("div", "dir"); row.append(el("span", "", d));
+    row.append(button("remover", "ghost small", () => { c.allowed_dirs.splice(i, 1); openSettings(); }));
+    dirs.append(row);
+  });
+  if (!(c.allowed_dirs || []).length) dirs.append(el("div", "muted", "nenhuma"));
+  api().State().then((st) => {
+    $("#mcpstatus").textContent = (st.status.mcp || []).map((m) =>
+      `${m.name}: ${m.connected ? `conectado (${m.tools} ferramentas)` : m.error || "desligado"}`).join("\n");
+  });
+  $("#checkres").textContent = "";
+  $("#settings").hidden = false;
+}
+
+async function saveSettings(ev) {
+  ev.preventDefault();
+  const f = ev.target, c = structuredClone(config);
+  c.base_url = f.base_url.value.trim(); c.model = f.model.value.trim() || "auto";
+  c.level = f.level.value; c.green_mode = f.green_mode.checked; c.auto_fix_gates = f.auto_fix_gates.checked;
+  c.on_open_init = f.on_open_init.checked; c.max_steps = parseInt(f.max_steps.value, 10) || 25;
+  c.allowed_dirs = config.allowed_dirs;
+  const r = reva(c); r.enabled = f.reva_enabled.checked; r.url = f.reva_url.value.trim();
+  const err = await api().SaveConfig(c);
+  if (err) return say("notice error", err);
+  $("#settings").hidden = true;
+  await refresh();
+  checkAI();
+}
+
+// ---------- ligações ----------
+
+function bind() {
+  $("#send").onclick = () => submit();
+  input.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); submit(); } });
+  input.addEventListener("input", autosize);
+  for (const c of document.querySelectorAll(".chip")) c.onclick = () => submit(c.textContent);
+  $("#project").onclick = pickProject;
+  $("#tasksbtn").onclick = () => { $("#drawer").hidden = !$("#drawer").hidden; renderDrawer(); };
+  $("#clearbtn").onclick = async () => {
+    const n = await api().ClearFinished();
+    for (const [id, c] of cards) if (!["na fila", "trabalhando", "para revisar", "falhou"].includes(c._task?.status)) { c.remove(); cards.delete(id); }
+    say("notice", `${n} tarefa(s) encerrada(s) apagada(s).`);
+    refresh();
+  };
+  $("#settingsbtn").onclick = openSettings;
+  $("#settingsform").onsubmit = saveSettings;
+  $("#checkai").onclick = async () => { const r = await checkAI(); $("#checkres").textContent = r.message; };
+  for (const b of document.querySelectorAll("[data-close]")) b.onclick = () => { $("#" + b.dataset.close).hidden = true; };
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") { $("#settings").hidden = true; $("#drawer").hidden = true; } });
+
+  const on = window.runtime.EventsOn;
+  on("task", upsertTask);
+  on("tasks", refresh);
+  on("status", (s) => renderStatus(s));
+  on("notice", (m) => say("notice", m));
+  on("chat", (piece) => {
+    if (!chatEl) chatEl = say("ai", "");
+    if (chatEl.classList.contains("muted")) { chatEl.classList.remove("muted"); chatEl.textContent = ""; }
+    chatEl.textContent += piece;
+    scrollEnd();
+  });
+  on("chat_done", (r) => { if (r && r.error) { (chatEl || say("ai", "")).textContent = "✖ " + r.error; chatEl?.classList.add("error"); } chatEl = null; });
+  on("step", ({ task, event }) => {
+    const c = cards.get(task);
+    if (!c) return;
+    const live = $(".live", c);
+    if (event.kind === "thinking") live.textContent = `passo ${event.n}: pensando…`;
+    else if (event.kind === "gates") live.textContent = "rodando os testes…";
+    else if (event.kind === "step" && event.step) {
+      const s = event.step;
+      live.textContent = `${s.ok ? "✓" : "✖"} ${s.action} ${s.target || ""}`;
+      const ol = $(".steps ol", c);
+      ol.append(el("li", "", `${s.action} ${s.target || ""}${s.ok ? "" : " ✖"}`));
+      $(".steps", c).hidden = false;
+    }
+  });
+  on("gates", (rs) => {
+    if (!rs || !rs.length) return say("notice", "Nenhum teste ou compilação encontrado neste projeto.");
+    const bad = rs.filter((r) => r.status !== "PASS");
+    say("notice", bad.length ? `Testes: ✖ ${bad.map((r) => r.name).join(", ")} falharam.` : `Testes: ✓ ${rs.length} verdes.`);
+  });
+  on("files_changed", () => {});
+}
+
+window.addEventListener("DOMContentLoaded", async () => {
+  bind();
+  await refresh();
+  checkAI();
+  input.focus();
+});

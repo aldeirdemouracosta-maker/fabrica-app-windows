@@ -1,0 +1,146 @@
+// Package config guarda as configurações do Fábrica num JSON na pasta do usuário.
+package config
+
+import (
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"sync"
+)
+
+// MCPServer é um servidor MCP (ex.: ReVa dentro do Ghidra).
+// Use URL para HTTP ("streamable") ou Command/Args para stdio.
+type MCPServer struct {
+	Name    string   `json:"name"`
+	URL     string   `json:"url,omitempty"`
+	Command string   `json:"command,omitempty"`
+	Args    []string `json:"args,omitempty"`
+	Enabled bool     `json:"enabled"`
+}
+
+type Config struct {
+	// IA (servidor OpenAI-compatível: llama-server, LM Studio, Ollama em /v1).
+	BaseURL     string  `json:"base_url"`
+	Model       string  `json:"model"` // "auto" = primeiro modelo de GET /models
+	APIKey      string  `json:"api_key,omitempty"`
+	ContextSize int     `json:"context_size"`
+	MaxTokens   int     `json:"max_tokens"`
+	Temperature float64 `json:"temperature"`
+	TimeoutSec  int     `json:"timeout_sec"`
+
+	// Automação.
+	Level       string `json:"level"` // "automatico" | "sugerir"
+	MaxSteps    int    `json:"max_steps"`
+	GreenMode   bool   `json:"green_mode"`
+	OnOpenInit  bool   `json:"on_open_init"`
+	AutoFixGate bool   `json:"auto_fix_gates"`
+
+	// Pastas fora do projeto que você já permitiu (caminho absoluto).
+	AllowedDirs []string `json:"allowed_dirs"`
+
+	MCP []MCPServer `json:"mcp"`
+
+	LastProject string `json:"last_project,omitempty"`
+}
+
+func Default() Config {
+	return Config{
+		BaseURL:     "http://localhost:8080/v1",
+		Model:       "auto",
+		ContextSize: 8192,
+		MaxTokens:   2048,
+		Temperature: 0.2,
+		TimeoutSec:  600,
+		Level:       "automatico",
+		MaxSteps:    25,
+		GreenMode:   true,
+		OnOpenInit:  true,
+		AutoFixGate: true,
+		MCP: []MCPServer{{
+			Name: "ReVa", URL: "http://localhost:8090/mcp/message", Enabled: false,
+		}},
+	}
+}
+
+// Dir é a pasta de dados: FABRICA_HOME ou %APPDATA%\Fabrica / ~/.config/fabrica.
+func Dir() string {
+	if d := os.Getenv("FABRICA_HOME"); d != "" {
+		return d
+	}
+	base, err := os.UserConfigDir()
+	if err != nil {
+		base = "."
+	}
+	return filepath.Join(base, "Fabrica")
+}
+
+type Store struct {
+	path string
+	mu   sync.Mutex
+}
+
+func NewStore(dir string) *Store { return &Store{path: filepath.Join(dir, "config.json")} }
+
+func (s *Store) Load() Config {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	cfg := Default()
+	data, err := os.ReadFile(s.path)
+	if err == nil {
+		_ = json.Unmarshal(data, &cfg)
+	}
+	return Normalize(cfg)
+}
+
+func (s *Store) Save(cfg Config) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	cfg = Normalize(cfg)
+	if err := os.MkdirAll(filepath.Dir(s.path), 0o755); err != nil {
+		return err
+	}
+	data, err := json.MarshalIndent(cfg, "", "  ")
+	if err != nil {
+		return err
+	}
+	tmp := s.path + ".tmp"
+	if err := os.WriteFile(tmp, data, 0o644); err != nil {
+		return err
+	}
+	return os.Rename(tmp, s.path)
+}
+
+// Normalize corrige valores fora do intervalo.
+func Normalize(c Config) Config {
+	d := Default()
+	if c.BaseURL == "" {
+		c.BaseURL = d.BaseURL
+	}
+	if c.Model == "" {
+		c.Model = "auto"
+	}
+	if c.Level != "automatico" && c.Level != "sugerir" {
+		c.Level = "automatico"
+	}
+	c.MaxSteps = clamp(c.MaxSteps, 5, 60, d.MaxSteps)
+	c.ContextSize = clamp(c.ContextSize, 2048, 262144, d.ContextSize)
+	c.MaxTokens = clamp(c.MaxTokens, 256, 32768, d.MaxTokens)
+	c.TimeoutSec = clamp(c.TimeoutSec, 10, 3600, d.TimeoutSec)
+	return c
+}
+
+func clamp(v, lo, hi, def int) int {
+	if v == 0 {
+		return def
+	}
+	if v < lo {
+		return lo
+	}
+	if v > hi {
+		return hi
+	}
+	return v
+}
+
+var ErrNoProject = errors.New("abra um projeto primeiro")
