@@ -617,3 +617,27 @@ func TestRepeatedActionWarnsInsteadOfFailing(t *testing.T) {
 		t.Fatal("o modelo não foi avisado da repetição")
 	}
 }
+
+func TestZipOnlyProjectIsUnpackedOnOpen(t *testing.T) {
+	e, _, _, _ := setup(t, addSub)
+	proj := t.TempDir()
+	writeZip(t, filepath.Join(proj, "jogo.zip"), map[string]string{"jogo/main.py": "print('oi')\n", "jogo/README.md": "# jogo\n"})
+	os.WriteFile(filepath.Join(proj, "LEIA.txt"), []byte("notas"), 0o644)
+	if err := e.OpenProject(proj); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := os.ReadFile(filepath.Join(proj, "main.py")); err != nil || string(b) != "print('oi')\n" {
+		t.Fatalf("não descompactou: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(proj, "jogo.zip")); err != nil {
+		t.Fatal("o .zip deveria continuar na pasta")
+	}
+	// com código já presente, nada é descompactado
+	other := t.TempDir()
+	os.WriteFile(filepath.Join(other, "app.py"), []byte("x = 1\n"), 0o644)
+	writeZip(t, filepath.Join(other, "backup.zip"), map[string]string{"velho.py": "y = 2\n"})
+	e.OpenProject(other)
+	if _, err := os.Stat(filepath.Join(other, "velho.py")); err == nil {
+		t.Fatal("não deveria descompactar quando o projeto já tem código")
+	}
+}

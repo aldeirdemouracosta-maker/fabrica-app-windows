@@ -610,10 +610,11 @@ Ações:
 - run_gates {}: roda compilação e testes numa cópia com suas edições
 - run_command {command}: roda um comando no projeto real (ex.: pip install -r requirements.txt) — o usuário aprova antes; para editar código use edit_file
 - mcp_call {tool, args}: chama uma ferramenta externa (lista abaixo, quando houver)
-- use_skill {skill}: lê as instruções de uma skill da lista SKILLS (faça isso quando uma skill combinar com o pedido)
+- use_skill {skill}: lê as instruções de uma skill da lista SKILLS, só quando o pedido for exatamente o trabalho dela (ex.: escrever-testes só se pedirem testes). Na dúvida, não use; uma skill nunca é motivo para desistir do pedido
 - finish {summary}: termina, com um resumo curto em português
 
 Regras: leia antes de editar; mudanças mínimas; não remova nem enfraqueça testes; responda em português.
+Antes de dizer que o projeto não tem código, rode list_files "." e olhe dentro das subpastas e dos .zip. Não termine sem fazer o que foi pedido só porque faltam testes: se não houver testes, trabalhe no código mesmo.
 `)
 	if green {
 		sb.WriteString("MODO VERDE: só termine quando run_gates passar.\n")

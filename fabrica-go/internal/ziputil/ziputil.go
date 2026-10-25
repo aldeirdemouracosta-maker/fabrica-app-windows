@@ -39,6 +39,10 @@ func safeName(name string) (string, error) {
 // pasta do projeto. Se o ZIP tem uma única pasta de topo, ela vira o projeto.
 // Recusa caminhos perigosos, links simbólicos e ZIPs gigantes.
 func Extract(zipPath, destParent string) (string, error) {
+	return extract(zipPath, destParent, "")
+}
+
+func extract(zipPath, destParent, into string) (string, error) {
 	r, err := zip.OpenReader(zipPath)
 	if err != nil {
 		return "", fmt.Errorf("não consegui abrir o ZIP: %w", err)
@@ -81,6 +85,9 @@ func Extract(zipPath, destParent string) (string, error) {
 			}
 		}
 	}
+	if into != "" {
+		return into, extractTo(r, strip, into, true)
+	}
 	base := strings.TrimSuffix(filepath.Base(zipPath), filepath.Ext(zipPath))
 	if strip != "" {
 		base = strings.TrimSuffix(strip, "/")
@@ -89,12 +96,21 @@ func Extract(zipPath, destParent string) (string, error) {
 	if err := os.MkdirAll(dest, 0o755); err != nil {
 		return "", err
 	}
-	ok := false
-	defer func() {
-		if !ok {
-			os.RemoveAll(dest)
-		}
-	}()
+	if err := extractTo(r, strip, dest, false); err != nil {
+		os.RemoveAll(dest)
+		return "", err
+	}
+	return dest, nil
+}
+
+// ExtractInto descompacta o ZIP dentro de uma pasta que já existe (a do projeto),
+// tirando a pasta única do topo, sem sobrescrever arquivos que já estão lá.
+func ExtractInto(zipPath, dir string) error {
+	_, err := extract(zipPath, "", dir)
+	return err
+}
+
+func extractTo(r *zip.ReadCloser, strip, dest string, keep bool) error {
 	for _, f := range r.File {
 		name, _ := safeName(f.Name)
 		if f.Mode()&os.ModeSymlink != 0 || strings.HasPrefix(name, "__MACOSX") || name == "." {
@@ -106,20 +122,22 @@ func Extract(zipPath, destParent string) (string, error) {
 		}
 		target := filepath.Join(dest, filepath.FromSlash(name))
 		if rel, err := filepath.Rel(dest, target); err != nil || strings.HasPrefix(rel, "..") {
-			return "", fmt.Errorf("caminho perigoso no ZIP: %s", f.Name)
+			return fmt.Errorf("caminho perigoso no ZIP: %s", f.Name)
 		}
 		if f.FileInfo().IsDir() {
 			if err := os.MkdirAll(target, 0o755); err != nil {
-				return "", err
+				return err
 			}
 			continue
 		}
+		if _, err := os.Lstat(target); keep && err == nil {
+			continue // já existe: não sobrescreve
+		}
 		if err := writeEntry(f, target); err != nil {
-			return "", err
+			return err
 		}
 	}
-	ok = true
-	return dest, nil
+	return nil
 }
 
 func writeEntry(f *zip.File, target string) error {

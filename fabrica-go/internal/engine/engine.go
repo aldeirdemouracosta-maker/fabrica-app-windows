@@ -150,6 +150,7 @@ func (e *Engine) OpenProject(path string) error {
 	cfg = e.cfg
 	e.mu.Unlock()
 	_ = e.store.Save(cfg)
+	e.unpackLonelyZips(ws.Root)
 	e.ui.Emit("status", e.Status())
 	if cfg.OnOpenInit && !fileExists(filepath.Join(ws.Root, "AGENTS.md")) {
 		go func() {

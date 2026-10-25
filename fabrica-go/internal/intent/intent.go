@@ -59,6 +59,8 @@ var objectiveVerbs = []string{
 	"decompil", "desmont", "investig", "explor", "descubr", "analis", "list", "encontr", "procur",
 }
 
+var continueVerbs = []string{"prossig", "prosseg", "continu", "siga", "segu", "manda", "vai", "bora", "execut", "faca", "faz"}
+
 type Intent struct {
 	Kind string
 	Text string
@@ -88,6 +90,15 @@ func Detect(text string) Intent {
 	}
 	if len(words) >= 2 && words[0] == "favor" {
 		words = words[1:]
+	}
+	// "prosseguir", "continue", "pode seguir", "manda ver": continua o trabalho
+	// anterior (a tarefa recebe a conversa recente como contexto)
+	if len(words) >= 1 && len(words) <= 4 {
+		for _, v := range continueVerbs {
+			if strings.HasPrefix(words[0], v) {
+				return Intent{Objective, raw}
+			}
+		}
 	}
 	if len(words) >= 3 {
 		for _, v := range objectiveVerbs {
