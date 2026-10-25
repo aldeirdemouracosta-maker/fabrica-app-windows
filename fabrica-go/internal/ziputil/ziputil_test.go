@@ -77,7 +77,11 @@ func TestListAndRead(t *testing.T) {
 	if _, err := Read(z, "tatu/img.bin"); err == nil || !strings.Contains(err.Error(), "binário") {
 		t.Fatal("binário deveria ser recusado")
 	}
-	zp, inner, ok := Split(filepath.Join("pasta", "Tatu.ZIP!tatu/jogo.py"))
+	zp, inner, ok := Split(`pasta\Tatu.ZIP!tatu\jogo.py`) // barras do Windows
+	if !ok || zp != `pasta\Tatu.ZIP` || inner != "tatu/jogo.py" {
+		t.Fatalf("%q %q %v", zp, inner, ok)
+	}
+	zp, inner, ok = Split("pasta/Tatu.ZIP!tatu/jogo.py")
 	if !ok || !strings.HasSuffix(zp, "Tatu.ZIP") || inner != "tatu/jogo.py" {
 		t.Fatalf("%q %q %v", zp, inner, ok)
 	}

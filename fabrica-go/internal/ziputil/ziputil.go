@@ -163,7 +163,7 @@ func Split(p string) (zipPath, inner string, ok bool) {
 	if i < 0 {
 		return "", "", false
 	}
-	return p[:i+4], strings.TrimPrefix(p[i+5:], "/"), true
+	return p[:i+4], strings.TrimPrefix(strings.ReplaceAll(p[i+5:], "\\", "/"), "/"), true
 }
 
 // List descreve o conteúdo do ZIP para o agente e para a tela.
