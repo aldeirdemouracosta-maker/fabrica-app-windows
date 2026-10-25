@@ -1,0 +1,78 @@
+// Package intent transforma pedidos em português em ações, sem gastar IA:
+// "roda os testes" e "desfaz" são ações; frases no imperativo que pedem
+// trabalho ("adicione…", "decompile…") viram tarefa do agente; o resto é conversa.
+package intent
+
+import (
+	"regexp"
+	"strings"
+)
+
+const (
+	Chat      = "chat"
+	Objective = "objective"
+	FixTests  = "fix_tests"
+	RunTests  = "run_tests"
+	Undo      = "undo"
+	Apply     = "apply"
+	Reject    = "reject"
+	Init      = "init"
+	Clear     = "clear"
+)
+
+var accents = strings.NewReplacer(
+	"á", "a", "à", "a", "â", "a", "ã", "a", "ä", "a", "é", "e", "ê", "e", "è", "e",
+	"í", "i", "ì", "i", "î", "i", "ó", "o", "ô", "o", "õ", "o", "ò", "o", "ö", "o",
+	"ú", "u", "ù", "u", "û", "u", "ü", "u", "ç", "c",
+)
+
+func Plain(s string) string { return strings.TrimSpace(accents.Replace(strings.ToLower(s))) }
+
+var rules = []struct {
+	kind string
+	re   *regexp.Regexp
+}{
+	{FixTests, regexp.MustCompile(`^(corrij\w*|corrig\w*|conserte|consert\w*|arrum\w*|faca|faz)\b(\s+\w+){0,3}\s+(os\s+)?(testes|gates)\b`)},
+	{RunTests, regexp.MustCompile(`^(roda|rode|rodar|executa|execute|executar|testa|testar|verifica|verifique)\b.*\b(testes?|gates?|projeto)\b`)},
+	{Undo, regexp.MustCompile(`^(desfaz|desfaca|desfazer|volta|voltar|reverte|reverter|rollback)\b`)},
+	{Apply, regexp.MustCompile(`^(aplica|aplique|aplicar|aceita|aceite|aceitar|pode aplicar)\b`)},
+	{Reject, regexp.MustCompile(`^(rejeita|rejeite|rejeitar|descarta|descarte|descartar)\b`)},
+	{Clear, regexp.MustCompile(`^(limpa|limpe|limpar|apaga|apague|apagar|remove|remova)\b.*\b(tarefas|lista|historico)\b`)},
+	{Init, regexp.MustCompile(`^(gera|gere|gerar|cria|crie|criar|atualiza|atualize)\b.*\bagents(\.md)?\b`)},
+}
+
+var objectiveVerbs = []string{
+	"adicion", "acrescent", "cri", "implement", "corrij", "corrig", "consert", "arrum",
+	"refator", "remov", "apag", "alter", "mud", "troqu", "troc", "renomei", "renome",
+	"escrev", "faca", "faz", "melhor", "otimiz", "atualiz", "inclu", "separ", "extrai",
+	"document", "traduz", "migr", "configur", "integr", "valid", "gere", "ger",
+	// engenharia reversa (Ghidra/ReVa)
+	"decompil", "desmont", "investig", "explor", "descubr", "analis", "list", "encontr", "procur",
+}
+
+type Intent struct {
+	Kind string
+	Text string
+}
+
+func Detect(text string) Intent {
+	raw := strings.TrimSpace(text)
+	p := Plain(raw)
+	if p == "" || strings.HasSuffix(p, "?") {
+		return Intent{Chat, raw}
+	}
+	for _, r := range rules {
+		if r.re.MatchString(p) {
+			return Intent{r.kind, raw}
+		}
+	}
+	words := strings.FieldsFunc(p, func(r rune) bool { return r == ' ' || r == ',' || r == ':' || r == ';' })
+	if len(words) >= 3 {
+		for _, v := range objectiveVerbs {
+			if strings.HasPrefix(words[0], v) {
+				return Intent{Objective, raw}
+			}
+		}
+	}
+	return Intent{Chat, raw}
+}

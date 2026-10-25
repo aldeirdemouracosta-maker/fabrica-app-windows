@@ -1,0 +1,45 @@
+name: fabrica-go
+
+on:
+  push:
+    paths: ["fabrica-go/**", ".github/workflows/fabrica-go.yml"]
+  pull_request:
+    paths: ["fabrica-go/**", ".github/workflows/fabrica-go.yml"]
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: fabrica-go } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version-file: fabrica-go/go.mod, cache-dependency-path: fabrica-go/go.sum }
+      - run: go vet ./internal/... ./cmd/...
+      - run: go test ./internal/... -count=1
+
+  windows:
+    runs-on: windows-latest
+    needs: test
+    defaults: { run: { working-directory: fabrica-go } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version-file: fabrica-go/go.mod, cache-dependency-path: fabrica-go/go.sum }
+      - run: go test ./internal/... -count=1
+      - run: go build -tags desktop,production -ldflags "-H windowsgui -s -w" -o build/Fabrica.exe .
+      - run: go build -ldflags "-s -w" -o build/fabrica-cli.exe ./cmd/fabrica-cli
+      - uses: actions/upload-artifact@v4
+        with: { name: Fabrica-Windows, path: fabrica-go/build/*.exe }
+
+  linux-cli:
+    runs-on: ubuntu-latest
+    needs: test
+    defaults: { run: { working-directory: fabrica-go } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version-file: fabrica-go/go.mod, cache-dependency-path: fabrica-go/go.sum }
+      - run: go build -ldflags "-s -w" -o build/fabrica-cli ./cmd/fabrica-cli
+      - uses: actions/upload-artifact@v4
+        with: { name: Fabrica-Linux-terminal, path: fabrica-go/build/fabrica-cli }

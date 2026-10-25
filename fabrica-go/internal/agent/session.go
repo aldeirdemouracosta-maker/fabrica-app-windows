@@ -1,0 +1,499 @@
+// Package agent é o laço do agente: a cada passo o modelo escolhe uma ação em
+// JSON (formato garantido por JSON schema), o Fábrica executa e devolve o
+// resultado, até "finish". As edições ficam no Overlay até serem aplicadas.
+package agent
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"time"
+
+	"fabrica/internal/ai"
+	"fabrica/internal/gates"
+	"fabrica/internal/mcpx"
+	"fabrica/internal/workspace"
+)
+
+// Action é a resposta do modelo a cada passo.
+type Action struct {
+	Thought string         `json:"thought"`
+	Action  string         `json:"action"`
+	Path    string         `json:"path,omitempty"`
+	Old     string         `json:"old,omitempty"`
+	New     string         `json:"new,omitempty"`
+	Content string         `json:"content,omitempty"`
+	Query   string         `json:"query,omitempty"`
+	Tool    string         `json:"tool,omitempty"`
+	Args    map[string]any `json:"args,omitempty"`
+	Summary string         `json:"summary,omitempty"`
+	Start   int            `json:"start_line,omitempty"`
+}
+
+var Actions = []string{"list_files", "read_file", "search", "edit_file", "write_file", "run_gates", "mcp_call", "finish"}
+
+// Schema restringe a resposta do modelo (llama.cpp aplica por gramática).
+func Schema() map[string]any {
+	str := map[string]any{"type": "string"}
+	return map[string]any{
+		"type": "object",
+		"properties": map[string]any{
+			"thought":    str,
+			"action":     map[string]any{"type": "string", "enum": Actions},
+			"path":       str,
+			"old":        str,
+			"new":        str,
+			"content":    str,
+			"query":      str,
+			"tool":       str,
+			"args":       map[string]any{"type": "object"},
+			"summary":    str,
+			"start_line": map[string]any{"type": "integer"},
+		},
+		"required": []string{"thought", "action"},
+	}
+}
+
+type Step struct {
+	N           int    `json:"n"`
+	Thought     string `json:"thought"`
+	Action      string `json:"action"`
+	Target      string `json:"target"`
+	OK          bool   `json:"ok"`
+	Observation string `json:"observation"`
+}
+
+type Event struct {
+	Kind string `json:"kind"` // thinking | step | gates | info
+	Step *Step  `json:"step,omitempty"`
+	Text string `json:"text,omitempty"`
+	N    int    `json:"n,omitempty"`
+}
+
+type Result struct {
+	Status     string   `json:"status"` // finished | max_steps | cancelled | error
+	Summary    string   `json:"summary"`
+	GatesGreen *bool    `json:"gates_green"`
+	Changes    []Change `json:"-"`
+	Diff       string   `json:"diff"`
+	Steps      []Step   `json:"steps"`
+}
+
+type Session struct {
+	Chat         func(ctx context.Context, msgs []ai.Message, schema map[string]any) (string, error)
+	Overlay      *Overlay
+	MCP          *mcpx.Manager
+	Green        bool
+	MaxSteps     int
+	CtxTokens    int
+	OnEvent      func(Event)
+	Instructions string // AGENTS.md e memória do projeto
+
+	steps     []Step
+	lastGates *bool
+}
+
+func (s *Session) emit(e Event) {
+	if s.OnEvent != nil {
+		s.OnEvent(e)
+	}
+}
+
+func (s *Session) Run(ctx context.Context, goal string) Result {
+	ws := s.Overlay.WS
+	if s.MaxSteps == 0 {
+		s.MaxSteps = 25
+	}
+	if s.Green {
+		obs, ok := s.runGates(ctx)
+		s.record(Step{N: 1, Thought: "ver o estado atual dos testes", Action: "run_gates", OK: ok, Observation: obs})
+	}
+	invalid, repeats := 0, map[string]int{}
+	for len(s.steps) < s.MaxSteps {
+		if ctx.Err() != nil {
+			return s.result("cancelled", "cancelado")
+		}
+		n := len(s.steps) + 1
+		s.emit(Event{Kind: "thinking", N: n})
+		raw, err := s.Chat(ctx, s.messages(goal, ws), Schema())
+		if err != nil {
+			if ctx.Err() != nil {
+				return s.result("cancelled", "cancelado")
+			}
+			return s.result("error", err.Error())
+		}
+		act, err := parseAction(raw)
+		if err != nil {
+			invalid++
+			s.record(Step{N: n, Action: "?", Observation: "Resposta inválida: responda só com um objeto JSON com thought e action."})
+			if invalid >= 3 {
+				return s.result("error", "o modelo respondeu fora do formato 3 vezes seguidas")
+			}
+			continue
+		}
+		invalid = 0
+		key := act.Action + "|" + act.Path + "|" + act.Query + "|" + act.Old + "|" + act.Tool
+		if repeats[key]++; repeats[key] >= 3 && act.Action != "run_gates" && act.Action != "finish" {
+			return s.result("error", "o agente repetiu a mesma ação sem progresso")
+		}
+		if act.Action == "finish" {
+			if s.Green && (s.lastGates == nil || !*s.lastGates) && len(gates.Detect(ws.Root)) > 0 {
+				s.record(Step{N: n, Thought: act.Thought, Action: "finish", Observation: "Recusado: os testes ainda não passaram. Corrija e rode run_gates."})
+				continue
+			}
+			if len(s.Overlay.Changes()) > 0 && s.lastGates == nil && len(gates.Detect(ws.Root)) > 0 {
+				obs, ok := s.runGates(ctx)
+				s.record(Step{N: n, Thought: "conferir os testes antes de terminar", Action: "run_gates", OK: ok, Observation: obs})
+			}
+			summary := act.Summary
+			if summary == "" {
+				summary = act.Thought
+			}
+			return s.result("finished", summary)
+		}
+		obs, ok := s.execute(ctx, act)
+		s.record(Step{N: n, Thought: act.Thought, Action: act.Action, Target: target(act), OK: ok, Observation: obs})
+	}
+	return s.result("max_steps", "limite de passos atingido")
+}
+
+func target(a Action) string {
+	switch {
+	case a.Tool != "":
+		return a.Tool
+	case a.Path != "":
+		return a.Path
+	case a.Query != "":
+		return a.Query
+	}
+	return ""
+}
+
+func (s *Session) record(st Step) {
+	s.steps = append(s.steps, st)
+	s.emit(Event{Kind: "step", Step: &st})
+}
+
+func (s *Session) result(status, summary string) Result {
+	return Result{Status: status, Summary: summary, GatesGreen: s.lastGates,
+		Changes: s.Overlay.Changes(), Diff: s.Overlay.Diff(), Steps: s.steps}
+}
+
+var fence = regexp.MustCompile("(?s)^```(?:json)?\\s*(.*?)\\s*```$")
+
+func parseAction(raw string) (Action, error) {
+	raw = strings.TrimSpace(raw)
+	if i := strings.Index(raw, "</think>"); i >= 0 {
+		raw = strings.TrimSpace(raw[i+len("</think>"):])
+	}
+	if m := fence.FindStringSubmatch(raw); m != nil {
+		raw = m[1]
+	}
+	if i := strings.IndexByte(raw, '{'); i > 0 {
+		raw = raw[i:]
+	}
+	var a Action
+	dec := json.NewDecoder(strings.NewReader(raw))
+	if err := dec.Decode(&a); err != nil {
+		return a, err
+	}
+	a.Action = strings.TrimSpace(a.Action)
+	for _, v := range Actions {
+		if a.Action == v {
+			return a, nil
+		}
+	}
+	return a, fmt.Errorf("ação desconhecida: %q", a.Action)
+}
+
+func (s *Session) runGates(ctx context.Context) (string, bool) {
+	s.emit(Event{Kind: "gates"})
+	ws := s.Overlay.WS
+	var pending []gates.Pending
+	for _, c := range s.Overlay.Changes() {
+		if !filepath.IsAbs(c.Rel) {
+			pending = append(pending, gates.Pending{Rel: c.Rel, Content: c.Content})
+		}
+	}
+	rs, err := gates.Run(ctx, ws.Root, pending, 3*time.Minute, nil)
+	if err != nil {
+		return "ERRO ao rodar os testes: " + err.Error(), false
+	}
+	if len(rs) == 0 {
+		return gates.Summary(rs), true
+	}
+	ok := gates.AllOK(rs)
+	s.lastGates = &ok
+	return gates.Summary(rs), ok
+}
+
+func (s *Session) execute(ctx context.Context, a Action) (string, bool) {
+	ws := s.Overlay.WS
+	switch a.Action {
+	case "run_gates":
+		return s.runGates(ctx)
+	case "mcp_call":
+		if s.MCP == nil {
+			return "ERRO: nenhum servidor MCP conectado.", false
+		}
+		out, err := s.MCP.Call(ctx, a.Tool, a.Args)
+		if err != nil {
+			return "ERRO: " + err.Error(), false
+		}
+		return clip(out, 6000), true
+	}
+	abs, err := ws.Resolve(a.Path)
+	if err != nil {
+		var oe *workspace.OutsideError
+		if errors.As(err, &oe) {
+			return fmt.Sprintf("ERRO: %v. O usuário não permitiu; trabalhe dentro do projeto %s.", err, ws.Root), false
+		}
+		return "ERRO: " + err.Error(), false
+	}
+	switch a.Action {
+	case "list_files":
+		files, cut := ws.ListFiles(abs, 300)
+		if len(files) == 0 {
+			if st, err := os.Stat(abs); err != nil || !st.IsDir() {
+				return "ERRO: pasta não existe: " + a.Path, false
+			}
+			return "(pasta vazia)", true
+		}
+		out := strings.Join(files, "\n")
+		if cut {
+			out += "\n[… lista cortada em 300 arquivos; use search ou uma subpasta]"
+		}
+		return out, true
+	case "read_file":
+		text, err := s.Overlay.Read(abs)
+		if err != nil {
+			return "ERRO: " + err.Error(), false
+		}
+		return numbered(text, a.Start, 400), true
+	case "search":
+		return s.search(abs, a.Query), true
+	case "write_file":
+		if s.Overlay.Exists(abs) && !s.Overlay.WasRead(abs) {
+			return "ERRO: leia " + a.Path + " com read_file antes de sobrescrevê-lo.", false
+		}
+		s.Overlay.Write(abs, a.Content)
+		s.lastGates = nil
+		return fmt.Sprintf("OK: %s gravado (%d linhas, pendente até aplicar).", ws.Rel(abs), strings.Count(a.Content, "\n")+1), true
+	case "edit_file":
+		return s.edit(abs, a)
+	}
+	return "ERRO: ação desconhecida", false
+}
+
+func (s *Session) edit(abs string, a Action) (string, bool) {
+	ws := s.Overlay.WS
+	if !s.Overlay.Exists(abs) {
+		if a.Old == "" {
+			s.Overlay.Write(abs, a.New)
+			s.lastGates = nil
+			return "OK: arquivo novo " + ws.Rel(abs), true
+		}
+		return "ERRO: arquivo não existe: " + a.Path, false
+	}
+	if !s.Overlay.WasRead(abs) {
+		return "ERRO: leia " + a.Path + " com read_file antes de alterá-lo.", false
+	}
+	text, err := s.Overlay.Read(abs)
+	if err != nil {
+		return "ERRO: " + err.Error(), false
+	}
+	var updated string
+	switch {
+	case a.Old == "":
+		updated = text
+		if updated != "" && !strings.HasSuffix(updated, "\n") {
+			updated += "\n"
+		}
+		updated += a.New
+	case strings.Count(text, a.Old) == 1:
+		updated = strings.Replace(text, a.Old, a.New, 1)
+	case strings.Count(text, a.Old) > 1:
+		return "ERRO: o trecho old aparece mais de uma vez; inclua mais linhas para ficar único.", false
+	default:
+		var ok bool
+		if updated, ok = looseReplace(text, a.Old, a.New); !ok {
+			return "ERRO: trecho old não encontrado. Leia o arquivo de novo e copie o trecho exato.", false
+		}
+	}
+	s.Overlay.Write(abs, updated)
+	s.lastGates = nil
+	return "OK: editado. Trecho agora:\n" + around(updated, a.New), true
+}
+
+// looseReplace tolera diferenças de espaço no fim das linhas e de indentação.
+func looseReplace(text, old, new string) (string, bool) {
+	norm := func(s string) string { return strings.TrimSpace(s) }
+	lines := strings.Split(text, "\n")
+	want := strings.Split(strings.Trim(old, "\n"), "\n")
+	for i := 0; i+len(want) <= len(lines); i++ {
+		match := true
+		for j, w := range want {
+			if norm(lines[i+j]) != norm(w) {
+				match = false
+				break
+			}
+		}
+		if match {
+			out := append(append(append([]string{}, lines[:i]...), strings.Split(strings.TrimSuffix(new, "\n"), "\n")...), lines[i+len(want):]...)
+			return strings.Join(out, "\n"), true
+		}
+	}
+	return "", false
+}
+
+func around(text, piece string) string {
+	i := strings.Index(text, piece)
+	if i < 0 || piece == "" {
+		return clip(text, 800)
+	}
+	start := strings.LastIndex(text[:i], "\n")
+	lineNo := strings.Count(text[:max(start, 0)], "\n") + 1
+	return numbered(text, max(1, lineNo-2), strings.Count(piece, "\n")+6)
+}
+
+func numbered(text string, start, count int) string {
+	lines := strings.Split(text, "\n")
+	if start < 1 {
+		start = 1
+	}
+	if start > len(lines) {
+		return fmt.Sprintf("(o arquivo tem só %d linhas)", len(lines))
+	}
+	end := min(len(lines), start-1+count)
+	var sb strings.Builder
+	for i := start - 1; i < end; i++ {
+		fmt.Fprintf(&sb, "%4d| %s\n", i+1, lines[i])
+	}
+	if end < len(lines) {
+		fmt.Fprintf(&sb, "[… %d linhas no total; use start_line=%d para continuar]", len(lines), end+1)
+	}
+	return sb.String()
+}
+
+func (s *Session) search(dir, query string) string {
+	if strings.TrimSpace(query) == "" {
+		return "ERRO: informe query"
+	}
+	ws := s.Overlay.WS
+	files, _ := ws.ListFiles(dir, 3000)
+	var hits []string
+	q := strings.ToLower(query)
+	for _, rel := range files {
+		abs, err := ws.Resolve(rel)
+		if err != nil {
+			continue
+		}
+		text, err := s.Overlay.disk(abs)
+		if err != nil {
+			continue
+		}
+		for i, line := range strings.Split(text, "\n") {
+			if strings.Contains(strings.ToLower(line), q) {
+				hits = append(hits, fmt.Sprintf("%s:%d: %s", rel, i+1, strings.TrimSpace(clip(line, 200))))
+				if len(hits) >= 60 {
+					return strings.Join(hits, "\n") + "\n[… mais resultados; refine a busca]"
+				}
+			}
+		}
+	}
+	if len(hits) == 0 {
+		return "Nada encontrado para: " + query
+	}
+	return strings.Join(hits, "\n")
+}
+
+func clip(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	return s[:n] + " […]"
+}
+
+func (s *Session) messages(goal string, ws *workspace.Workspace) []ai.Message {
+	sys := systemPrompt(ws, s.MCP, s.Green, s.Instructions)
+	var hist strings.Builder
+	budget := max(4000, s.CtxTokens*3) - len(sys) - len(goal) - 2000
+	// os passos mais recentes ficam inteiros; os antigos viram uma linha
+	lines := make([]string, len(s.steps))
+	size := 0
+	for i := len(s.steps) - 1; i >= 0; i-- {
+		st := s.steps[i]
+		full := fmt.Sprintf("Passo %d: %s %s\nPensamento: %s\nResultado:\n%s\n", st.N, st.Action, st.Target, st.Thought, clip(st.Observation, 4000))
+		if size+len(full) > budget {
+			mark := "ok"
+			if !st.OK {
+				mark = "erro"
+			}
+			full = fmt.Sprintf("Passo %d: %s %s (%s; detalhes resumidos)\n", st.N, st.Action, st.Target, mark)
+		}
+		size += len(full)
+		lines[i] = full
+	}
+	for _, l := range lines {
+		hist.WriteString(l)
+	}
+	user := "OBJETIVO: " + goal + "\n\n"
+	if hist.Len() > 0 {
+		user += "HISTÓRICO:\n" + hist.String() + "\n"
+	}
+	user += "Responda com o próximo passo (um objeto JSON)."
+	return []ai.Message{{Role: "system", Content: sys}, {Role: "user", Content: user}}
+}
+
+func systemPrompt(ws *workspace.Workspace, m *mcpx.Manager, green bool, instructions string) string {
+	var sb strings.Builder
+	sb.WriteString(`Você é o agente de programação do Fábrica. Trabalhe em passos curtos e responda SEMPRE com um único objeto JSON:
+{"thought": "por quê", "action": "<ação>", ...campos da ação}
+
+Ações:
+- list_files {path}: lista arquivos (path "." = projeto)
+- read_file {path, start_line?}: lê com números de linha (400 por vez)
+- search {query, path?}: procura texto
+- edit_file {path, old, new}: troca o trecho exato old por new (old vazio = acrescenta no fim; arquivo novo se não existir). Leia antes.
+- write_file {path, content}: grava o arquivo inteiro (prefira edit_file)
+- run_gates {}: roda compilação e testes numa cópia com suas edições
+- mcp_call {tool, args}: chama uma ferramenta externa (lista abaixo)
+- finish {summary}: termina, com um resumo curto em português
+
+Regras: leia antes de editar; mudanças mínimas; não remova nem enfraqueça testes; responda em português.
+`)
+	if green {
+		sb.WriteString("MODO VERDE: só termine quando run_gates passar.\n")
+	}
+	fmt.Fprintf(&sb, "\nPROJETO: %s\n", ws.Root)
+	if dirs := ws.Allowed(); len(dirs) > 0 {
+		fmt.Fprintf(&sb, "Pastas extras permitidas (use caminho absoluto): %s\n", strings.Join(dirs, "; "))
+	}
+	sb.WriteString("Caminhos fora do projeto pedem permissão ao usuário uma vez.\n")
+	files, cut := ws.ListFiles(ws.Root, 120)
+	sb.WriteString("\nARQUIVOS:\n" + strings.Join(files, "\n") + "\n")
+	if cut {
+		sb.WriteString("[… mais arquivos; use list_files/search]\n")
+	}
+	if m != nil {
+		if tools := m.Tools(); len(tools) > 0 {
+			sb.WriteString("\nFERRAMENTAS EXTERNAS (mcp_call, ex.: Ghidra/ReVa para engenharia reversa):\n")
+			for i, t := range tools {
+				if i >= 60 {
+					sb.WriteString("[… mais ferramentas]\n")
+					break
+				}
+				fmt.Fprintf(&sb, "- %s(%s): %s\n", t.FullName(), t.Params, t.Description)
+			}
+		}
+	}
+	if strings.TrimSpace(instructions) != "" {
+		sb.WriteString("\nINSTRUÇÕES DO PROJETO:\n" + clip(instructions, 6000) + "\n")
+	}
+	return sb.String()
+}

@@ -1,0 +1,528 @@
+// Package engine junta tudo: projeto aberto, fila de tarefas do agente,
+// aplicação automática com desfazer, chat e ferramentas MCP. A janela (Wails) e
+// o terminal usam o mesmo Engine.
+package engine
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"fabrica/internal/agent"
+	"fabrica/internal/ai"
+	"fabrica/internal/checkpoint"
+	"fabrica/internal/config"
+	"fabrica/internal/gates"
+	"fabrica/internal/intent"
+	"fabrica/internal/mcpx"
+	"fabrica/internal/tasks"
+	"fabrica/internal/workspace"
+)
+
+const GreenGoal = "Faça todos os testes passarem sem remover nem enfraquecer testes."
+
+const InitGoal = "Crie (ou atualize) o arquivo AGENTS.md na raiz do projeto: o que o projeto faz, " +
+	"como rodar e testar, a estrutura de pastas e as convenções de código. Leia os arquivos principais antes. " +
+	"Seja curto e objetivo."
+
+// UI é o que a janela ou o terminal oferecem ao Engine.
+type UI interface {
+	Emit(event string, data any)    // "task", "step", "chat", "chat_done", "gates", "notice", "status"
+	Confirm(title, msg string) bool // pergunta sim/não (permissão de pasta)
+}
+
+type Engine struct {
+	ui      UI
+	store   *config.Store
+	dataDir string
+	Tasks   *tasks.Store
+	cps     *checkpoint.Store
+	MCP     *mcpx.Manager
+
+	mu      sync.Mutex
+	cfg     config.Config
+	ws      *workspace.Workspace
+	client  *ai.Client
+	cancel  context.CancelFunc
+	working bool
+	chatLog []ai.Message
+	wake    chan struct{}
+}
+
+func New(dataDir string, ui UI) *Engine {
+	st := config.NewStore(dataDir)
+	e := &Engine{ui: ui, store: st, dataDir: dataDir, cfg: st.Load(),
+		Tasks: tasks.Open(dataDir), cps: checkpoint.NewStore(dataDir),
+		MCP: mcpx.NewManager(), wake: make(chan struct{}, 1)}
+	e.client = e.newClient()
+	go e.worker()
+	go e.MCP.Connect(context.Background(), e.cfg.MCP)
+	return e
+}
+
+func (e *Engine) newClient() *ai.Client {
+	c := e.cfg
+	return ai.New(ai.Options{BaseURL: c.BaseURL, Model: c.Model, APIKey: c.APIKey,
+		MaxTokens: c.MaxTokens, Temperature: c.Temperature, Timeout: time.Duration(c.TimeoutSec) * time.Second})
+}
+
+func (e *Engine) Config() config.Config {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.cfg
+}
+
+// SaveConfig grava as opções e reconecta IA e MCP.
+func (e *Engine) SaveConfig(c config.Config) error {
+	c = config.Normalize(c)
+	if err := e.store.Save(c); err != nil {
+		return err
+	}
+	e.mu.Lock()
+	e.cfg = c
+	e.client = e.newClient()
+	if e.ws != nil { // pastas permitidas podem ter mudado
+		if ws, err := workspace.New(e.ws.Root, c.AllowedDirs, e.askFolder, e.allowFolder); err == nil {
+			e.ws = ws
+		}
+	}
+	e.mu.Unlock()
+	go func() {
+		e.MCP.Connect(context.Background(), c.MCP)
+		e.ui.Emit("status", e.Status())
+	}()
+	return nil
+}
+
+// ----- projeto -----
+
+func (e *Engine) Project() string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.ws == nil {
+		return ""
+	}
+	return e.ws.Root
+}
+
+func (e *Engine) OpenProject(path string) error {
+	cfg := e.Config()
+	ws, err := workspace.New(path, cfg.AllowedDirs, e.askFolder, e.allowFolder)
+	if err != nil {
+		return err
+	}
+	e.mu.Lock()
+	e.ws = ws
+	e.chatLog = nil
+	e.cfg.LastProject = ws.Root
+	cfg = e.cfg
+	e.mu.Unlock()
+	_ = e.store.Save(cfg)
+	e.ui.Emit("status", e.Status())
+	if cfg.OnOpenInit && !fileExists(filepath.Join(ws.Root, "AGENTS.md")) {
+		go func() {
+			if e.client.Health(context.Background()) == nil && e.Project() == ws.Root {
+				e.ui.Emit("notice", "Projeto novo para mim: vou escrever o AGENTS.md para entender ele melhor.")
+				e.AddTask("Criar o AGENTS.md (resumo do projeto para a IA)", false, InitGoal)
+			}
+		}()
+	}
+	e.kick()
+	return nil
+}
+
+func fileExists(p string) bool { _, err := os.Stat(p); return err == nil }
+
+func (e *Engine) askFolder(dir string) bool {
+	return e.ui.Confirm("Pasta fora do projeto",
+		fmt.Sprintf("A IA quer usar a pasta:\n\n%s\n\nPermitir? (vale para as próximas vezes; dá para tirar em Ajustes)", dir))
+}
+
+func (e *Engine) allowFolder(dir string) {
+	e.mu.Lock()
+	e.cfg.AllowedDirs = append(e.cfg.AllowedDirs, dir)
+	cfg := e.cfg
+	e.mu.Unlock()
+	_ = e.store.Save(cfg)
+	e.ui.Emit("notice", "Pasta permitida: "+dir)
+}
+
+type Status struct {
+	Project string        `json:"project"`
+	AI      string        `json:"ai"`
+	AIOK    bool          `json:"ai_ok"`
+	Working bool          `json:"working"`
+	Level   string        `json:"level"`
+	MCP     []mcpx.Status `json:"mcp"`
+	Warning string        `json:"warning,omitempty"`
+}
+
+func (e *Engine) Status() Status {
+	cfg := e.Config()
+	e.mu.Lock()
+	working := e.working
+	e.mu.Unlock()
+	st := Status{Project: e.Project(), AI: cfg.BaseURL, Working: working, Level: cfg.Level, MCP: e.MCP.Status()}
+	for _, s := range cfg.MCP {
+		if s.Enabled && s.URL != "" && samePort(s.URL, cfg.BaseURL) {
+			st.Warning = fmt.Sprintf("O %s e a IA estão na mesma porta (%s). Mude a porta do ReVa no Ghidra "+
+				"(Edit → Tool Options → ReVa) para 8090 ou a do llama-server.", s.Name, port(s.URL))
+		}
+	}
+	return st
+}
+
+func port(u string) string {
+	u = strings.TrimPrefix(strings.TrimPrefix(u, "http://"), "https://")
+	host, _, _ := strings.Cut(u, "/")
+	if _, p, ok := strings.Cut(host, ":"); ok {
+		return p
+	}
+	return "80"
+}
+
+func samePort(a, b string) bool { return port(a) == port(b) }
+
+// CheckAI testa a conexão com a IA e devolve uma mensagem amigável.
+func (e *Engine) CheckAI() (bool, string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+	e.mu.Lock()
+	c := e.client
+	e.mu.Unlock()
+	m, err := c.Model(ctx)
+	if err != nil {
+		return false, err.Error()
+	}
+	return true, "IA conectada: " + m
+}
+
+// ----- pedidos -----
+
+// Send interpreta o texto e faz o que foi pedido. Devolve o tipo de ação.
+func (e *Engine) Send(text string) (string, error) {
+	in := intent.Detect(text)
+	if e.Project() == "" && in.Kind != intent.Chat {
+		return in.Kind, config.ErrNoProject
+	}
+	switch in.Kind {
+	case intent.Objective:
+		e.AddTask(in.Text, e.Config().GreenMode, in.Text)
+	case intent.FixTests:
+		e.AddTask(in.Text, true, GreenGoal)
+	case intent.Init:
+		e.AddTask(in.Text, false, InitGoal)
+	case intent.RunTests:
+		go e.RunGates()
+	case intent.Undo:
+		return in.Kind, e.UndoLast()
+	case intent.Apply:
+		if t, ok := e.lastWith(tasks.Review); ok {
+			return in.Kind, e.ApplyTask(t.ID)
+		}
+		return in.Kind, errors.New("não há mudança esperando revisão")
+	case intent.Reject:
+		if t, ok := e.lastWith(tasks.Review); ok {
+			return in.Kind, e.DiscardTask(t.ID)
+		}
+		return in.Kind, errors.New("não há mudança esperando revisão")
+	case intent.Clear:
+		n := e.Tasks.ClearFinished(e.Project())
+		e.ui.Emit("notice", fmt.Sprintf("%d tarefa(s) encerrada(s) apagada(s).", n))
+		e.ui.Emit("tasks", nil)
+	default:
+		go e.chat(in.Text)
+	}
+	return in.Kind, nil
+}
+
+func (e *Engine) lastWith(status string) (tasks.Task, bool) {
+	for _, t := range e.Tasks.List(e.Project()) {
+		if t.Status == status {
+			return t, true
+		}
+	}
+	return tasks.Task{}, false
+}
+
+func (e *Engine) chat(text string) {
+	e.mu.Lock()
+	c := e.client
+	e.chatLog = append(e.chatLog, ai.Message{Role: "user", Content: text})
+	if len(e.chatLog) > 12 {
+		e.chatLog = e.chatLog[len(e.chatLog)-12:]
+	}
+	msgs := append([]ai.Message{{Role: "system", Content: e.chatSystem()}}, e.chatLog...)
+	e.mu.Unlock()
+	answer, err := c.Stream(context.Background(), msgs, func(p string) { e.ui.Emit("chat", p) })
+	if err != nil {
+		e.ui.Emit("chat_done", map[string]any{"error": err.Error()})
+		return
+	}
+	e.mu.Lock()
+	e.chatLog = append(e.chatLog, ai.Message{Role: "assistant", Content: answer})
+	e.mu.Unlock()
+	e.ui.Emit("chat_done", map[string]any{})
+}
+
+func (e *Engine) chatSystem() string {
+	s := "Você é o assistente do Fábrica, um ambiente de programação com IA local. Responda em português, de forma curta e direta."
+	if e.ws != nil {
+		s += "\nProjeto aberto: " + e.ws.Root
+		if b, err := os.ReadFile(filepath.Join(e.ws.Root, "AGENTS.md")); err == nil {
+			s += "\nResumo do projeto (AGENTS.md):\n" + string(b[:min(len(b), 4000)])
+		}
+	}
+	s += "\nPara mudar código, o usuário escreve um pedido começando com um verbo (ex.: \"adicione…\"); o agente faz e testa sozinho."
+	return s
+}
+
+// ----- tarefas -----
+
+// AddTask coloca um objetivo na fila (title é o que aparece na lista).
+func (e *Engine) AddTask(title string, green bool, goal string) tasks.Task {
+	t := e.Tasks.Add(e.Project(), title, green)
+	if goal != title {
+		e.Tasks.Update(t.ID, func(x *tasks.Task) { x.Log = append(x.Log, "OBJETIVO: "+goal) })
+	}
+	nt, _ := e.Tasks.Get(t.ID)
+	e.ui.Emit("task", nt)
+	e.kick()
+	return nt
+}
+
+func (e *Engine) kick() {
+	select {
+	case e.wake <- struct{}{}:
+	default:
+	}
+}
+
+func (e *Engine) worker() {
+	for range e.wake {
+		for {
+			project := e.Project()
+			t, ok := e.Tasks.NextQueued()
+			if !ok || project == "" {
+				break
+			}
+			if t.Project != project {
+				e.Tasks.Update(t.ID, func(x *tasks.Task) { x.Status = tasks.Cancelled; x.Summary = "projeto trocado" })
+				continue
+			}
+			e.runTask(t)
+		}
+	}
+}
+
+func goalOf(t tasks.Task) string {
+	for _, l := range t.Log {
+		if g, ok := strings.CutPrefix(l, "OBJETIVO: "); ok {
+			return g
+		}
+	}
+	return t.Goal
+}
+
+func (e *Engine) instructions(root string) string {
+	var sb strings.Builder
+	for _, n := range []string{"AGENTS.md", "CLAUDE.md", filepath.Join(".fabrica", "memoria.md")} {
+		if b, err := os.ReadFile(filepath.Join(root, n)); err == nil {
+			sb.WriteString(string(b))
+			sb.WriteString("\n")
+		}
+	}
+	return sb.String()
+}
+
+func (e *Engine) runTask(t tasks.Task) {
+	ctx, cancel := context.WithCancel(context.Background())
+	e.mu.Lock()
+	e.cancel, e.working = cancel, true
+	ws, client, cfg := e.ws, e.client, e.cfg
+	e.mu.Unlock()
+	defer func() {
+		cancel()
+		e.mu.Lock()
+		e.cancel, e.working = nil, false
+		e.mu.Unlock()
+		e.ui.Emit("status", e.Status())
+	}()
+	upd := func(fn func(*tasks.Task)) {
+		if nt, ok := e.Tasks.Update(t.ID, fn); ok {
+			e.ui.Emit("task", nt)
+		}
+	}
+	upd(func(x *tasks.Task) { x.Status = tasks.Running })
+	e.ui.Emit("status", e.Status())
+
+	if err := client.Health(ctx); err != nil {
+		upd(func(x *tasks.Task) { x.Status, x.Summary = tasks.Failed, err.Error() })
+		return
+	}
+	ov := agent.NewOverlay(ws)
+	sess := &agent.Session{
+		Chat:         client.Chat,
+		Overlay:      ov,
+		MCP:          e.MCP,
+		Green:        t.Green,
+		MaxSteps:     cfg.MaxSteps,
+		CtxTokens:    cfg.ContextSize,
+		Instructions: e.instructions(ws.Root),
+		OnEvent: func(ev agent.Event) {
+			e.ui.Emit("step", map[string]any{"task": t.ID, "event": ev})
+			if ev.Kind == "step" && ev.Step != nil {
+				line := fmt.Sprintf("%d. %s %s", ev.Step.N, ev.Step.Action, ev.Step.Target)
+				if !ev.Step.OK {
+					line += " ✖"
+				}
+				e.Tasks.Update(t.ID, func(x *tasks.Task) { x.Log = append(x.Log, line) })
+			}
+		},
+	}
+	res := sess.Run(ctx, goalOf(t))
+
+	gatesText := "não executados"
+	if res.GatesGreen != nil {
+		gatesText = map[bool]string{true: "verdes", false: "com falhas"}[*res.GatesGreen]
+	}
+	var files []string
+	var edits []checkpoint.Edit
+	for _, c := range res.Changes {
+		files = append(files, c.Rel)
+		edits = append(edits, checkpoint.Edit{Path: c.Path, Content: c.Content})
+	}
+	switch {
+	case res.Status == "cancelled":
+		upd(func(x *tasks.Task) { x.Status, x.Summary = tasks.Cancelled, "cancelada por você" })
+		return
+	case len(edits) == 0:
+		status := tasks.NoChanges
+		if res.Status == "error" {
+			status = tasks.Failed
+		}
+		upd(func(x *tasks.Task) { x.Status, x.Summary, x.Gates = status, res.Summary, gatesText })
+		return
+	}
+	e.setPending(t.ID, edits)
+	upd(func(x *tasks.Task) {
+		x.Summary, x.Diff, x.Files, x.Gates = res.Summary, res.Diff, files, gatesText
+		x.Status = tasks.Review
+	})
+	gatesOK := res.GatesGreen == nil || *res.GatesGreen
+	if cfg.Level == "automatico" && gatesOK && res.Status == "finished" {
+		if err := e.ApplyTask(t.ID); err != nil {
+			upd(func(x *tasks.Task) { x.Summary += " (não consegui aplicar: " + err.Error() + ")" })
+		}
+	} else if !gatesOK {
+		upd(func(x *tasks.Task) { x.Summary += " — os testes ainda falham; revise antes de aplicar." })
+	}
+}
+
+var pending sync.Map // id -> []checkpoint.Edit
+
+func (e *Engine) setPending(id string, edits []checkpoint.Edit) { pending.Store(id, edits) }
+
+// ApplyTask grava as mudanças de uma tarefa em revisão (com checkpoint).
+func (e *Engine) ApplyTask(id string) error {
+	v, ok := pending.Load(id)
+	if !ok {
+		return errors.New("as mudanças desta tarefa não estão mais na memória (o programa foi reiniciado)")
+	}
+	t, _ := e.Tasks.Get(id)
+	cp, err := e.cps.Apply(t.Goal, v.([]checkpoint.Edit))
+	if err != nil {
+		return err
+	}
+	pending.Delete(id)
+	nt, _ := e.Tasks.Update(id, func(x *tasks.Task) { x.Status, x.Checkpoint = tasks.Applied, cp })
+	e.ui.Emit("task", nt)
+	e.ui.Emit("files_changed", nt.Files)
+	return nil
+}
+
+func (e *Engine) DiscardTask(id string) error {
+	pending.Delete(id)
+	nt, ok := e.Tasks.Update(id, func(x *tasks.Task) { x.Status, x.Summary = tasks.Cancelled, "mudança descartada" })
+	if ok {
+		e.ui.Emit("task", nt)
+	}
+	return nil
+}
+
+// UndoTask desfaz uma tarefa aplicada.
+func (e *Engine) UndoTask(id string) error {
+	t, ok := e.Tasks.Get(id)
+	if !ok || t.Checkpoint == "" || t.Status != tasks.Applied {
+		return errors.New("esta tarefa não tem mudanças aplicadas para desfazer")
+	}
+	if err := e.cps.Rollback(t.Checkpoint); err != nil {
+		return err
+	}
+	nt, _ := e.Tasks.Update(id, func(x *tasks.Task) { x.Status = tasks.Undone })
+	e.ui.Emit("task", nt)
+	e.ui.Emit("files_changed", nt.Files)
+	return nil
+}
+
+// UndoLast desfaz a última tarefa aplicada no projeto.
+func (e *Engine) UndoLast() error {
+	if t, ok := e.lastWith(tasks.Applied); ok {
+		return e.UndoTask(t.ID)
+	}
+	return errors.New("nada para desfazer")
+}
+
+// DeleteTask apaga a tarefa da lista (e cancela se estiver na fila).
+func (e *Engine) DeleteTask(id string) error {
+	pending.Delete(id)
+	if !e.Tasks.Delete(id) {
+		return errors.New("pare a tarefa antes de apagar")
+	}
+	e.ui.Emit("tasks", nil)
+	return nil
+}
+
+func (e *Engine) ClearFinished() int {
+	n := e.Tasks.ClearFinished(e.Project())
+	e.ui.Emit("tasks", nil)
+	return n
+}
+
+// Cancel para a tarefa em andamento.
+func (e *Engine) Cancel() {
+	e.mu.Lock()
+	c := e.cancel
+	e.mu.Unlock()
+	if c != nil {
+		c()
+	}
+}
+
+// RunGates roda os testes do projeto agora e emite "gates".
+func (e *Engine) RunGates() []gates.Result {
+	root := e.Project()
+	if root == "" {
+		return nil
+	}
+	e.ui.Emit("notice", "Rodando os testes…")
+	rs, err := gates.Run(context.Background(), root, nil, 3*time.Minute, nil)
+	if err != nil {
+		e.ui.Emit("notice", "Erro ao rodar os testes: "+err.Error())
+		return nil
+	}
+	e.ui.Emit("gates", rs)
+	if len(rs) > 0 && !gates.AllOK(rs) && e.Config().AutoFixGate {
+		if _, busy := e.lastWith(tasks.Running); !busy {
+			e.AddTask("Corrigir os testes que falharam", true, GreenGoal)
+		}
+	}
+	return rs
+}
+
+func (e *Engine) Close() { e.Cancel(); e.MCP.CloseAll() }

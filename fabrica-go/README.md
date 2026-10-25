@@ -1,0 +1,91 @@
+# Fábrica 3 (Go)
+
+Ambiente de programação com IA local, reescrito em Go. Um programa pequeno (≈13 MB),
+sem Python, com **uma tela só**: você escreve o que quer e a IA faz.
+
+- **Janela (Windows):** `Fabrica.exe` (Wails + WebView2, já vem no Windows 10/11).
+- **Terminal (Windows, Linux, WSL):** `fabrica-cli` — substitui o Fábrica Agente (Linux).
+
+## Como usar
+
+1. Abra um servidor de IA (llama-server, LM Studio ou Ollama). O padrão é
+   `http://localhost:8080/v1` com o modelo `auto`.
+2. Abra o `Fabrica.exe`, clique no nome do projeto no topo e escolha a pasta.
+3. Escreva o pedido:
+
+| Você escreve | O que acontece |
+|---|---|
+| "adicione um placar com recorde salvo em arquivo" | Vira uma **tarefa**: o agente lê, edita, roda os testes e **aplica sozinho** |
+| "corrija os testes" | Trabalha até os testes passarem (sem remover testes) |
+| "roda os testes" | Roda agora; se falharem, cria a tarefa de correção sozinho |
+| "desfaz" / "aplica" / "descarta" | Desfaz a última tarefa / aplica ou descarta a que espera revisão |
+| "limpa as tarefas" | Apaga as tarefas encerradas |
+| "decompile a função main" | Usa o Ghidra pelo ReVa (veja abaixo) |
+| uma pergunta ("o que este projeto faz?") | Conversa |
+
+Cada tarefa é um cartão com o andamento ao vivo. Os botões aparecem só quando
+servem: **Parar** (trabalhando), **Aplicar/Descartar** (esperando revisão),
+**Desfazer** (aplicada) e **✕** para apagar. As tarefas antigas ficam em
+**Tarefas**, com **Limpar encerradas**.
+
+**Ajustes:** endereço da IA, nível de autonomia (**Automático**, o padrão, ou
+**Sugerir**), modo "até os testes passarem", correção automática, AGENTS.md ao
+abrir projeto novo, limite de passos, pastas permitidas e ReVa.
+
+### Pastas fora do projeto
+
+Se a IA precisar de outra pasta (ex.: `C:\Projetos\REA-Laboratorio`), o Fábrica
+**pergunta uma vez** e lembra a resposta. As pastas permitidas aparecem nos
+Ajustes, onde dá para remover.
+
+### Ghidra + ReVa (engenharia reversa)
+
+1. Instale o Ghidra 12+ e a extensão [ReVa](https://github.com/cyberkaida/reverse-engineering-assistant).
+2. No Ghidra, abra um projeto e ative o ReVa.
+3. Mude a porta do ReVa para **8090** (Edit → Tool Options → ReVa): a 8080 é do llama-server.
+4. No Fábrica, Ajustes → **Conectar ao ReVa** (`http://localhost:8090/mcp/message`).
+
+As ferramentas do ReVa (listar funções, decompilar, renomear, referências…)
+passam a fazer parte do agente. Se as duas portas forem iguais, o Fábrica avisa no topo.
+
+## Terminal
+
+```sh
+fabrica-cli ~/meu-projeto                 # conversa e tarefas
+fabrica-cli -p "corrija os testes" .      # um pedido e sai
+```
+
+Comandos: `/tarefas`, `/apagar N`, `/limpar`, `/parar`, `/status`, `/abrir PASTA`, `/sair`.
+
+## Onde ficam os dados
+
+`%APPDATA%\Fabrica` (Windows) ou `~/.config/Fabrica` (Linux), ou `FABRICA_HOME`:
+`config.json`, `tarefas.json` e `checkpoints/` (cópias para desfazer). Nada é
+gravado dentro do projeto além das mudanças que você pediu.
+
+## Desenvolvimento
+
+```sh
+go test ./internal/...                       # testes (IA e ReVa simulados)
+go build -o fabrica-cli ./cmd/fabrica-cli    # terminal
+# janela, a partir do Linux ou do Windows:
+GOOS=windows go build -tags desktop,production -ldflags "-H windowsgui -s -w" -o Fabrica.exe .
+```
+
+O GitHub Actions (`fabrica-go.yml`) roda os testes e publica `Fabrica.exe` e
+`fabrica-cli` como artefatos a cada push.
+
+| Pacote | Função |
+|---|---|
+| `internal/ai` | Cliente OpenAI-compatível: JSON schema com nova tentativa, streaming, modelo `auto` |
+| `internal/agent` | Laço do agente, edições em memória, diff |
+| `internal/gates` | Detecta e roda compilação/testes (Go, Python, Node, Rust) numa cópia |
+| `internal/checkpoint` | Aplicar com cópia de segurança e desfazer |
+| `internal/tasks` | Tarefas (fila, apagar, limpar) |
+| `internal/intent` | Pedidos em português → ações |
+| `internal/mcpx` | Servidores MCP (ReVa) com o SDK oficial de Go |
+| `internal/workspace` | Projeto e pastas permitidas |
+| `internal/engine` | Junta tudo; usado pela janela e pelo terminal |
+
+Ainda não feito nesta versão (estava no Fábrica Python): editor de código embutido,
+benchmark, privacidade por projeto, pacote de suporte e instalador.
