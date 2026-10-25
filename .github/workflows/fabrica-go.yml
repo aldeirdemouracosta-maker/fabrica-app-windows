@@ -30,7 +30,8 @@ jobs:
       - run: go build -tags desktop,production -ldflags "-H windowsgui -s -w" -o build/Fabrica.exe .
       - run: go build -ldflags "-s -w" -o build/fabrica-cli.exe ./cmd/fabrica-cli
       - uses: actions/upload-artifact@v4
-        with: { name: Fabrica-Windows, path: fabrica-go/build/*.exe }
+        continue-on-error: true  # cota de armazenamento da conta pode estar cheia
+        with: { retention-days: 3, name: Fabrica-Windows, path: fabrica-go/build/*.exe }
 
   linux-cli:
     runs-on: ubuntu-latest
@@ -42,4 +43,5 @@ jobs:
         with: { go-version-file: fabrica-go/go.mod, cache-dependency-path: fabrica-go/go.sum }
       - run: go build -ldflags "-s -w" -o build/fabrica-cli ./cmd/fabrica-cli
       - uses: actions/upload-artifact@v4
-        with: { name: Fabrica-Linux-terminal, path: fabrica-go/build/fabrica-cli }
+        continue-on-error: true  # cota de armazenamento da conta pode estar cheia
+        with: { retention-days: 3, name: Fabrica-Linux-terminal, path: fabrica-go/build/fabrica-cli }
