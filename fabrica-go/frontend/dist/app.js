@@ -266,6 +266,11 @@ function reva(cfg) {
   return r;
 }
 
+function nav(cfg) {
+  cfg.mcp = cfg.mcp || [];
+  return cfg.mcp.find((m) => m.name === "Navegador");
+}
+
 function openSettings() {
   const f = $("#settingsform"), c = config;
   f.base_url.value = c.base_url; f.model.value = c.model;
@@ -274,6 +279,9 @@ function openSettings() {
   f.on_open_init.checked = c.on_open_init; f.max_steps.value = c.max_steps;
   const r = reva(c);
   f.reva_enabled.checked = r.enabled; f.reva_url.value = r.url;
+  const n = nav(c);
+  f.nav_enabled.checked = !!(n && n.enabled);
+  f.nav_show.checked = !(n && (n.args || []).includes("--headless"));
   const dirs = $("#dirs"); dirs.textContent = "";
   (c.allowed_dirs || []).forEach((d, i) => {
     const row = el("div", "dir"); row.append(el("span", "", d));
@@ -297,6 +305,12 @@ async function saveSettings(ev) {
   c.on_open_init = f.on_open_init.checked; c.max_steps = parseInt(f.max_steps.value, 10) || 25;
   c.allowed_dirs = config.allowed_dirs;
   const r = reva(c); r.enabled = f.reva_enabled.checked; r.url = f.reva_url.value.trim();
+  const n = nav(c);
+  if (n) {
+    n.enabled = f.nav_enabled.checked;
+    n.args = (n.args || []).filter((a) => a !== "--headless");
+    if (!f.nav_show.checked) n.args.push("--headless");
+  }
   const err = await api().SaveConfig(c);
   if (err) return say("notice error", err);
   $("#settings").hidden = true;

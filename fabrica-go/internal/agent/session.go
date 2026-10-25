@@ -472,21 +472,34 @@ func (s *Session) messages(goal string, ws *workspace.Workspace) []ai.Message {
 var reWords = []string{"ghidra", "reva", "binari", "decompil", "desmont", "assembly", "engenharia reversa",
 	".exe", ".dll", ".so", ".elf", "firmware", "malware", "funcao main", "função main", "endereco", "endereço", "mcp"}
 
+// webWords ativam o robô de tela (Playwright: navegador, cliques, prints).
+var webWords = []string{"site", "pagina", "página", "navegador", "botao", "botão", "botoes", "botões", "clique",
+	"clicar", "tela", "http", "localhost", "web", "formulario", "formulário", "login", "playwright", "interface"}
+
+// serverWords: palavras que ligam as ferramentas de cada servidor. Servidores
+// que não estão aqui entram sempre.
+var serverWords = map[string][]string{"ReVa": reWords, "Navegador": webWords}
+
 func (s *Session) mcpTools(goal string) []mcpx.Tool {
 	if s.MCP == nil {
 		return nil
 	}
-	tools := s.MCP.Tools()
-	if len(tools) == 0 || s.usedMCP {
-		return tools
-	}
 	g := strings.ToLower(goal)
-	for _, w := range reWords {
-		if strings.Contains(g, w) {
-			return tools
+	var out []mcpx.Tool
+	for _, t := range s.MCP.Tools() {
+		words, gated := serverWords[t.Server]
+		if !gated || s.usedMCP {
+			out = append(out, t)
+			continue
+		}
+		for _, w := range words {
+			if strings.Contains(g, w) {
+				out = append(out, t)
+				break
+			}
 		}
 	}
-	return nil
+	return out
 }
 
 func systemPrompt(ws *workspace.Workspace, tools []mcpx.Tool, green, commands bool, instructions string) string {
@@ -524,7 +537,9 @@ Regras: leia antes de editar; mudanças mínimas; não remova nem enfraqueça te
 		sb.WriteString("run_command está desligado nesta sessão.\n")
 	}
 	if len(tools) > 0 {
-		sb.WriteString("\nFERRAMENTAS EXTERNAS (mcp_call, ex.: Ghidra/ReVa para engenharia reversa):\n")
+		sb.WriteString("\nFERRAMENTAS EXTERNAS (mcp_call). Navegador.* = robô que abre o navegador e clica " +
+			"(use browser_navigate, depois browser_snapshot para ver os elementos e browser_click com target = o ref do elemento); " +
+			"ReVa.* = Ghidra:\n")
 		for i, t := range tools {
 			if i >= 60 {
 				sb.WriteString("[… mais ferramentas]\n")

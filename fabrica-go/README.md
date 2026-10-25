@@ -46,6 +46,21 @@ Se a IA precisar de outra pasta (ex.: `C:\Projetos\REA-Laboratorio`), o Fábrica
 **pergunta uma vez** e lembra a resposta. As pastas permitidas aparecem nos
 Ajustes, onde dá para remover.
 
+### Robô de tela (Playwright)
+
+Deixa a IA testar seu site ou app web como uma pessoa: abre o navegador, clica nos
+botões, preenche campos e confere o que aparece.
+
+1. Instale o [Node.js](https://nodejs.org) (versão LTS).
+2. Ajustes → **Ativar robô de tela** (opcional: **Mostrar o navegador** para ver os cliques).
+3. Peça, por exemplo: "teste todos os botões do site em http://localhost:3000" ou
+   "abra http://localhost:5173, faça login com teste/123 e confira se aparece o painel".
+
+Usa o servidor MCP oficial da Microsoft (`@playwright/mcp`, licença Apache-2.0, versão
+fixa); no Windows abre o Edge, que já vem instalado. Na primeira vez o `npx` baixa o
+robô. As ferramentas do navegador só entram no pedido quando ele fala de site,
+página, botão, tela, http/localhost…
+
 ### Ghidra + ReVa (engenharia reversa)
 
 1. Instale o Ghidra 12+ e a extensão [ReVa](https://github.com/cyberkaida/reverse-engineering-assistant).

@@ -32,6 +32,10 @@ jobs:
         with: { node-version: 22 }
       - run: npm install --no-save playwright@1.56.1 && npx playwright install --with-deps chromium
       - run: SHOTS=$PWD/e2e-prints bash e2e/run.sh
+      - name: Robô de tela de verdade (Playwright MCP) clicando num botão
+        run: |
+          exe=$(ls -d ~/.cache/ms-playwright/chromium-*/chrome-linux*/chrome | head -1)
+          FABRICA_REAL_PLAYWRIGHT=1 PLAYWRIGHT_EXECUTABLE="$exe" go test ./internal/engine -run TestRealPlaywright -count=1 -v
       - uses: actions/upload-artifact@v4
         if: always()
         continue-on-error: true

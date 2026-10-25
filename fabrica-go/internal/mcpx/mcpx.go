@@ -7,7 +7,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"os"
 	"os/exec"
+	"path/filepath"
+	"regexp"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -31,6 +35,7 @@ func (t Tool) FullName() string { return t.Server + "." + t.Name }
 type conn struct {
 	session *mcp.ClientSession
 	tools   []Tool
+	dir     string // pasta de trabalho (servidores por comando)
 }
 
 type Status struct {
@@ -41,6 +46,10 @@ type Status struct {
 }
 
 type Manager struct {
+	// WorkDir: pasta de trabalho dos servidores por comando (cada um numa
+	// subpasta), para que arquivos que eles criam não sujem outras pastas.
+	WorkDir string
+
 	mu     sync.Mutex
 	conns  map[string]*conn
 	status map[string]Status
@@ -58,7 +67,7 @@ func (m *Manager) Connect(ctx context.Context, servers []config.MCPServer) {
 			continue
 		}
 		st := Status{Name: s.Name}
-		c, err := dial(ctx, s)
+		c, err := m.dial(ctx, s)
 		if err != nil {
 			st.Error = friendly(s, err)
 		} else {
@@ -73,22 +82,49 @@ func (m *Manager) Connect(ctx context.Context, servers []config.MCPServer) {
 	}
 }
 
+// windowsCmd: no Windows, npx/npm são arquivos .cmd que o Go não acha sozinho.
+func windowsCmd(name string) string {
+	if runtime.GOOS == "windows" && (name == "npx" || name == "npm") {
+		return name + ".cmd"
+	}
+	return name
+}
+
 func friendly(s config.MCPServer, err error) string {
+	if s.Name == "Navegador" {
+		if _, lookErr := exec.LookPath(windowsCmd(s.Command)); lookErr != nil {
+			return "o robô de tela precisa do Node.js: instale em https://nodejs.org (versão LTS) e reabra o Fábrica"
+		}
+		return fmt.Sprintf("o robô de tela não iniciou (a primeira vez baixa o Playwright e pode demorar): %v", err)
+	}
 	if s.URL != "" {
 		return fmt.Sprintf("não conectou em %s (o Ghidra está aberto com o ReVa ativo e um projeto aberto?): %v", s.URL, err)
 	}
 	return fmt.Sprintf("não iniciou %s: %v", s.Command, err)
 }
 
-func dial(ctx context.Context, s config.MCPServer) (*conn, error) {
-	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+func (m *Manager) dial(ctx context.Context, s config.MCPServer) (*conn, error) {
+	dir := ""
+	timeout := 15 * time.Second
+	if s.Command != "" {
+		timeout = 3 * time.Minute // npx baixa o pacote na primeira vez
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	var t mcp.Transport
 	switch {
 	case s.URL != "":
 		t = &mcp.StreamableClientTransport{Endpoint: s.URL, HTTPClient: &http.Client{Timeout: 5 * time.Minute}, MaxRetries: 1, DisableStandaloneSSE: true}
 	case s.Command != "":
-		t = &mcp.CommandTransport{Command: exec.Command(s.Command, s.Args...)}
+		cmd := exec.Command(windowsCmd(s.Command), s.Args...)
+		if m.WorkDir != "" {
+			dir = filepath.Join(m.WorkDir, s.Name)
+			if err := os.MkdirAll(dir, 0o755); err == nil {
+				cmd.Dir = dir
+			}
+		}
+		hideConsole(cmd)
+		t = &mcp.CommandTransport{Command: cmd}
 	default:
 		return nil, fmt.Errorf("servidor sem url nem comando")
 	}
@@ -102,7 +138,7 @@ func dial(ctx context.Context, s config.MCPServer) (*conn, error) {
 		session.Close()
 		return nil, err
 	}
-	c := &conn{session: session}
+	c := &conn{session: session, dir: dir}
 	for _, tl := range res.Tools {
 		c.tools = append(c.tools, Tool{
 			Server: s.Name, Name: tl.Name,
@@ -206,11 +242,37 @@ func (m *Manager) Call(ctx context.Context, full string, args map[string]any) (s
 		b, _ := json.MarshalIndent(res.StructuredContent, "", " ")
 		sb.Write(b)
 	}
-	text := strings.TrimSpace(sb.String())
+	text := inlineFiles(strings.TrimSpace(sb.String()), c.dir)
 	if res.IsError {
 		return "", fmt.Errorf("%s", text)
 	}
 	return text, nil
+}
+
+var fileLink = regexp.MustCompile(`\[(Snapshot|Console|Network)[^\]]*\]\(([^)\s]+\.(?:yml|yaml|log|txt|md))\)`)
+
+// inlineFiles: o robô de tela (Playwright) às vezes responde com um link para
+// um arquivo em vez do conteúdo; a IA precisa ver o conteúdo.
+func inlineFiles(text, dir string) string {
+	return fileLink.ReplaceAllStringFunc(text, func(link string) string {
+		m := fileLink.FindStringSubmatch(link)
+		p := m[2]
+		if !filepath.IsAbs(p) {
+			if dir == "" {
+				return link
+			}
+			p = filepath.Join(dir, filepath.FromSlash(p))
+		}
+		b, err := os.ReadFile(p)
+		if err != nil {
+			return link
+		}
+		body := string(b)
+		if len(body) > 6000 {
+			body = body[:6000] + "\n[…]"
+		}
+		return m[1] + ":\n```\n" + strings.TrimRight(body, "\n") + "\n```"
+	})
 }
 
 func (m *Manager) CloseAll() {

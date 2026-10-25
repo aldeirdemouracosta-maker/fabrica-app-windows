@@ -36,6 +36,7 @@
       <button class="chip">adicione testes para as funções principais</button>
       <button class="chip">corrija os testes</button>
       <button class="chip">o que este projeto faz?</button>
+      <button class="chip">teste todos os botões do site em http://localhost:3000</button>
       <button class="chip">decompile a função main do binário (Ghidra)</button>
     </div>
   </section>
@@ -75,6 +76,11 @@
     <h3>Pastas fora do projeto</h3>
     <p class="muted">A IA pergunta uma vez antes de usar outra pasta. Permitidas:</p>
     <div id="dirs" class="dirs"></div>
+
+    <h3>Robô de tela (Playwright)</h3>
+    <p class="muted">Deixa a IA abrir seu site ou app web no navegador, clicar nos botões, preencher campos e conferir a tela. Ex.: "teste todos os botões do site em http://localhost:3000". Precisa do <b>Node.js</b> instalado (nodejs.org); na primeira vez baixa o robô.</p>
+    <label class="check"><input type="checkbox" name="nav_enabled"> Ativar robô de tela</label>
+    <label class="check"><input type="checkbox" name="nav_show"> Mostrar o navegador enquanto o robô testa</label>
 
     <h3>Ghidra (ReVa)</h3>
     <p class="muted">No Ghidra 12+, instale o ReVa, abra um projeto e mude a porta do ReVa para 8090 (Edit → Tool Options → ReVa), porque o llama-server usa a 8080.</p>

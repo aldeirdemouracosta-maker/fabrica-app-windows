@@ -61,6 +61,7 @@ func New(dataDir string, ui UI) *Engine {
 	e := &Engine{ui: ui, store: st, dataDir: dataDir, cfg: st.Load(),
 		Tasks: tasks.Open(dataDir), cps: checkpoint.NewStore(dataDir),
 		MCP: mcpx.NewManager(), wake: make(chan struct{}, 1)}
+	e.MCP.WorkDir = filepath.Join(dataDir, "mcp")
 	e.client = e.newClient()
 	go e.worker()
 	go e.MCP.Connect(context.Background(), e.cfg.MCP)

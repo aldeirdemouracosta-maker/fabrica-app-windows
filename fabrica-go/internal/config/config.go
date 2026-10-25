@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 )
 
@@ -58,10 +59,24 @@ func Default() Config {
 		GreenMode:   true,
 		OnOpenInit:  true,
 		AutoFixGate: true,
-		MCP: []MCPServer{{
-			Name: "ReVa", URL: "http://localhost:8090/mcp/message", Enabled: false,
-		}},
+		MCP: []MCPServer{
+			{Name: "ReVa", URL: "http://localhost:8090/mcp/message"},
+			PlaywrightServer(),
+		},
 	}
+}
+
+// PlaywrightVersion é a versão fixa do robô de tela (servidor MCP da Microsoft).
+const PlaywrightVersion = "0.0.83"
+
+// PlaywrightServer é o "robô de tela": abre o navegador e clica como uma pessoa.
+// No Windows usa o Edge, que já vem instalado. Precisa do Node.js (npx).
+func PlaywrightServer() MCPServer {
+	args := []string{"-y", "@playwright/mcp@" + PlaywrightVersion}
+	if runtime.GOOS == "windows" {
+		args = append(args, "--browser", "msedge")
+	}
+	return MCPServer{Name: "Navegador", Command: "npx", Args: args}
 }
 
 // Dir é a pasta de dados: FABRICA_HOME ou %APPDATA%\Fabrica / ~/.config/fabrica.
@@ -128,6 +143,14 @@ func Normalize(c Config) Config {
 	c.ContextSize = clamp(c.ContextSize, 2048, 262144, d.ContextSize)
 	c.MaxTokens = clamp(c.MaxTokens, 256, 32768, d.MaxTokens)
 	c.TimeoutSec = clamp(c.TimeoutSec, 10, 3600, d.TimeoutSec)
+	// configurações antigas não têm o robô de tela: acrescenta (desligado)
+	hasNav := false
+	for _, s := range c.MCP {
+		hasNav = hasNav || s.Name == "Navegador"
+	}
+	if !hasNav {
+		c.MCP = append(c.MCP, PlaywrightServer())
+	}
 	return c
 }
 

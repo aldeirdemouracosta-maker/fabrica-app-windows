@@ -37,6 +37,23 @@ const ok = (msg) => console.log(`✓ ${++n}. ${msg}`);
   await page.locator("#settings").waitFor({ state: "hidden" });
   ok("Ajustes: Testar conexão e Salvar");
 
+  // Robô de tela: liga, sem mostrar navegador, confere que salvou; depois desliga
+  const navCfg = async () => (await page.evaluate(() => window.go.main.App.State())).config.mcp.find((m) => m.name === "Navegador");
+  await page.click("#settingsbtn");
+  await page.check("input[name=nav_enabled]");
+  await page.uncheck("input[name=nav_show]");
+  await page.click("#settingsform button[type=submit]");
+  let nc = await navCfg();
+  if (!nc.enabled || !nc.args.includes("--headless") || !nc.args.some((a) => a.startsWith("@playwright/mcp@"))) throw new Error("robô de tela não salvou: " + JSON.stringify(nc));
+  await page.click("#settingsbtn");
+  if (!(await page.isChecked("input[name=nav_enabled]")) || (await page.isChecked("input[name=nav_show]"))) throw new Error("Ajustes não mostram o que foi salvo");
+  await page.uncheck("input[name=nav_enabled]");
+  await page.check("input[name=nav_show]");
+  await page.click("#settingsform button[type=submit]");
+  nc = await navCfg();
+  if (nc.enabled || nc.args.includes("--headless")) throw new Error("desligar o robô não salvou");
+  ok("Ajustes: liga e desliga o robô de tela (Playwright)");
+
   // Menu de projetos → Abrir outra pasta
   await page.click("#project");
   await page.click("#openother");
