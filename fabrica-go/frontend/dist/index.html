@@ -11,6 +11,7 @@
   <button id="project" class="project" title="Trocar de projeto">
     <span class="dot" id="aidot"></span><span id="projname">Abrir projeto…</span>
   </button>
+  <button id="openfolder" class="ghost small" title="Abrir a pasta do projeto no Explorador" hidden>📂</button>
   <span id="working" class="working" hidden>trabalhando…</span>
   <div class="spacer"></div>
   <button id="tasksbtn" class="ghost" title="Tarefas anteriores">Tarefas <span id="taskcount" class="count" hidden></span></button>
@@ -77,6 +78,13 @@
   </form>
 </div>
 
+<div id="viewer" class="modal" hidden>
+  <div class="panel wide">
+    <div class="drawer-head"><h2 id="viewername">arquivo</h2><button type="button" class="ghost small close" data-close="viewer">✕</button></div>
+    <pre id="viewertext"></pre>
+  </div>
+</div>
+
 <template id="taskcard">
   <article class="task">
     <div class="task-head">
@@ -86,6 +94,7 @@
     </div>
     <div class="live muted"></div>
     <div class="summary"></div>
+    <div class="files"></div>
     <div class="actions"></div>
     <details class="steps"><summary>passos</summary><ol></ol></details>
     <details class="diff" hidden><summary>mudanças</summary><pre></pre></details>

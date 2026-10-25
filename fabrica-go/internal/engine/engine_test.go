@@ -14,6 +14,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"fabrica/internal/agent"
 	"fabrica/internal/config"
 	"fabrica/internal/tasks"
 )
@@ -34,24 +35,25 @@ func (f *fakeAI) handler() http.Handler {
 		var req struct {
 			Messages []struct{ Content string } `json:"messages"`
 			Stream   bool                       `json:"stream"`
+			Format   any                        `json:"response_format"`
 		}
 		json.NewDecoder(r.Body).Decode(&req)
 		f.mu.Lock()
 		f.prompts = append(f.prompts, req.Messages[len(req.Messages)-1].Content)
-		var content string
-		if req.Stream {
-			content = "Olá! Sou o assistente."
-		} else if len(f.actions) > 0 {
+		content := "Olá! Sou o assistente."
+		pieces := []string{"Olá! ", "Sou o assistente."}
+		if req.Format != nil && len(f.actions) > 0 { // passo do agente
 			b, _ := json.Marshal(f.actions[0])
 			if len(f.actions) > 1 {
 				f.actions = f.actions[1:]
 			}
 			content = string(b)
+			pieces = strings.Split(content, "") // um "token" por caractere
 		}
 		f.mu.Unlock()
 		if req.Stream {
 			w.Header().Set("Content-Type", "text/event-stream")
-			for _, p := range []string{"Olá! ", "Sou o assistente."} {
+			for _, p := range pieces {
 				b, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"delta": map[string]any{"content": p}}}})
 				w.Write([]byte("data: " + string(b) + "\n\n"))
 			}
@@ -74,6 +76,9 @@ type fakeUI struct {
 func (u *fakeUI) Emit(ev string, data any) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
+	if m, ok := data.(map[string]any); ok && ev == "step" {
+		ev += ":" + m["event"].(agent.Event).Kind
+	}
 	u.events = append(u.events, ev)
 	if ev == "chat" {
 		u.chat.WriteString(data.(string))
@@ -306,5 +311,109 @@ func TestPortClashWarning(t *testing.T) {
 	e.mu.Unlock()
 	if !strings.Contains(e.Status().Warning, "mesma porta") {
 		t.Fatal("sem aviso de porta repetida")
+	}
+}
+
+func TestReviewSurvivesRestart(t *testing.T) {
+	e, _, _, proj := setup(t, addSub)
+	cfg := e.Config()
+	cfg.Level = "sugerir"
+	e.SaveConfig(cfg)
+	e.Send("adicione uma função Sub em calc.go")
+	tk := waitTask(t, e, func(t tasks.Task) bool { return t.Status == tasks.Review })
+	e.Close()
+	e2 := New(e.dataDir, &fakeUI{})
+	defer e2.Close()
+	e2.OpenProject(proj)
+	if err := e2.ApplyTask(tk.ID); err != nil {
+		t.Fatalf("depois de reabrir: %v", err)
+	}
+	b, _ := os.ReadFile(filepath.Join(proj, "calc.go"))
+	if !strings.Contains(string(b), "func Sub") {
+		t.Fatal("não aplicou depois de reabrir")
+	}
+}
+
+func TestRunCommandAsksAndRuns(t *testing.T) {
+	e, f, ui, _ := setup(t, []map[string]any{
+		{"thought": "instalar", "action": "run_command", "command": "echo fabrica-ok"},
+		{"thought": "versão", "action": "run_command", "command": "go version"},
+		{"thought": "pronto", "action": "finish", "summary": "rodei"},
+	})
+	e.Send("instale as dependências do projeto")
+	waitTask(t, e, func(t tasks.Task) bool { return t.Status == tasks.NoChanges })
+	if len(ui.asked) != 1 { // "go version" é só leitura: não pergunta
+		t.Fatalf("perguntou %d vezes: %v", len(ui.asked), ui.asked)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if !strings.Contains(strings.Join(f.prompts, "\n"), "fabrica-ok") {
+		t.Fatal("saída do comando não voltou para o agente")
+	}
+}
+
+func TestRunCommandDenied(t *testing.T) {
+	e, f, ui, proj := setup(t, []map[string]any{
+		{"thought": "criar", "action": "run_command", "command": "echo x > criado.txt"},
+		{"thought": "pronto", "action": "finish", "summary": "não deixou"},
+	})
+	ui.allow = false
+	e.Send("crie o arquivo criado.txt agora")
+	waitTask(t, e, func(t tasks.Task) bool { return t.Status == tasks.NoChanges })
+	if fileExists(filepath.Join(proj, "criado.txt")) {
+		t.Fatal("rodou sem permissão")
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if !strings.Contains(strings.Join(f.prompts, "\n"), "NÃO permitiu") {
+		t.Fatal("o agente não soube da recusa")
+	}
+}
+
+func TestTokenProgressEvents(t *testing.T) {
+	e, _, ui, _ := setup(t, addSub)
+	e.Send("adicione uma função Sub em calc.go")
+	waitTask(t, e, func(t tasks.Task) bool { return t.Status == tasks.Applied })
+	ui.mu.Lock()
+	defer ui.mu.Unlock()
+	if !strings.Contains(strings.Join(ui.events, " "), "step:tokens") {
+		t.Fatal("sem eventos de progresso da geração")
+	}
+}
+
+func TestReadFileForViewer(t *testing.T) {
+	e, _, ui, _ := setup(t, nil)
+	if text, err := e.ReadFile("calc.go"); err != nil || !strings.Contains(text, "func Add") {
+		t.Fatalf("%q %v", text, err)
+	}
+	if _, err := e.ReadFile(filepath.Join(t.TempDir(), "x.txt")); err == nil {
+		t.Fatal("leu fora do projeto sem permissão")
+	}
+	if len(ui.asked) != 0 {
+		t.Fatal("o visualizador não pode perguntar permissão")
+	}
+}
+
+func TestUnrelatedGoalHidesGhidraTools(t *testing.T) {
+	server := mcp.NewServer(&mcp.Implementation{Name: "reva-falso", Version: "1"}, nil)
+	mcp.AddTool(server, &mcp.Tool{Name: "list_functions", Description: "Lista funções"},
+		func(ctx context.Context, req *mcp.CallToolRequest, a struct{}) (*mcp.CallToolResult, any, error) {
+			return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "main"}}}, nil, nil
+		})
+	srv := httptest.NewServer(mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, nil))
+	t.Cleanup(srv.Close)
+	e, f, _, _ := setup(t, []map[string]any{{"thought": "pronto", "action": "finish", "summary": "ok"}})
+	cfg := e.Config()
+	cfg.MCP = []config.MCPServer{{Name: "ReVa", URL: srv.URL, Enabled: true}}
+	e.SaveConfig(cfg)
+	for deadline := time.Now().Add(10 * time.Second); len(e.MCP.Tools()) == 0 && time.Now().Before(deadline); {
+		time.Sleep(20 * time.Millisecond)
+	}
+	e.Send("adicione um comentário em calc.go")
+	waitTask(t, e, func(t tasks.Task) bool { return t.Status == tasks.NoChanges })
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if strings.Contains(strings.Join(f.prompts, "\n"), "ReVa.list_functions") {
+		t.Fatal("ferramentas do Ghidra no prompt de um pedido comum")
 	}
 }

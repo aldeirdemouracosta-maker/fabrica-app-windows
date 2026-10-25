@@ -4,7 +4,9 @@
 package engine
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -32,7 +34,7 @@ const InitGoal = "Crie (ou atualize) o arquivo AGENTS.md na raiz do projeto: o q
 
 // UI é o que a janela ou o terminal oferecem ao Engine.
 type UI interface {
-	Emit(event string, data any)    // "task", "step", "chat", "chat_done", "gates", "notice", "status"
+	Emit(event string, data any)    // "task", "tasks", "step", "chat", "chat_done", "gates", "notice", "status"
 	Confirm(title, msg string) bool // pergunta sim/não (permissão de pasta)
 }
 
@@ -155,7 +157,6 @@ func (e *Engine) allowFolder(dir string) {
 type Status struct {
 	Project string        `json:"project"`
 	AI      string        `json:"ai"`
-	AIOK    bool          `json:"ai_ok"`
 	Working bool          `json:"working"`
 	Level   string        `json:"level"`
 	MCP     []mcpx.Status `json:"mcp"`
@@ -367,7 +368,11 @@ func (e *Engine) runTask(t tasks.Task) {
 	}
 	ov := agent.NewOverlay(ws)
 	sess := &agent.Session{
-		Chat:         client.Chat,
+		Chat: client.ChatProgress,
+		Approve: func(cmd string) bool {
+			return e.ui.Confirm("Rodar comando no projeto",
+				fmt.Sprintf("A IA quer rodar no projeto:\n\n%s\n\nPermitir?", cmd))
+		},
 		Overlay:      ov,
 		MCP:          e.MCP,
 		Green:        t.Green,
@@ -424,30 +429,49 @@ func (e *Engine) runTask(t tasks.Task) {
 	}
 }
 
-var pending sync.Map // id -> []checkpoint.Edit
+// As mudanças de uma tarefa "para revisar" ficam gravadas em disco, para
+// continuarem disponíveis depois de fechar o programa.
+func (e *Engine) pendingPath(id string) string {
+	return filepath.Join(e.dataDir, "pendentes", id+".json")
+}
 
-func (e *Engine) setPending(id string, edits []checkpoint.Edit) { pending.Store(id, edits) }
+func (e *Engine) setPending(id string, edits []checkpoint.Edit) {
+	_ = os.MkdirAll(filepath.Dir(e.pendingPath(id)), 0o755)
+	if b, err := json.Marshal(edits); err == nil {
+		_ = os.WriteFile(e.pendingPath(id), b, 0o644)
+	}
+}
+
+func (e *Engine) loadPending(id string) ([]checkpoint.Edit, bool) {
+	b, err := os.ReadFile(e.pendingPath(id))
+	if err != nil {
+		return nil, false
+	}
+	var edits []checkpoint.Edit
+	return edits, json.Unmarshal(b, &edits) == nil && len(edits) > 0
+}
+
+func (e *Engine) dropPending(id string) { _ = os.Remove(e.pendingPath(id)) }
 
 // ApplyTask grava as mudanças de uma tarefa em revisão (com checkpoint).
 func (e *Engine) ApplyTask(id string) error {
-	v, ok := pending.Load(id)
+	edits, ok := e.loadPending(id)
 	if !ok {
-		return errors.New("as mudanças desta tarefa não estão mais na memória (o programa foi reiniciado)")
+		return errors.New("não encontrei as mudanças desta tarefa")
 	}
 	t, _ := e.Tasks.Get(id)
-	cp, err := e.cps.Apply(t.Goal, v.([]checkpoint.Edit))
+	cp, err := e.cps.Apply(t.Goal, edits)
 	if err != nil {
 		return err
 	}
-	pending.Delete(id)
+	e.dropPending(id)
 	nt, _ := e.Tasks.Update(id, func(x *tasks.Task) { x.Status, x.Checkpoint = tasks.Applied, cp })
 	e.ui.Emit("task", nt)
-	e.ui.Emit("files_changed", nt.Files)
 	return nil
 }
 
 func (e *Engine) DiscardTask(id string) error {
-	pending.Delete(id)
+	e.dropPending(id)
 	nt, ok := e.Tasks.Update(id, func(x *tasks.Task) { x.Status, x.Summary = tasks.Cancelled, "mudança descartada" })
 	if ok {
 		e.ui.Emit("task", nt)
@@ -466,7 +490,6 @@ func (e *Engine) UndoTask(id string) error {
 	}
 	nt, _ := e.Tasks.Update(id, func(x *tasks.Task) { x.Status = tasks.Undone })
 	e.ui.Emit("task", nt)
-	e.ui.Emit("files_changed", nt.Files)
 	return nil
 }
 
@@ -480,12 +503,41 @@ func (e *Engine) UndoLast() error {
 
 // DeleteTask apaga a tarefa da lista (e cancela se estiver na fila).
 func (e *Engine) DeleteTask(id string) error {
-	pending.Delete(id)
+	e.dropPending(id)
 	if !e.Tasks.Delete(id) {
 		return errors.New("pare a tarefa antes de apagar")
 	}
 	e.ui.Emit("tasks", nil)
 	return nil
+}
+
+// ReadFile devolve o conteúdo de um arquivo do projeto (ou de pasta permitida) para a tela.
+func (e *Engine) ReadFile(rel string) (string, error) {
+	e.mu.Lock()
+	ws := e.ws
+	e.mu.Unlock()
+	if ws == nil {
+		return "", config.ErrNoProject
+	}
+	abs, err := ws.ResolveNoAsk(rel)
+	if err != nil {
+		return "", err
+	}
+	st, err := os.Stat(abs)
+	if err != nil {
+		return "", fmt.Errorf("arquivo não existe (ainda não aplicado?): %s", rel)
+	}
+	if st.Size() > 1<<20 {
+		return "", fmt.Errorf("arquivo grande demais para mostrar (%d KB)", st.Size()/1024)
+	}
+	b, err := os.ReadFile(abs)
+	if err != nil {
+		return "", err
+	}
+	if bytes.IndexByte(b[:min(len(b), 8000)], 0) >= 0 {
+		return "", errors.New("arquivo binário")
+	}
+	return string(b), nil
 }
 
 func (e *Engine) ClearFinished() int {

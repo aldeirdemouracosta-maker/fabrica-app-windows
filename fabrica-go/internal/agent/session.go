@@ -29,13 +29,14 @@ type Action struct {
 	New     string         `json:"new,omitempty"`
 	Content string         `json:"content,omitempty"`
 	Query   string         `json:"query,omitempty"`
+	Command string         `json:"command,omitempty"`
 	Tool    string         `json:"tool,omitempty"`
 	Args    map[string]any `json:"args,omitempty"`
 	Summary string         `json:"summary,omitempty"`
 	Start   int            `json:"start_line,omitempty"`
 }
 
-var Actions = []string{"list_files", "read_file", "search", "edit_file", "write_file", "run_gates", "mcp_call", "finish"}
+var Actions = []string{"list_files", "read_file", "search", "edit_file", "write_file", "run_gates", "run_command", "mcp_call", "finish"}
 
 // Schema restringe a resposta do modelo (llama.cpp aplica por gramática).
 func Schema() map[string]any {
@@ -50,6 +51,7 @@ func Schema() map[string]any {
 			"new":        str,
 			"content":    str,
 			"query":      str,
+			"command":    str,
 			"tool":       str,
 			"args":       map[string]any{"type": "object"},
 			"summary":    str,
@@ -85,7 +87,10 @@ type Result struct {
 }
 
 type Session struct {
-	Chat         func(ctx context.Context, msgs []ai.Message, schema map[string]any) (string, error)
+	// Chat chama o modelo; onToken (pode ser nil) recebe os pedaços da resposta.
+	Chat func(ctx context.Context, msgs []ai.Message, schema map[string]any, onToken func(string)) (string, error)
+	// Approve pergunta ao usuário antes de rodar um comando no projeto (nil = nunca roda).
+	Approve      func(command string) bool
 	Overlay      *Overlay
 	MCP          *mcpx.Manager
 	Green        bool
@@ -96,6 +101,7 @@ type Session struct {
 
 	steps     []Step
 	lastGates *bool
+	usedMCP   bool
 }
 
 func (s *Session) emit(e Event) {
@@ -120,7 +126,13 @@ func (s *Session) Run(ctx context.Context, goal string) Result {
 		}
 		n := len(s.steps) + 1
 		s.emit(Event{Kind: "thinking", N: n})
-		raw, err := s.Chat(ctx, s.messages(goal, ws), Schema())
+		pieces := 0
+		raw, err := s.Chat(ctx, s.messages(goal, ws), Schema(), func(string) {
+			// cada pedaço do streaming ≈ 1 token; avisa a tela a cada 20
+			if pieces++; pieces%20 == 0 {
+				s.emit(Event{Kind: "tokens", N: n, Text: fmt.Sprint(pieces)})
+			}
+		})
 		if err != nil {
 			if ctx.Err() != nil {
 				return s.result("cancelled", "cancelado")
@@ -137,7 +149,7 @@ func (s *Session) Run(ctx context.Context, goal string) Result {
 			continue
 		}
 		invalid = 0
-		key := act.Action + "|" + act.Path + "|" + act.Query + "|" + act.Old + "|" + act.Tool
+		key := act.Action + "|" + act.Path + "|" + act.Query + "|" + act.Old + "|" + act.Tool + "|" + act.Command
 		if repeats[key]++; repeats[key] >= 3 && act.Action != "run_gates" && act.Action != "finish" {
 			return s.result("error", "o agente repetiu a mesma ação sem progresso")
 		}
@@ -170,6 +182,8 @@ func target(a Action) string {
 		return a.Path
 	case a.Query != "":
 		return a.Query
+	case a.Command != "":
+		return a.Command
 	}
 	return ""
 }
@@ -237,7 +251,10 @@ func (s *Session) execute(ctx context.Context, a Action) (string, bool) {
 	switch a.Action {
 	case "run_gates":
 		return s.runGates(ctx)
+	case "run_command":
+		return s.runCommand(ctx, a.Command)
 	case "mcp_call":
+		s.usedMCP = true
 		if s.MCP == nil {
 			return "ERRO: nenhum servidor MCP conectado.", false
 		}
@@ -420,7 +437,7 @@ func clip(s string, n int) string {
 }
 
 func (s *Session) messages(goal string, ws *workspace.Workspace) []ai.Message {
-	sys := systemPrompt(ws, s.MCP, s.Green, s.Instructions)
+	sys := systemPrompt(ws, s.mcpTools(goal), s.Green, s.Approve != nil, s.Instructions)
 	var hist strings.Builder
 	budget := max(4000, s.CtxTokens*3) - len(sys) - len(goal) - 2000
 	// os passos mais recentes ficam inteiros; os antigos viram uma linha
@@ -450,7 +467,29 @@ func (s *Session) messages(goal string, ws *workspace.Workspace) []ai.Message {
 	return []ai.Message{{Role: "system", Content: sys}, {Role: "user", Content: user}}
 }
 
-func systemPrompt(ws *workspace.Workspace, m *mcpx.Manager, green bool, instructions string) string {
+// Palavras que indicam engenharia reversa: só então as ferramentas do Ghidra
+// (dezenas) entram no prompt, que é pequeno nos modelos locais.
+var reWords = []string{"ghidra", "reva", "binari", "decompil", "desmont", "assembly", "engenharia reversa",
+	".exe", ".dll", ".so", ".elf", "firmware", "malware", "funcao main", "função main", "endereco", "endereço", "mcp"}
+
+func (s *Session) mcpTools(goal string) []mcpx.Tool {
+	if s.MCP == nil {
+		return nil
+	}
+	tools := s.MCP.Tools()
+	if len(tools) == 0 || s.usedMCP {
+		return tools
+	}
+	g := strings.ToLower(goal)
+	for _, w := range reWords {
+		if strings.Contains(g, w) {
+			return tools
+		}
+	}
+	return nil
+}
+
+func systemPrompt(ws *workspace.Workspace, tools []mcpx.Tool, green, commands bool, instructions string) string {
 	var sb strings.Builder
 	sb.WriteString(`Você é o agente de programação do Fábrica. Trabalhe em passos curtos e responda SEMPRE com um único objeto JSON:
 {"thought": "por quê", "action": "<ação>", ...campos da ação}
@@ -462,7 +501,8 @@ Ações:
 - edit_file {path, old, new}: troca o trecho exato old por new (old vazio = acrescenta no fim; arquivo novo se não existir). Leia antes.
 - write_file {path, content}: grava o arquivo inteiro (prefira edit_file)
 - run_gates {}: roda compilação e testes numa cópia com suas edições
-- mcp_call {tool, args}: chama uma ferramenta externa (lista abaixo)
+- run_command {command}: roda um comando no projeto real (ex.: pip install -r requirements.txt) — o usuário aprova antes; para editar código use edit_file
+- mcp_call {tool, args}: chama uma ferramenta externa (lista abaixo, quando houver)
 - finish {summary}: termina, com um resumo curto em português
 
 Regras: leia antes de editar; mudanças mínimas; não remova nem enfraqueça testes; responda em português.
@@ -480,16 +520,17 @@ Regras: leia antes de editar; mudanças mínimas; não remova nem enfraqueça te
 	if cut {
 		sb.WriteString("[… mais arquivos; use list_files/search]\n")
 	}
-	if m != nil {
-		if tools := m.Tools(); len(tools) > 0 {
-			sb.WriteString("\nFERRAMENTAS EXTERNAS (mcp_call, ex.: Ghidra/ReVa para engenharia reversa):\n")
-			for i, t := range tools {
-				if i >= 60 {
-					sb.WriteString("[… mais ferramentas]\n")
-					break
-				}
-				fmt.Fprintf(&sb, "- %s(%s): %s\n", t.FullName(), t.Params, t.Description)
+	if !commands {
+		sb.WriteString("run_command está desligado nesta sessão.\n")
+	}
+	if len(tools) > 0 {
+		sb.WriteString("\nFERRAMENTAS EXTERNAS (mcp_call, ex.: Ghidra/ReVa para engenharia reversa):\n")
+		for i, t := range tools {
+			if i >= 60 {
+				sb.WriteString("[… mais ferramentas]\n")
+				break
 			}
+			fmt.Fprintf(&sb, "- %s(%s): %s\n", t.FullName(), t.Params, t.Description)
 		}
 	}
 	if strings.TrimSpace(instructions) != "" {

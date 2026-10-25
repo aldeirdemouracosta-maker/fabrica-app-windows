@@ -43,6 +43,7 @@ function renderStatus(s) {
   const name = s.project ? s.project.split(/[\\/]/).filter(Boolean).pop() : "Abrir projeto…";
   $("#projname").textContent = name;
   $("#project").title = s.project || "Abrir projeto";
+  $("#openfolder").hidden = !s.project;
   $("#working").hidden = !s.working;
   const w = $("#warning");
   w.hidden = !s.warning;
@@ -94,6 +95,12 @@ function fillCard(c, t) {
   let summary = t.summary || "";
   if (t.status === "aplicada") summary = `${summary}\n✓ ${t.files.length} arquivo(s) alterado(s) • testes ${t.gates}`.trim();
   $(".summary", c).textContent = summary;
+  const files = $(".files", c);
+  if (files._key !== (t.files || []).join("|")) {
+    files._key = (t.files || []).join("|");
+    files.textContent = "";
+    for (const f of t.files || []) files.append(button(f, "file", () => viewFile(f)));
+  }
   if (t.status !== "trabalhando") $(".live", c).textContent = "";
   const ol = $(".steps ol", c);
   const steps = (t.log || []).filter((l) => !l.startsWith("OBJETIVO: "));
@@ -164,6 +171,13 @@ function renderDrawer() {
   list.textContent = "";
   if (!tasks.length) list.append(el("div", "empty", "Nenhuma tarefa. Tudo limpo."));
   for (const t of tasks) list.append(makeCard(t));
+}
+
+async function viewFile(rel) {
+  const r = await api().ReadFile(rel);
+  $("#viewername").textContent = rel;
+  $("#viewertext").textContent = r.error ? "✖ " + r.error : r.text;
+  $("#viewer").hidden = false;
 }
 
 // ---------- enviar ----------
@@ -253,6 +267,7 @@ function bind() {
   input.addEventListener("input", autosize);
   for (const c of document.querySelectorAll(".chip")) c.onclick = () => submit(c.textContent);
   $("#project").onclick = pickProject;
+  $("#openfolder").onclick = () => api().OpenFolder();
   $("#tasksbtn").onclick = () => { $("#drawer").hidden = !$("#drawer").hidden; renderDrawer(); };
   $("#clearbtn").onclick = async () => {
     const n = await api().ClearFinished();
@@ -264,7 +279,7 @@ function bind() {
   $("#settingsform").onsubmit = saveSettings;
   $("#checkai").onclick = async () => { const r = await checkAI(); $("#checkres").textContent = r.message; };
   for (const b of document.querySelectorAll("[data-close]")) b.onclick = () => { $("#" + b.dataset.close).hidden = true; };
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape") { $("#settings").hidden = true; $("#drawer").hidden = true; } });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") { $("#settings").hidden = true; $("#drawer").hidden = true; $("#viewer").hidden = true; } });
 
   const on = window.runtime.EventsOn;
   on("task", upsertTask);
@@ -283,6 +298,7 @@ function bind() {
     if (!c) return;
     const live = $(".live", c);
     if (event.kind === "thinking") live.textContent = `passo ${event.n}: pensando…`;
+    else if (event.kind === "tokens") live.textContent = `passo ${event.n}: gerando… ~${event.text} tokens`;
     else if (event.kind === "gates") live.textContent = "rodando os testes…";
     else if (event.kind === "step" && event.step) {
       const s = event.step;
@@ -297,7 +313,6 @@ function bind() {
     const bad = rs.filter((r) => r.status !== "PASS");
     say("notice", bad.length ? `Testes: ✖ ${bad.map((r) => r.name).join(", ")} falharam.` : `Testes: ✓ ${rs.length} verdes.`);
   });
-  on("files_changed", () => {});
 }
 
 window.addEventListener("DOMContentLoaded", async () => {

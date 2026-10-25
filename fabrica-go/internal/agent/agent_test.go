@@ -57,3 +57,32 @@ func TestLooseEditAndReadBeforeEdit(t *testing.T) {
 		t.Fatal("o disco não pode mudar antes de aplicar")
 	}
 }
+
+func TestMCPToolsOnlyWhenRelevant(t *testing.T) {
+	s := &Session{}
+	if s.mcpTools("adicione um placar") != nil {
+		t.Fatal("sem MCP deve ser nil")
+	}
+	for _, g := range []string{"decompile a função main", "abra o binário no Ghidra"} {
+		found := false
+		for _, w := range reWords {
+			if strings.Contains(strings.ToLower(g), w) {
+				found = true
+			}
+		}
+		if !found {
+			t.Errorf("%q deveria ativar as ferramentas do Ghidra", g)
+		}
+	}
+}
+
+func TestReadOnlyCommands(t *testing.T) {
+	for cmd, want := range map[string]bool{
+		"git status": true, "git diff --stat": true, "go version": true,
+		"pip install x": false, "git status; rm -rf /": false, "ls > x": false, "rm -rf build": false,
+	} {
+		if isReadOnly(cmd) != want {
+			t.Errorf("%q: %v", cmd, !want)
+		}
+	}
+}

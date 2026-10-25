@@ -86,7 +86,9 @@ func within(path, dir string) bool {
 
 // Resolve transforma um caminho do modelo (relativo ao projeto ou absoluto) em
 // absoluto. Fora do projeto, pergunta uma vez ao usuário pela pasta de topo.
-func (w *Workspace) Resolve(p string) (string, error) {
+func (w *Workspace) Resolve(p string) (string, error) { return w.resolve(p, true) }
+
+func (w *Workspace) resolve(p string, mayAsk bool) (string, error) {
 	p = strings.TrimSpace(p)
 	if p == "" || p == "." {
 		return w.Root, nil
@@ -112,7 +114,7 @@ func (w *Workspace) Resolve(p string) (string, error) {
 	dir := topDir(abs)
 	denied := w.denied[strings.ToLower(dir)]
 	w.mu.Unlock()
-	if denied || w.ask == nil {
+	if denied || w.ask == nil || !mayAsk {
 		return "", &OutsideError{Path: abs, Dir: dir}
 	}
 	if !w.ask(dir) {
@@ -129,6 +131,9 @@ func (w *Workspace) Resolve(p string) (string, error) {
 	}
 	return abs, nil
 }
+
+// ResolveNoAsk resolve sem perguntar: só projeto e pastas já permitidas.
+func (w *Workspace) ResolveNoAsk(p string) (string, error) { return w.resolve(p, false) }
 
 // topDir: a pasta a permitir. Para um arquivo, a pasta dele; nunca a raiz do disco.
 func topDir(abs string) string {

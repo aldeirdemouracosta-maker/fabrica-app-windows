@@ -86,6 +86,12 @@ func (a *App) Cancel()                           { a.e.Cancel() }
 func (a *App) RunGates() []gates.Result          { return a.e.RunGates() }
 func (a *App) SaveConfig(c config.Config) string { return errText(a.e.SaveConfig(c)) }
 
+// ReadFile mostra um arquivo do projeto: {"text": ..., "error": ...}.
+func (a *App) ReadFile(rel string) map[string]string {
+	text, err := a.e.ReadFile(rel)
+	return map[string]string{"text": text, "error": errText(err)}
+}
+
 func (a *App) CheckAI() map[string]any {
 	ok, msg := a.e.CheckAI()
 	return map[string]any{"ok": ok, "message": msg}

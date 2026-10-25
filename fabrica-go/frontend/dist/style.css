@@ -81,4 +81,10 @@ pre { background: #070c10; border: 1px solid var(--line); border-radius: 8px; pa
 .dirs { margin: 0 16px; display: flex; flex-direction: column; gap: 4px; }
 .dirs .dir { display: flex; gap: 8px; align-items: center; font-size: 12px; background: var(--bg); padding: 4px 8px; border-radius: 6px; }
 .dirs .dir span { flex: 1; word-break: break-all; }
+.files { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.files:empty { display: none; }
+.file { font: 12px Consolas, "Cascadia Mono", monospace; background: var(--panel2); border: 1px solid var(--line); padding: 1px 8px; border-radius: 6px; }
+.file:hover { border-color: var(--accent); }
+.panel.wide { width: min(900px, 100%); }
+.panel.wide pre { margin: 12px; max-height: 70vh; }
 [hidden] { display: none !important; }

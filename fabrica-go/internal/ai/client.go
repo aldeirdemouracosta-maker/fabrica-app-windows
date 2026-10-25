@@ -139,7 +139,13 @@ func (c *Client) payload(ctx context.Context, msgs []Message, stream bool) (map[
 // Chat devolve a resposta inteira. Com schema, pede JSON restrito; se o servidor
 // recusar (400/422/500/501), tenta de novo sem o schema.
 func (c *Client) Chat(ctx context.Context, msgs []Message, schema map[string]any) (string, error) {
-	p, err := c.payload(ctx, msgs, false)
+	return c.ChatProgress(ctx, msgs, schema, nil)
+}
+
+// ChatProgress é o Chat com streaming: onToken recebe cada pedaço (para mostrar
+// "gerando… N tokens" enquanto o modelo local pensa). onToken pode ser nil.
+func (c *Client) ChatProgress(ctx context.Context, msgs []Message, schema map[string]any, onToken func(string)) (string, error) {
+	p, err := c.payload(ctx, msgs, onToken != nil)
 	if err != nil {
 		return "", err
 	}
@@ -162,24 +168,7 @@ func (c *Client) Chat(ctx context.Context, msgs []Message, schema map[string]any
 			return "", err
 		}
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode >= 300 {
-		b, _ := io.ReadAll(io.LimitReader(resp.Body, 2000))
-		return "", fmt.Errorf("a IA respondeu com erro %d: %s", resp.StatusCode, strings.TrimSpace(string(b)))
-	}
-	var out struct {
-		Choices []struct {
-			Message      Message `json:"message"`
-			FinishReason string  `json:"finish_reason"`
-		} `json:"choices"`
-	}
-	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
-		return "", fmt.Errorf("resposta da IA ilegível: %w", err)
-	}
-	if len(out.Choices) == 0 {
-		return "", errors.New("a IA não devolveu resposta")
-	}
-	return out.Choices[0].Message.Content, nil
+	return readAnswer(ctx, resp, onToken)
 }
 
 func isSchemaRefusal(code int) bool {
@@ -188,35 +177,37 @@ func isSchemaRefusal(code int) bool {
 
 // Stream manda cada pedaço para onToken e devolve o texto completo.
 func (c *Client) Stream(ctx context.Context, msgs []Message, onToken func(string)) (string, error) {
-	p, err := c.payload(ctx, msgs, true)
-	if err != nil {
-		return "", err
-	}
-	resp, err := c.do(ctx, http.MethodPost, "/chat/completions", p)
-	if err != nil {
-		return "", err
-	}
+	return c.ChatProgress(ctx, msgs, nil, onToken)
+}
+
+// readAnswer lê a resposta inteira (JSON) ou em pedaços (SSE).
+func readAnswer(ctx context.Context, resp *http.Response, onToken func(string)) (string, error) {
 	defer resp.Body.Close()
 	if resp.StatusCode >= 300 {
 		b, _ := io.ReadAll(io.LimitReader(resp.Body, 2000))
 		return "", fmt.Errorf("a IA respondeu com erro %d: %s", resp.StatusCode, strings.TrimSpace(string(b)))
 	}
 	if !strings.Contains(resp.Header.Get("Content-Type"), "event-stream") {
-		// Servidor ignorou stream=true: resposta inteira de uma vez.
 		var out struct {
 			Choices []struct {
 				Message Message `json:"message"`
 			} `json:"choices"`
 		}
-		if err := json.NewDecoder(resp.Body).Decode(&out); err != nil || len(out.Choices) == 0 {
-			return "", errors.New("resposta da IA ilegível")
+		if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+			return "", fmt.Errorf("resposta da IA ilegível: %w", err)
 		}
-		onToken(out.Choices[0].Message.Content)
-		return out.Choices[0].Message.Content, nil
+		if len(out.Choices) == 0 {
+			return "", errors.New("a IA não devolveu resposta")
+		}
+		text := out.Choices[0].Message.Content
+		if onToken != nil {
+			onToken(text)
+		}
+		return text, nil
 	}
 	var full strings.Builder
 	sc := bufio.NewScanner(resp.Body)
-	sc.Buffer(make([]byte, 64*1024), 1024*1024)
+	sc.Buffer(make([]byte, 64*1024), 4*1024*1024)
 	for sc.Scan() {
 		line := strings.TrimSpace(sc.Text())
 		if !strings.HasPrefix(line, "data:") {
@@ -236,7 +227,9 @@ func (c *Client) Stream(ctx context.Context, msgs []Message, onToken func(string
 		}
 		if piece := chunk.Choices[0].Delta.Content; piece != "" {
 			full.WriteString(piece)
-			onToken(piece)
+			if onToken != nil {
+				onToken(piece)
+			}
 		}
 	}
 	if err := sc.Err(); err != nil && ctx.Err() == nil {

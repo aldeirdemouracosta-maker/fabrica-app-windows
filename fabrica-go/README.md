@@ -20,13 +20,17 @@ sem Python, com **uma tela só**: você escreve o que quer e a IA faz.
 | "roda os testes" | Roda agora; se falharem, cria a tarefa de correção sozinho |
 | "desfaz" / "aplica" / "descarta" | Desfaz a última tarefa / aplica ou descarta a que espera revisão |
 | "limpa as tarefas" | Apaga as tarefas encerradas |
+| "instale as dependências" | O agente pode rodar comandos no projeto (`pip install…`, `npm install`…) — **você aprova cada um** antes; `git status`, `ls` e parecidos rodam sem perguntar |
 | "decompile a função main" | Usa o Ghidra pelo ReVa (veja abaixo) |
 | uma pergunta ("o que este projeto faz?") | Conversa |
 
 Cada tarefa é um cartão com o andamento ao vivo. Os botões aparecem só quando
 servem: **Parar** (trabalhando), **Aplicar/Descartar** (esperando revisão),
 **Desfazer** (aplicada) e **✕** para apagar. As tarefas antigas ficam em
-**Tarefas**, com **Limpar encerradas**.
+**Tarefas**, com **Limpar encerradas**. Enquanto o modelo gera, o cartão mostra
+"gerando… N tokens". Clique no nome de um arquivo alterado para ver o conteúdo;
+📂 ao lado do projeto abre a pasta no Explorador. Mudanças esperando revisão
+continuam lá mesmo se você fechar o programa.
 
 **Ajustes:** endereço da IA, nível de autonomia (**Automático**, o padrão, ou
 **Sugerir**), modo "até os testes passarem", correção automática, AGENTS.md ao
@@ -46,7 +50,8 @@ Ajustes, onde dá para remover.
 4. No Fábrica, Ajustes → **Conectar ao ReVa** (`http://localhost:8090/mcp/message`).
 
 As ferramentas do ReVa (listar funções, decompilar, renomear, referências…)
-passam a fazer parte do agente. Se as duas portas forem iguais, o Fábrica avisa no topo.
+passam a fazer parte do agente quando o pedido fala de binário, Ghidra,
+decompilar etc. (nos outros pedidos ficam de fora, para não lotar o contexto do modelo). Se as duas portas forem iguais, o Fábrica avisa no topo.
 
 ## Terminal
 
@@ -60,7 +65,8 @@ Comandos: `/tarefas`, `/apagar N`, `/limpar`, `/parar`, `/status`, `/abrir PASTA
 ## Onde ficam os dados
 
 `%APPDATA%\Fabrica` (Windows) ou `~/.config/Fabrica` (Linux), ou `FABRICA_HOME`:
-`config.json`, `tarefas.json` e `checkpoints/` (cópias para desfazer). Nada é
+`config.json`, `tarefas.json`, `pendentes/` (mudanças esperando revisão) e
+`checkpoints/` (cópias para desfazer). Nada é
 gravado dentro do projeto além das mudanças que você pediu.
 
 ## Desenvolvimento

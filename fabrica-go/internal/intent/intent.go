@@ -46,6 +46,7 @@ var objectiveVerbs = []string{
 	"refator", "remov", "apag", "alter", "mud", "troqu", "troc", "renomei", "renome",
 	"escrev", "faca", "faz", "melhor", "otimiz", "atualiz", "inclu", "separ", "extrai",
 	"document", "traduz", "migr", "configur", "integr", "valid", "gere", "ger",
+	"instal", "compil", "baix", "empacot", "prepar", "inici", "comec",
 	// engenharia reversa (Ghidra/ReVa)
 	"decompil", "desmont", "investig", "explor", "descubr", "analis", "list", "encontr", "procur",
 }

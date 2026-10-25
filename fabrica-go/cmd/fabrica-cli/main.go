@@ -60,6 +60,8 @@ func (t *term) Emit(ev string, data any) {
 		switch ev.Kind {
 		case "thinking":
 			fmt.Printf("\r  … passo %d: pensando", ev.N)
+		case "tokens":
+			fmt.Printf("\r  … passo %d: gerando ~%s tokens", ev.N, ev.Text)
 		case "step":
 			mark := "✓"
 			if !ev.Step.OK {
