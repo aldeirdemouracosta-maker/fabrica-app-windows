@@ -123,6 +123,8 @@ type Session struct {
 	CtxTokens    int
 	OnEvent      func(Event)
 	Instructions string // AGENTS.md e memória do projeto
+	// ReadOnly: análise. O agente lê, procura e roda os testes, mas não altera arquivos.
+	ReadOnly bool
 
 	steps     []Step
 	lastGates *bool
@@ -317,6 +319,9 @@ func (s *Session) execute(ctx context.Context, a Action) (string, bool) {
 	case "run_gates":
 		return s.runGates(ctx)
 	case "run_command":
+		if s.ReadOnly && !isReadOnly(a.Command) {
+			return "ERRO: " + readOnlyMsg, false
+		}
 		return s.runCommand(ctx, a.Command)
 	case "use_skill":
 		sk, ok := skills.Find(s.Skills, a.Skill)
@@ -383,6 +388,12 @@ func (s *Session) execute(ctx context.Context, a Action) (string, bool) {
 		return numbered(text, a.Start, 400), true
 	case "search":
 		return s.search(abs, a.Query), true
+	case "write_file", "edit_file":
+		if s.ReadOnly {
+			return "ERRO: " + readOnlyMsg, false
+		}
+	}
+	switch a.Action {
 	case "write_file":
 		if s.Overlay.Exists(abs) && !s.Overlay.WasRead(abs) {
 			return "ERRO: leia " + a.Path + " com read_file antes de sobrescrevê-lo.", false
@@ -529,6 +540,11 @@ func (s *Session) messages(goal string, ws *workspace.Workspace) []ai.Message {
 	// o mapa ocupa até ~1/5 do contexto (contexto em tokens ≈ 3 caracteres cada)
 	mapBudget := min(8000, max(1500, s.CtxTokens*3/5))
 	sys := systemPrompt(ws, s.mcpTools(goal), s.Green, s.Approve != nil, s.Instructions, mapBudget)
+	if s.ReadOnly {
+		sys += "\nMODO ANÁLISE: " + readOnlyMsg + " No finish, o summary é a resposta completa ao usuário: " +
+			"uma lista objetiva do que encontrou (arquivo e linha, erro dos testes, o que falta), só com o que você leu ou rodou. " +
+			"Termine sugerindo o pedido que resolveria, ex.: \"corrija as pendências\".\n"
+	}
 	if cat := skills.Catalog(s.Skills, 2500); cat != "" {
 		sys += "\nSKILLS (use_skill {skill} para ler as instruções completas):\n" + cat
 	}
@@ -595,6 +611,8 @@ func (s *Session) mcpTools(goal string) []mcpx.Tool {
 	}
 	return out
 }
+
+const readOnlyMsg = "esta tarefa é só de análise: não altere arquivos. Leia o código, procure, rode run_gates e responda no finish."
 
 func systemPrompt(ws *workspace.Workspace, tools []mcpx.Tool, green, commands bool, instructions string, mapBudget int) string {
 	var sb strings.Builder

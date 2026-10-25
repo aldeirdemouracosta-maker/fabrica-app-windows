@@ -19,6 +19,7 @@ const (
 	Init      = "init"
 	Clear     = "clear"
 	UITest    = "ui_test" // testes de tela do programa (skill "testar a tela")
+	Analyze   = "analyze" // pergunta sobre o estado do projeto: a IA lê e testa antes de responder
 )
 
 var accents = strings.NewReplacer(
@@ -59,6 +60,13 @@ var objectiveVerbs = []string{
 	"decompil", "desmont", "investig", "explor", "descubr", "analis", "list", "encontr", "procur",
 }
 
+var analyzeRe = regexp.MustCompile(`\b(pendenc\w*|o que (ainda )?falta|falta (algo|alguma coisa|para|pra)|funciona(ndo)?\b|esta (funcionando|quebrad\w*|rodando)|` +
+	`(tem|ha|existe\w*|possui) (algum |alguma )?(erro|bug|problema|falha)s?|quais (sao )?(os |as )?(erros|bugs|problemas|falhas)|` +
+	`o que (esta|ta) (errado|quebrado|faltando)|^(analise|avalie|revise|diagnostique|examine)\b|diagnostico)`)
+
+// changeRe: o pedido também manda mudar algo ("analise e corrija…") — aí é tarefa normal.
+var changeRe = regexp.MustCompile(`\b(corrij\w*|corrig\w*|consert\w*|arrum\w*|torn\w*|adicion\w*|implement\w*|resolv\w*|melhor\w*|refator\w*|cri[ea]\w*|faca|faz)\b`)
+
 var continueVerbs = []string{"prossig", "prosseg", "continu", "siga", "segu", "manda", "vai", "bora", "execut", "faca", "faz"}
 
 type Intent struct {
@@ -72,7 +80,14 @@ var fillers = map[string]bool{"agora": true, "então": true, "entao": true, "ok"
 func Detect(text string) Intent {
 	raw := strings.TrimSpace(text)
 	p := Plain(raw)
-	if p == "" || strings.HasSuffix(p, "?") {
+	if p == "" {
+		return Intent{Chat, raw}
+	}
+	// "quais pendências ele tem?", "o jogo funciona?", "tem erros?": precisa ler o código
+	if analyzeRe.MatchString(p) && !changeRe.MatchString(p) {
+		return Intent{Analyze, raw}
+	}
+	if strings.HasSuffix(p, "?") {
 		return Intent{Chat, raw}
 	}
 	for _, r := range rules {

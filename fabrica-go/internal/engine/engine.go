@@ -23,11 +23,15 @@ import (
 	"fabrica/internal/gitx"
 	"fabrica/internal/intent"
 	"fabrica/internal/mcpx"
+	"fabrica/internal/repomap"
 	"fabrica/internal/tasks"
 	"fabrica/internal/uitest"
 	"fabrica/internal/workspace"
 	"fabrica/internal/ziputil"
 )
+
+// AnalyzePrefix marca a tarefa de análise (só leitura): perguntas sobre o estado do projeto.
+const AnalyzePrefix = "ANÁLISE (só leitura; não altere arquivos). Leia os arquivos principais, rode run_gates e responda à pergunta com o que encontrou:\n"
 
 const GreenGoal = "Faça todos os testes passarem sem remover nem enfraquecer testes."
 
@@ -315,6 +319,8 @@ func (e *Engine) Send(text string) (string, error) {
 	switch in.Kind {
 	case intent.Objective:
 		e.AddTask(in.Text, e.Config().GreenMode, goal)
+	case intent.Analyze:
+		e.AddTask(in.Text, false, AnalyzePrefix+goal)
 	case intent.FixTests:
 		e.AddTask(in.Text, true, GreenGoal)
 	case intent.Init:
@@ -365,13 +371,14 @@ func (e *Engine) chat(text string) {
 		e.ui.Emit("chat_done", map[string]any{"error": err.Error()})
 		return
 	}
+	sys := e.chatSystem()
 	e.mu.Lock()
 	c := e.client
 	e.chatLog = append(e.chatLog, ai.Message{Role: "user", Content: text})
 	if len(e.chatLog) > 12 {
 		e.chatLog = e.chatLog[len(e.chatLog)-12:]
 	}
-	msgs := append([]ai.Message{{Role: "system", Content: e.chatSystem()}}, e.chatLog...)
+	msgs := append([]ai.Message{{Role: "system", Content: sys}}, e.chatLog...)
 	e.mu.Unlock()
 	answer, err := c.Stream(context.Background(), msgs, func(p string) { e.ui.Emit("chat", p) })
 	if err != nil {
@@ -386,11 +393,18 @@ func (e *Engine) chat(text string) {
 }
 
 func (e *Engine) chatSystem() string {
-	s := "Você é o assistente do Fábrica, um ambiente de programação com IA local. Responda em português, de forma curta e direta."
+	s := "Você é o assistente do Fábrica, um ambiente de programação com IA local. Responda em português, de forma curta e direta.\n" +
+		"\"O projeto\", \"ele\", \"o jogo\" = o programa do usuário na pasta abaixo, não o Fábrica. " +
+		"Responda só com o que está aqui; você não leu os arquivos inteiros nem rodou nada. Se a resposta depender disso, " +
+		"diga e sugira escrever \"analise o projeto\" (a IA lê o código e roda os testes) — não invente pendências genéricas."
 	if e.ws != nil {
 		s += "\nProjeto aberto: " + e.ws.Root
 		if b, err := os.ReadFile(filepath.Join(e.ws.Root, "AGENTS.md")); err == nil {
 			s += "\nResumo do projeto (AGENTS.md):\n" + string(b[:min(len(b), 4000)])
+		}
+		s += "\nMAPA DO CÓDIGO:\n" + repomap.Build(e.ws.Root, 3000)
+		if rt := e.recentTasks(); len(rt) > 0 {
+			s += "\nÚLTIMAS TAREFAS (o que a IA já fez ou analisou):\n" + strings.Join(rt, "\n")
 		}
 	}
 	s += "\nPara mudar código, o usuário escreve um pedido começando com um verbo (ex.: \"adicione…\"); o agente faz e testa sozinho."
@@ -497,6 +511,7 @@ func (e *Engine) runTask(t tasks.Task) {
 		CtxTokens:    cfg.ContextSize,
 		Instructions: e.instructions(ws.Root),
 		Skills:       e.activeSkills(),
+		ReadOnly:     strings.HasPrefix(goalOf(t), AnalyzePrefix),
 		OnEvent: func(ev agent.Event) {
 			e.ui.Emit("step", map[string]any{"task": t.ID, "event": ev})
 			if ev.Kind == "step" && ev.Step != nil {
@@ -537,6 +552,9 @@ func (e *Engine) runTask(t tasks.Task) {
 		return
 	case len(edits) == 0:
 		status := tasks.NoChanges
+		if strings.HasPrefix(goalOf(t), AnalyzePrefix) && res.Status == "finished" {
+			status = tasks.Answered
+		}
 		if res.Status == "error" {
 			status = tasks.Failed
 		}

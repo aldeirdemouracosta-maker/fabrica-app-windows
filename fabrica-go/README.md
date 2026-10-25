@@ -35,7 +35,8 @@ os de decompilação, embeddings ou áudio) ou ser escolhido na lista. As chaves
 | "limpa as tarefas" | Apaga as tarefas encerradas |
 | "instale as dependências" | O agente pode rodar comandos no projeto (`pip install…`, `npm install`…) — **você aprova cada um** antes; `git status`, `ls` e parecidos rodam sem perguntar |
 | "decompile a função main" | Usa o Ghidra pelo ReVa (veja abaixo) |
-| uma pergunta ("o que este projeto faz?") | Conversa |
+| "quais pendências ele tem?", "o jogo funciona?", "tem erros?" | **Análise**: a IA lê o código e roda os testes antes de responder (não altera nada); depois é só pedir "corrija as pendências" |
+| uma pergunta ("o que este projeto faz?") | Conversa (com o mapa do código e as últimas tarefas) |
 
 Pedidos curtos de continuação ("agora faça uma por uma", "faça o mesmo no outro arquivo")
 funcionam: a tarefa recebe a conversa recente e o resultado das últimas tarefas. Se o

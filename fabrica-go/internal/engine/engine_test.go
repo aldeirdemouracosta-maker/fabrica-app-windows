@@ -201,7 +201,7 @@ func TestOutsideFolderAsksOnceThenWorks(t *testing.T) {
 		{"thought": "pronto", "action": "finish", "summary": "li as notas"},
 	})
 	e.Send("analise a pasta do laboratório e resuma")
-	waitTask(t, e, func(t tasks.Task) bool { return t.Status == tasks.NoChanges })
+	waitTask(t, e, func(t tasks.Task) bool { return t.Status == tasks.Answered })
 	if len(ui.asked) != 1 {
 		t.Fatalf("perguntou %d vezes", len(ui.asked))
 	}
@@ -223,7 +223,7 @@ func TestOutsideFolderDenied(t *testing.T) {
 	})
 	ui.allow = false
 	e.Send("analise a outra pasta agora")
-	waitTask(t, e, func(t tasks.Task) bool { return t.Status == tasks.NoChanges })
+	waitTask(t, e, func(t tasks.Task) bool { return t.Status == tasks.Answered })
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if !strings.Contains(strings.Join(f.prompts, "\n"), "não permitiu") {
@@ -539,7 +539,7 @@ func TestAgentReadsZipInsideProject(t *testing.T) {
 	})
 	writeZip(t, filepath.Join(proj, "pacote.zip"), map[string]string{"src/segredo.py": "SENHA = 'tatu123'\n"})
 	e.Send("analise o conteúdo do pacote.zip")
-	waitTask(t, e, func(t tasks.Task) bool { return t.Status == tasks.NoChanges })
+	waitTask(t, e, func(t tasks.Task) bool { return t.Status == tasks.Answered })
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	all := strings.Join(f.prompts, "\n")
@@ -639,5 +639,29 @@ func TestZipOnlyProjectIsUnpackedOnOpen(t *testing.T) {
 	e.OpenProject(other)
 	if _, err := os.Stat(filepath.Join(other, "velho.py")); err == nil {
 		t.Fatal("não deveria descompactar quando o projeto já tem código")
+	}
+}
+
+func TestAnalyzeQuestionReadsButDoesNotEdit(t *testing.T) {
+	e, f, _, proj := setup(t, []map[string]any{
+		{"thought": "ler", "action": "read_file", "path": "calc.go"},
+		{"thought": "mudar", "action": "edit_file", "path": "calc.go", "old": "func Add", "new": "// x\nfunc Add"},
+		{"thought": "pronto", "action": "finish", "summary": "1. calc.go: falta a função Sub"},
+	})
+	kind, _ := e.Send("quais pendências ele ainda possui?")
+	if kind != "analyze" {
+		t.Fatalf("kind=%s", kind)
+	}
+	tk := waitTask(t, e, func(t tasks.Task) bool { return t.Status != tasks.Queued && t.Status != tasks.Running })
+	if tk.Status != tasks.Answered || !strings.Contains(tk.Summary, "falta a função Sub") {
+		t.Fatalf("resumo=%s", tk.Summary)
+	}
+	if b, _ := os.ReadFile(filepath.Join(proj, "calc.go")); strings.Contains(string(b), "// x") {
+		t.Fatal("análise não pode alterar arquivos")
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if !strings.Contains(strings.Join(f.prompts, "\n"), "MODO ANÁLISE") {
+		t.Fatal("o modelo não soube que era só análise")
 	}
 }

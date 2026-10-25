@@ -119,3 +119,4 @@ pre { background: #070c10; border: 1px solid var(--line); border-radius: 8px; pa
 .row.install input { flex: 1; min-width: 0; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; font: inherit; font-size: 12px; }
 .skillres { margin: 0 16px; font-size: 12px; white-space: pre-wrap; }
 [hidden] { display: none !important; }
+.chip-status.analise { color: var(--accent); }

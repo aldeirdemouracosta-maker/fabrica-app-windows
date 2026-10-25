@@ -15,22 +15,7 @@ func (e *Engine) withContext(text string) string {
 	log := append([]string(nil), e.history...)
 	e.mu.Unlock()
 	lines = append(lines, log...)
-	list := e.Tasks.List(e.Project()) // mais novas primeiro
-	var recent []string
-	for i := 0; i < len(list) && len(recent) < 4; i++ {
-		t := list[i]
-		if t.Status == tasks.Queued || t.Status == tasks.Running {
-			continue
-		}
-		s := fmt.Sprintf("- tarefa \"%s\": %s", clipStr(t.Goal, 160), t.Status)
-		if t.Summary != "" {
-			s += " — " + clipStr(t.Summary, 300)
-		}
-		if len(t.Files) > 0 {
-			s += " (arquivos: " + strings.Join(t.Files, ", ") + ")"
-		}
-		recent = append([]string{s}, recent...)
-	}
+	recent := e.recentTasks()
 	if len(lines) == 0 && len(recent) == 0 {
 		return text
 	}
@@ -44,6 +29,27 @@ func (e *Engine) withContext(text string) string {
 	}
 	sb.WriteString("\nPEDIDO ATUAL: " + text)
 	return sb.String()
+}
+
+// recentTasks resume as últimas 4 tarefas encerradas do projeto (mais antiga primeiro).
+func (e *Engine) recentTasks() []string {
+	list := e.Tasks.List(e.Project()) // mais novas primeiro
+	var recent []string
+	for i := 0; i < len(list) && len(recent) < 4; i++ {
+		t := list[i]
+		if t.Status == tasks.Queued || t.Status == tasks.Running {
+			continue
+		}
+		s := fmt.Sprintf("- tarefa \"%s\": %s", clipStr(t.Goal, 160), t.Status)
+		if t.Summary != "" {
+			s += " — " + clipStr(t.Summary, 800)
+		}
+		if len(t.Files) > 0 {
+			s += " (arquivos: " + strings.Join(t.Files, ", ") + ")"
+		}
+		recent = append([]string{s}, recent...)
+	}
+	return recent
 }
 
 // remember guarda uma linha da conversa (as últimas 10).

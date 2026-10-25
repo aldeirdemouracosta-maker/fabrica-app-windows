@@ -18,6 +18,7 @@ const (
 	Review    = "para revisar" // nível Sugerir ou testes falhando
 	Applied   = "aplicada"
 	NoChanges = "sem mudanças"
+	Answered  = "análise" // tarefa só de leitura que respondeu uma pergunta
 	Failed    = "falhou"
 	Cancelled = "cancelada"
 	Undone    = "desfeita"
