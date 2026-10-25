@@ -36,6 +36,10 @@ jobs:
         run: |
           exe=$(ls -d ~/.cache/ms-playwright/chromium-*/chrome-linux*/chrome | head -1)
           FABRICA_REAL_PLAYWRIGHT=1 PLAYWRIGHT_EXECUTABLE="$exe" go test ./internal/engine -run TestRealPlaywright -count=1 -v
+      - name: Teste de tela de verdade num jogo pygame (skill "testar a tela")
+        run: |
+          python3 -m venv /tmp/uivenv && /tmp/uivenv/bin/pip install -q pytest pygame
+          FABRICA_UI_VENV=/tmp/uivenv go test ./internal/engine -run TestRealPygame -count=1 -v
       - uses: actions/upload-artifact@v4
         if: always()
         continue-on-error: true

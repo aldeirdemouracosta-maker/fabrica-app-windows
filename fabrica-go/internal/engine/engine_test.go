@@ -459,3 +459,32 @@ func TestCloseProject(t *testing.T) {
 		t.Fatal("sem projeto aberto, pedido de mudança deveria pedir projeto")
 	}
 }
+
+func TestUITestSkillOnPygameProject(t *testing.T) {
+	e, f, ui, proj := setup(t, []map[string]any{{"thought": "pronto", "action": "finish", "summary": "ok"}})
+	os.WriteFile(filepath.Join(proj, "jogo.py"), []byte("import pygame\n"), 0o644)
+	if kind, err := e.Send("crie testes de tela para o jogo"); err != nil || kind != "ui_test" {
+		t.Fatalf("kind=%s err=%v", kind, err)
+	}
+	tk := waitTask(t, e, func(t tasks.Task) bool { return t.Status != tasks.Queued && t.Status != tasks.Running })
+	if !tk.Green {
+		t.Fatal("testes de tela devem trabalhar até passarem (modo verde)")
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if !strings.Contains(strings.Join(f.prompts, "\n"), "pygame.event.post") {
+		t.Fatal("o modelo de teste de pygame não foi para o agente")
+	}
+	ui.mu.Lock()
+	defer ui.mu.Unlock()
+	if !strings.Contains(strings.Join(ui.events, " "), "notice") {
+		t.Fatal("sem aviso de qual ferramenta foi escolhida")
+	}
+}
+
+func TestUITestSkillWithoutInterface(t *testing.T) {
+	e, _, _, _ := setup(t, nil)
+	if _, err := e.Send("crie testes de tela"); err == nil || !strings.Contains(err.Error(), "não achei uma interface") {
+		t.Fatalf("esperava explicação, veio %v", err)
+	}
+}

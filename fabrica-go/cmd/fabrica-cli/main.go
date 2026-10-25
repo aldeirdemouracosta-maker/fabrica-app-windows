@@ -90,6 +90,7 @@ func (t *term) Confirm(title, msg string) bool {
 const help = `Escreva o que quer em português:
   "adicione validação de e-mail em cadastro.py"  → o agente faz, testa e aplica
   "corrija os testes" / "roda os testes" / "desfaz" / "aplica" / "descarta"
+  "crie testes de tela" → testes dos botões/teclas (pygame, Qt, tkinter, site, .exe)
   "decompile a função main" (com o Ghidra + ReVa conectados)
   perguntas → conversa
 Comandos: /abrir PASTA  /tarefas  /apagar N  /limpar  /parar  /status  /sair`

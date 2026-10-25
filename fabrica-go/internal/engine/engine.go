@@ -23,6 +23,7 @@ import (
 	"fabrica/internal/intent"
 	"fabrica/internal/mcpx"
 	"fabrica/internal/tasks"
+	"fabrica/internal/uitest"
 	"fabrica/internal/workspace"
 )
 
@@ -284,6 +285,14 @@ func (e *Engine) Send(text string) (string, error) {
 		e.AddTask(in.Text, true, GreenGoal)
 	case intent.Init:
 		e.AddTask(in.Text, false, InitGoal)
+	case intent.UITest:
+		r, ok := uitest.Detect(e.Project())
+		if !ok {
+			return in.Kind, errors.New("não achei uma interface neste projeto (jogo pygame, janela Qt/tkinter, site ou programa .exe); " +
+				"se for um site rodando, peça com o endereço, ex.: \"teste os botões do site em http://localhost:3000\"")
+		}
+		e.ui.Emit("notice", "Testes de tela: "+r.Name+" → "+r.Tool)
+		e.AddTask(in.Text, true, r.Goal(in.Text))
 	case intent.RunTests:
 		go e.RunGates()
 	case intent.Undo:

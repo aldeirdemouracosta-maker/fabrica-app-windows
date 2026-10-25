@@ -46,6 +46,22 @@ Se a IA precisar de outra pasta (ex.: `C:\Projetos\REA-Laboratorio`), o Fábrica
 **pergunta uma vez** e lembra a resposta. As pastas permitidas aparecem nos
 Ajustes, onde dá para remover.
 
+### Testes de tela ("crie testes de tela")
+
+O Fábrica descobre o tipo de programa e manda o agente escrever testes que apertam os
+botões e teclas, com a ferramenta certa. Os testes ficam em `tests/` e passam a rodar
+junto com os outros, a cada mudança:
+
+| Programa | Ferramenta | Observação |
+|---|---|---|
+| Jogo pygame (ex.: tatu-escavador) | pygame sem janela + teclas simuladas | se a lógica estiver toda no laço principal, o agente separa numa classe |
+| Janela PySide/PyQt | pytest-qt | cliques sem abrir janela |
+| Janela tkinter | tkinter (`invoke()` nos botões) | precisa de tela (no Windows sempre há) |
+| Site / app web | Playwright Test | ou o robô de tela, se você passar o endereço |
+| Programa .exe do Windows (C#/WinForms…) | pywinauto | só roda no Windows |
+
+Se faltar a ferramenta, o agente pede para rodar o `pip install`/`npm i` (você aprova).
+
 ### Robô de tela (Playwright)
 
 Deixa a IA testar seu site ou app web como uma pessoa: abre o navegador, clica nos

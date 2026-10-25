@@ -41,6 +41,9 @@ func exists(root string, names ...string) bool {
 	return false
 }
 
+// Python devolve o comando do Python que os testes usam (venv do projeto, se houver).
+func Python(root string) []string { return python(root) }
+
 func python(root string) []string {
 	for _, venv := range []string{".venv", "venv"} {
 		p := filepath.Join(root, venv, "bin", "python")
@@ -168,6 +171,12 @@ func runOne(ctx context.Context, dir string, g Gate, timeout time.Duration) Resu
 	cmd := exec.CommandContext(cctx, g.Cmd[0], g.Cmd[1:]...)
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), "PYTHONDONTWRITEBYTECODE=1", "CI=1", "PYTHONIOENCODING=utf-8")
+	// testes de tela sem abrir janelas: pygame e Qt em modo "sem tela"
+	for _, kv := range []string{"SDL_VIDEODRIVER=dummy", "SDL_AUDIODRIVER=dummy", "QT_QPA_PLATFORM=offscreen"} {
+		if k, _, _ := strings.Cut(kv, "="); os.Getenv(k) == "" {
+			cmd.Env = append(cmd.Env, kv)
+		}
+	}
 	hideWindow(cmd)
 	var buf bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &buf, &buf

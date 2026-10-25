@@ -18,6 +18,7 @@ const (
 	Reject    = "reject"
 	Init      = "init"
 	Clear     = "clear"
+	UITest    = "ui_test" // testes de tela do programa (skill "testar a tela")
 )
 
 var accents = strings.NewReplacer(
@@ -27,6 +28,11 @@ var accents = strings.NewReplacer(
 )
 
 func Plain(s string) string { return strings.TrimSpace(accents.Replace(strings.ToLower(s))) }
+
+// Pedido de teste de tela sem endereço de site: vira a skill "testar a tela".
+// Com site/http/localhost, fica com o robô de tela (Objective).
+var uiTestRe = regexp.MustCompile(`^(test\w*|cri\w*|ger\w*|escrev\w*|faca|faz|adicion\w*)\b.*\b(tela|botoes|botao|interface|janela|cliques?|teclas?)\b`)
+var webRe = regexp.MustCompile(`\b(site|pagina|navegador|http|https|localhost|www)\b`)
 
 var rules = []struct {
 	kind string
@@ -68,6 +74,9 @@ func Detect(text string) Intent {
 		if r.re.MatchString(p) {
 			return Intent{r.kind, raw}
 		}
+	}
+	if uiTestRe.MatchString(p) && !webRe.MatchString(p) {
+		return Intent{UITest, raw}
 	}
 	words := strings.FieldsFunc(p, func(r rune) bool { return r == ' ' || r == ',' || r == ':' || r == ';' })
 	if len(words) >= 3 {
