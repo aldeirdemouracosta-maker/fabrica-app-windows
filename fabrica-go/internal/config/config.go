@@ -39,6 +39,7 @@ type Config struct {
 	GreenMode   bool   `json:"green_mode"`
 	OnOpenInit  bool   `json:"on_open_init"`
 	AutoFixGate bool   `json:"auto_fix_gates"`
+	AutoCommit  bool   `json:"auto_commit"` // commit no git a cada mudança aplicada (projetos com git)
 
 	// Pastas fora do projeto que você já permitiu (caminho absoluto).
 	AllowedDirs []string `json:"allowed_dirs"`
@@ -64,6 +65,7 @@ func Default() Config {
 		GreenMode:   true,
 		OnOpenInit:  true,
 		AutoFixGate: true,
+		AutoCommit:  true,
 		MCP: []MCPServer{
 			{Name: "ReVa", URL: "http://localhost:8090/mcp/message"},
 			PlaywrightServer(),

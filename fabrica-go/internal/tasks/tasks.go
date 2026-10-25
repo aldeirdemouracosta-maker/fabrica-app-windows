@@ -43,6 +43,7 @@ type Task struct {
 	Diff       string    `json:"diff"`
 	Files      []string  `json:"files"`
 	Checkpoint string    `json:"checkpoint,omitempty"`
+	Commit     string    `json:"commit,omitempty"` // hash do commit automático no git
 	Gates      string    `json:"gates"`
 	Log        []string  `json:"log"`
 	Steps      []Step    `json:"steps,omitempty"`

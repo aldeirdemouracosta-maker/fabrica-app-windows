@@ -17,6 +17,7 @@ import (
 	"fabrica/internal/ai"
 	"fabrica/internal/gates"
 	"fabrica/internal/mcpx"
+	"fabrica/internal/repomap"
 	"fabrica/internal/workspace"
 	"fabrica/internal/ziputil"
 )
@@ -477,7 +478,9 @@ func clip(s string, n int) string {
 }
 
 func (s *Session) messages(goal string, ws *workspace.Workspace) []ai.Message {
-	sys := systemPrompt(ws, s.mcpTools(goal), s.Green, s.Approve != nil, s.Instructions)
+	// o mapa ocupa até ~1/5 do contexto (contexto em tokens ≈ 3 caracteres cada)
+	mapBudget := min(8000, max(1500, s.CtxTokens*3/5))
+	sys := systemPrompt(ws, s.mcpTools(goal), s.Green, s.Approve != nil, s.Instructions, mapBudget)
 	var hist strings.Builder
 	budget := max(4000, s.CtxTokens*3) - len(sys) - len(goal) - 2000
 	// os passos mais recentes ficam inteiros; os antigos viram uma linha
@@ -542,7 +545,7 @@ func (s *Session) mcpTools(goal string) []mcpx.Tool {
 	return out
 }
 
-func systemPrompt(ws *workspace.Workspace, tools []mcpx.Tool, green, commands bool, instructions string) string {
+func systemPrompt(ws *workspace.Workspace, tools []mcpx.Tool, green, commands bool, instructions string, mapBudget int) string {
 	var sb strings.Builder
 	sb.WriteString(`Você é o agente de programação do Fábrica. Trabalhe em passos curtos e responda SEMPRE com um único objeto JSON:
 {"thought": "por quê", "action": "<ação>", ...campos da ação}
@@ -568,11 +571,8 @@ Regras: leia antes de editar; mudanças mínimas; não remova nem enfraqueça te
 		fmt.Fprintf(&sb, "Pastas extras permitidas (use caminho absoluto): %s\n", strings.Join(dirs, "; "))
 	}
 	sb.WriteString("Caminhos fora do projeto pedem permissão ao usuário uma vez.\n")
-	files, cut := ws.ListFiles(ws.Root, 120)
-	sb.WriteString("\nARQUIVOS:\n" + strings.Join(files, "\n") + "\n")
-	if cut {
-		sb.WriteString("[… mais arquivos; use list_files/search]\n")
-	}
+	// mapa do código (ideia do Aider): arquivos mais usados primeiro, com as definições
+	sb.WriteString("\nMAPA DO CÓDIGO (arquivo: funções/classes principais):\n" + repomap.Build(ws.Root, mapBudget))
 	if !commands {
 		sb.WriteString("run_command está desligado nesta sessão.\n")
 	}

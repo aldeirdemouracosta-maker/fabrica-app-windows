@@ -93,7 +93,9 @@ function fillCard(c, t) {
   chip.className = "chip-status " + slug(t.status);
   $(".del", c).hidden = t.status === "trabalhando";
   let summary = t.summary || "";
-  if (t.status === "aplicada") summary = `${summary}\n✓ ${t.files.length} arquivo(s) alterado(s) • testes ${t.gates}`.trim();
+  if (t.status === "aplicada") summary = `${summary}\n✓ ${t.files.length} arquivo(s) alterado(s) • testes ${t.gates}` +
+    (t.commit ? ` • commit ${t.commit}` : "");
+  summary = summary.trim();
   $(".summary", c).textContent = summary;
   const files = $(".files", c);
   if (files._key !== (t.files || []).join("|")) {
@@ -361,6 +363,7 @@ async function openSettings() {
   f.level.value = c.level;
   f.green_mode.checked = c.green_mode; f.auto_fix_gates.checked = c.auto_fix_gates;
   f.on_open_init.checked = c.on_open_init; f.max_steps.value = c.max_steps;
+  f.auto_commit.checked = c.auto_commit;
   const r = reva(c);
   f.reva_enabled.checked = r.enabled; f.reva_url.value = r.url;
   const n = nav(c);
@@ -392,6 +395,7 @@ async function saveSettings(ev) {
   c.base_url = f.base_url.value.trim(); c.model = f.model.value || "auto";
   c.level = f.level.value; c.green_mode = f.green_mode.checked; c.auto_fix_gates = f.auto_fix_gates.checked;
   c.on_open_init = f.on_open_init.checked; c.max_steps = parseInt(f.max_steps.value, 10) || 25;
+  c.auto_commit = f.auto_commit.checked;
   c.allowed_dirs = config.allowed_dirs;
   const r = reva(c); r.enabled = f.reva_enabled.checked; r.url = f.reva_url.value.trim();
   const n = nav(c);

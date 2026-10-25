@@ -20,6 +20,7 @@ import (
 	"fabrica/internal/checkpoint"
 	"fabrica/internal/config"
 	"fabrica/internal/gates"
+	"fabrica/internal/gitx"
 	"fabrica/internal/intent"
 	"fabrica/internal/mcpx"
 	"fabrica/internal/tasks"
@@ -582,9 +583,37 @@ func (e *Engine) ApplyTask(id string) error {
 		return err
 	}
 	e.dropPending(id)
-	nt, _ := e.Tasks.Update(id, func(x *tasks.Task) { x.Status, x.Checkpoint = tasks.Applied, cp })
+	commit := e.autoCommit(t, edits)
+	nt, _ := e.Tasks.Update(id, func(x *tasks.Task) { x.Status, x.Checkpoint, x.Commit = tasks.Applied, cp, commit })
 	e.ui.Emit("task", nt)
 	return nil
+}
+
+// autoCommit grava no git só os arquivos da tarefa (se o projeto usa git e a
+// opção está ligada). Devolve o hash curto ou "".
+func (e *Engine) autoCommit(t tasks.Task, edits []checkpoint.Edit) string {
+	root := e.Project()
+	if root == "" || !e.Config().AutoCommit || !gitx.IsRepo(root) {
+		return ""
+	}
+	var files []string
+	for _, ed := range edits {
+		files = append(files, ed.Path)
+	}
+	title := t.Goal
+	if r := []rune(title); len(r) > 68 {
+		title = string(r[:68]) + "…"
+	}
+	msg := "fabrica: " + title
+	if t.Summary != "" {
+		msg += "\n\n" + t.Summary
+	}
+	hash, err := gitx.Commit(root, files, msg)
+	if err != nil {
+		e.ui.Emit("notice", "Aplicado, mas o commit no git falhou: "+err.Error())
+		return ""
+	}
+	return hash
 }
 
 func (e *Engine) DiscardTask(id string) error {
@@ -602,8 +631,18 @@ func (e *Engine) UndoTask(id string) error {
 	if !ok || t.Checkpoint == "" || t.Status != tasks.Applied {
 		return errors.New("esta tarefa não tem mudanças aplicadas para desfazer")
 	}
-	if err := e.cps.Rollback(t.Checkpoint); err != nil {
-		return err
+	reverted := false
+	if t.Commit != "" { // com git: desfaz com um commit de reversão (o histórico fica)
+		if err := gitx.Revert(e.Project(), t.Commit); err == nil {
+			reverted = true
+		} else {
+			e.ui.Emit("notice", "git revert não deu certo ("+err.Error()+"); voltando os arquivos pela cópia de segurança.")
+		}
+	}
+	if !reverted {
+		if err := e.cps.Rollback(t.Checkpoint); err != nil {
+			return err
+		}
 	}
 	nt, _ := e.Tasks.Update(id, func(x *tasks.Task) { x.Status = tasks.Undone })
 	e.ui.Emit("task", nt)
