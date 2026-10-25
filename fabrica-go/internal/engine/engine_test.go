@@ -417,3 +417,45 @@ func TestUnrelatedGoalHidesGhidraTools(t *testing.T) {
 		t.Fatal("ferramentas do Ghidra no prompt de um pedido comum")
 	}
 }
+
+func TestRemoveProjectClearsTasksAndStopsReopening(t *testing.T) {
+	e, _, _, proj := setup(t, []map[string]any{{"thought": "pronto", "action": "finish", "summary": "nada"}})
+	e.Send("adicione um comentário em calc.go")
+	waitTask(t, e, func(t tasks.Task) bool { return t.Status == tasks.NoChanges })
+	if got := e.Config().Recent; len(got) != 1 || got[0] != proj {
+		t.Fatalf("recentes: %v", got)
+	}
+	if err := e.RemoveProject(proj); err != nil {
+		t.Fatal(err)
+	}
+	cfg := e.Config()
+	if e.Project() != "" || cfg.LastProject != "" || len(cfg.Recent) != 0 {
+		t.Fatalf("projeto continua preso: %q %q %v", e.Project(), cfg.LastProject, cfg.Recent)
+	}
+	if n := len(e.Tasks.List(proj)); n != 0 {
+		t.Fatalf("%d tarefa(s) ficaram", n)
+	}
+	if !fileExists(filepath.Join(proj, "calc.go")) {
+		t.Fatal("remover da lista não pode apagar os arquivos")
+	}
+	// reabrir o programa não traz o projeto de volta
+	e2 := New(e.dataDir, &fakeUI{})
+	defer e2.Close()
+	if c := e2.Config(); c.LastProject != "" || len(c.Recent) != 0 || len(e2.Tasks.List(proj)) != 0 {
+		t.Fatalf("voltou depois de reabrir: %+v", c)
+	}
+}
+
+func TestCloseProject(t *testing.T) {
+	e, _, _, proj := setup(t, nil)
+	e.CloseProject()
+	if e.Project() != "" || e.Config().LastProject != "" {
+		t.Fatal("não fechou")
+	}
+	if got := e.Config().Recent; len(got) != 1 || got[0] != proj {
+		t.Fatal("fechar não deve tirar dos recentes")
+	}
+	if _, err := e.Send("adicione algo em calc.go"); err == nil {
+		t.Fatal("sem projeto aberto, pedido de mudança deveria pedir projeto")
+	}
+}

@@ -21,7 +21,7 @@ function el(tag, cls, text) {
 function scrollEnd() { feed.scrollTop = feed.scrollHeight; }
 
 function say(cls, text) {
-  $("#welcome").hidden = true;
+  if (!cls.startsWith("notice")) $("#welcome").hidden = true; // avisos não escondem a tela inicial
   const m = el("div", "msg " + cls, text);
   feed.append(m);
   scrollEnd();
@@ -202,11 +202,51 @@ async function submit(text) {
   else if (r.kind === "reject") say("notice", "Descartado.");
 }
 
+function resetFeed() {
+  for (const c of cards.values()) c.remove();
+  cards.clear();
+  for (const m of feed.querySelectorAll(".msg")) m.remove();
+  $("#welcome").hidden = false;
+}
+
+async function toggleProjMenu() {
+  const menu = $("#projmenu");
+  if (!menu.hidden) { menu.hidden = true; return; }
+  const st = await api().State();
+  const list = $("#recent");
+  list.textContent = "";
+  const recent = st.config.recent_projects || [];
+  if (!recent.length) list.append(el("div", "muted menu-note", "Nenhum projeto ainda."));
+  for (const p of recent) {
+    const row = el("div", "recent" + (p === st.status.project ? " current" : ""));
+    const open = el("button", "menu-item");
+    open.append(el("span", "", p.split(/[\\/]/).filter(Boolean).pop()), el("small", "", p));
+    open.onclick = async () => {
+      menu.hidden = true;
+      const err = await api().OpenProject(p);
+      if (err) return say("notice error", err);
+      resetFeed(); refresh();
+    };
+    const del = button("✕", "ghost small", async () => {
+      const err = await api().RemoveProject(p);
+      if (err) return say("notice error", err);
+      if (p === st.status.project) resetFeed();
+      menu.hidden = true;
+      say("notice", `Projeto removido da lista: ${p}`);
+      refresh();
+    });
+    del.title = "Remover da lista e apagar as tarefas (não apaga os arquivos)";
+    row.append(open, del);
+    list.append(row);
+  }
+  $("#closeproj").hidden = !st.status.project;
+  menu.hidden = false;
+}
+
 async function pickProject() {
   const err = await api().PickProject();
   if (err) say("notice error", err);
-  for (const c of cards.values()) c.remove();
-  cards.clear();
+  resetFeed();
   refresh();
 }
 
@@ -266,7 +306,12 @@ function bind() {
   input.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); submit(); } });
   input.addEventListener("input", autosize);
   for (const c of document.querySelectorAll(".chip")) c.onclick = () => submit(c.textContent);
-  $("#project").onclick = pickProject;
+  $("#project").onclick = toggleProjMenu;
+  $("#openother").onclick = () => { $("#projmenu").hidden = true; pickProject(); };
+  $("#closeproj").onclick = async () => { $("#projmenu").hidden = true; await api().CloseProject(); resetFeed(); refresh(); };
+  document.addEventListener("click", (e) => {
+    if (!e.target.closest("#projmenu") && !e.target.closest("#project")) $("#projmenu").hidden = true;
+  });
   $("#openfolder").onclick = () => api().OpenFolder();
   $("#tasksbtn").onclick = () => { $("#drawer").hidden = !$("#drawer").hidden; renderDrawer(); };
   $("#clearbtn").onclick = async () => {
@@ -279,7 +324,7 @@ function bind() {
   $("#settingsform").onsubmit = saveSettings;
   $("#checkai").onclick = async () => { const r = await checkAI(); $("#checkres").textContent = r.message; };
   for (const b of document.querySelectorAll("[data-close]")) b.onclick = () => { $("#" + b.dataset.close).hidden = true; };
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape") { $("#settings").hidden = true; $("#drawer").hidden = true; $("#viewer").hidden = true; } });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") { $("#settings").hidden = true; $("#drawer").hidden = true; $("#viewer").hidden = true; $("#projmenu").hidden = true; } });
 
   const on = window.runtime.EventsOn;
   on("task", upsertTask);

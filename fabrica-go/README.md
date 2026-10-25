@@ -32,6 +32,10 @@ servem: **Parar** (trabalhando), **Aplicar/Descartar** (esperando revisão),
 📂 ao lado do projeto abre a pasta no Explorador. Mudanças esperando revisão
 continuam lá mesmo se você fechar o programa.
 
+**Projetos:** clique no nome do projeto no topo para ver os recentes, abrir outra
+pasta ou **Fechar projeto**. O **✕** ao lado de um projeto tira ele da lista e apaga
+as tarefas dele (os arquivos no disco ficam intactos).
+
 **Ajustes:** endereço da IA, nível de autonomia (**Automático**, o padrão, ou
 **Sugerir**), modo "até os testes passarem", correção automática, AGENTS.md ao
 abrir projeto novo, limite de passos, pastas permitidas e ReVa.

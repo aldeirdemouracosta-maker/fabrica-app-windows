@@ -8,7 +8,7 @@
 </head>
 <body>
 <header class="bar">
-  <button id="project" class="project" title="Trocar de projeto">
+  <button id="project" class="project" title="Projetos">
     <span class="dot" id="aidot"></span><span id="projname">Abrir projeto…</span>
   </button>
   <button id="openfolder" class="ghost small" title="Abrir a pasta do projeto no Explorador" hidden>📂</button>
@@ -17,6 +17,14 @@
   <button id="tasksbtn" class="ghost" title="Tarefas anteriores">Tarefas <span id="taskcount" class="count" hidden></span></button>
   <button id="settingsbtn" class="ghost" title="Ajustes">Ajustes</button>
 </header>
+
+<div id="projmenu" class="menu" hidden>
+  <div class="menu-title">Projetos recentes</div>
+  <div id="recent"></div>
+  <button id="openother" class="menu-item">📁 Abrir outra pasta…</button>
+  <button id="closeproj" class="menu-item">Fechar projeto</button>
+  <p class="muted menu-note">✕ tira o projeto da lista e apaga as tarefas dele. Os arquivos no disco não são apagados.</p>
+</div>
 
 <div id="warning" class="warning" hidden></div>
 

@@ -122,6 +122,7 @@ func (e *Engine) OpenProject(path string) error {
 	e.ws = ws
 	e.chatLog = nil
 	e.cfg.LastProject = ws.Root
+	e.cfg.Recent = addRecent(e.cfg.Recent, ws.Root)
 	cfg = e.cfg
 	e.mu.Unlock()
 	_ = e.store.Save(cfg)
@@ -136,6 +137,60 @@ func (e *Engine) OpenProject(path string) error {
 	}
 	e.kick()
 	return nil
+}
+
+func addRecent(list []string, p string) []string {
+	out := []string{p}
+	for _, x := range list {
+		if !strings.EqualFold(x, p) && len(out) < 10 {
+			out = append(out, x)
+		}
+	}
+	return out
+}
+
+// CloseProject fecha o projeto aberto (o Fábrica deixa de abri-lo sozinho).
+func (e *Engine) CloseProject() {
+	e.Cancel()
+	e.mu.Lock()
+	e.ws = nil
+	e.chatLog = nil
+	e.cfg.LastProject = ""
+	cfg := e.cfg
+	e.mu.Unlock()
+	_ = e.store.Save(cfg)
+	e.ui.Emit("status", e.Status())
+}
+
+// RemoveProject tira o projeto da lista de recentes e apaga as tarefas dele.
+// Os arquivos do projeto no disco NÃO são apagados.
+func (e *Engine) RemoveProject(path string) error {
+	if strings.EqualFold(e.Project(), path) {
+		e.CloseProject()
+		// espera a tarefa cancelada sair, para poder apagá-la
+		for i := 0; i < 100 && e.Status().Working; i++ {
+			time.Sleep(20 * time.Millisecond)
+		}
+	}
+	for _, t := range e.Tasks.List(path) {
+		e.dropPending(t.ID)
+	}
+	e.Tasks.DeleteProject(path)
+	e.mu.Lock()
+	var kept []string
+	for _, x := range e.cfg.Recent {
+		if !strings.EqualFold(x, path) {
+			kept = append(kept, x)
+		}
+	}
+	e.cfg.Recent = kept
+	if strings.EqualFold(e.cfg.LastProject, path) {
+		e.cfg.LastProject = ""
+	}
+	cfg := e.cfg
+	e.mu.Unlock()
+	e.ui.Emit("tasks", nil)
+	return e.store.Save(cfg)
 }
 
 func fileExists(p string) bool { _, err := os.Stat(p); return err == nil }

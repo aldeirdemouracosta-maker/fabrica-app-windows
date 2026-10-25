@@ -77,6 +77,8 @@ func (a *App) PickProject() string {
 }
 
 func (a *App) OpenProject(dir string) string     { return errText(a.e.OpenProject(dir)) }
+func (a *App) CloseProject()                     { a.e.CloseProject() }
+func (a *App) RemoveProject(dir string) string   { return errText(a.e.RemoveProject(dir)) }
 func (a *App) ApplyTask(id string) string        { return errText(a.e.ApplyTask(id)) }
 func (a *App) DiscardTask(id string) string      { return errText(a.e.DiscardTask(id)) }
 func (a *App) UndoTask(id string) string         { return errText(a.e.UndoTask(id)) }

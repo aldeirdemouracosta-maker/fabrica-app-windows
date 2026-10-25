@@ -41,7 +41,8 @@ type Config struct {
 
 	MCP []MCPServer `json:"mcp"`
 
-	LastProject string `json:"last_project,omitempty"`
+	LastProject string   `json:"last_project,omitempty"`
+	Recent      []string `json:"recent_projects,omitempty"` // mais recente primeiro
 }
 
 func Default() Config {

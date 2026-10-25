@@ -131,6 +131,23 @@ func (s *Store) Delete(id string) bool {
 	return false
 }
 
+// DeleteProject apaga todas as tarefas de um projeto (menos uma rodando agora).
+func (s *Store) DeleteProject(project string) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	kept, n := s.list[:0], 0
+	for _, t := range s.list {
+		if t.Project == project && t.Status != Running {
+			n++
+			continue
+		}
+		kept = append(kept, t)
+	}
+	s.list = kept
+	s.saveLocked()
+	return n
+}
+
 // ClearFinished apaga as tarefas encerradas do projeto (todas se project == "").
 func (s *Store) ClearFinished(project string) int {
 	s.mu.Lock()
