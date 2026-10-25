@@ -56,10 +56,10 @@ func probeAI(candidates []struct{ Name, URL string }) (name, url, model string, 
 }
 
 // ListModels lista os modelos de um endereço e diz qual o "auto" escolheria.
-func (e *Engine) ListModels(baseURL string) (models []string, auto string, err error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+func (e *Engine) ListModels(baseURL, key string) (models []string, auto string, err error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	models, err = ai.New(ai.Options{BaseURL: baseURL, APIKey: e.Config().APIKey}).Models(ctx)
+	models, err = ai.New(ai.Options{BaseURL: baseURL, APIKey: key}).Models(ctx)
 	if err != nil || len(models) == 0 {
 		return models, "", err
 	}
@@ -81,6 +81,9 @@ func (e *Engine) ensureAI() error {
 	cancel()
 	if err == nil {
 		return nil
+	}
+	if !cfg.IsLocal() { // nuvem: não troca de servidor sozinho
+		return fmt.Errorf("a IA na nuvem não respondeu: %v (confira a chave de API e o modelo nos Ajustes)", err)
 	}
 	var others []struct{ Name, URL string }
 	for _, k := range knownServers {

@@ -6,6 +6,19 @@ sem Python, com **uma tela só**: você escreve o que quer e a IA faz.
 - **Janela (Windows):** `Fabrica.exe` (Wails + WebView2, já vem no Windows 10/11).
 - **Terminal (Windows, Linux, WSL):** `fabrica-cli` — substitui o Fábrica Agente (Linux).
 
+## Modelos de IA: local ou na nuvem
+
+Ajustes → **Provedor**:
+
+| Provedor | Onde roda | Chave |
+|---|---|---|
+| **Local** (llama.cpp, LM Studio, Ollama, Jan…) | no seu computador; o código não sai dele | não precisa; o Fábrica acha o servidor sozinho |
+| **ChatGPT** (OpenAI), **Claude** (Anthropic), **Gemini** (Google), **Grok** (xAI), DeepSeek, OpenRouter, Groq, Mistral | na nuvem; o código e os pedidos vão para o serviço (pode ser cobrado) | botão **Obter chave…** abre a página do provedor |
+
+O **Modelo** pode ficar em **auto** (prefere modelos de código e evita os especializados, como
+os de decompilação, embeddings ou áudio) ou ser escolhido na lista. As chaves ficam só em
+`config.json`, na pasta de dados do Fábrica.
+
 ## Como usar
 
 1. Abra um servidor de IA (llama-server, LM Studio ou Ollama). O padrão é

@@ -72,7 +72,7 @@ func New(dataDir string, ui UI) *Engine {
 
 func (e *Engine) newClient() *ai.Client {
 	c := e.cfg
-	return ai.New(ai.Options{BaseURL: c.BaseURL, Model: c.Model, APIKey: c.APIKey,
+	return ai.New(ai.Options{BaseURL: c.BaseURL, Model: c.Model, APIKey: c.Key(),
 		MaxTokens: c.MaxTokens, Temperature: c.Temperature, Timeout: time.Duration(c.TimeoutSec) * time.Second})
 }
 
@@ -277,9 +277,8 @@ func (e *Engine) CheckAI() (bool, string) {
 }
 
 // CheckAIAt testa um endereço e modelo antes de salvar (botão "Testar conexão").
-func (e *Engine) CheckAIAt(baseURL, model string) (bool, string) {
-	cfg := e.Config()
-	return checkClient(ai.New(ai.Options{BaseURL: baseURL, Model: model, APIKey: cfg.APIKey}))
+func (e *Engine) CheckAIAt(baseURL, model, key string) (bool, string) {
+	return checkClient(ai.New(ai.Options{BaseURL: baseURL, Model: model, APIKey: key}))
 }
 
 // FindAI procura um servidor de IA nas portas conhecidas (para o botão Testar conexão).

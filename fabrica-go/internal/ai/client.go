@@ -71,6 +71,11 @@ func (c *Client) do(ctx context.Context, method, path string, body any) (*http.R
 	req.Header.Set("Content-Type", "application/json")
 	if c.opt.APIKey != "" {
 		req.Header.Set("Authorization", "Bearer "+c.opt.APIKey)
+		if isAnthropic(c.opt.BaseURL) {
+			// a Anthropic aceita o formato da OpenAI, mas /models pede estes cabeçalhos
+			req.Header.Set("x-api-key", c.opt.APIKey)
+			req.Header.Set("anthropic-version", "2023-06-01")
+		}
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {
@@ -264,6 +269,8 @@ func readAnswer(ctx context.Context, resp *http.Response, onToken func(string)) 
 	return full.String(), ctx.Err()
 }
 
+func isAnthropic(baseURL string) bool { return strings.Contains(baseURL, "anthropic.com") }
+
 // PickModel escolhe, entre os modelos do servidor, o melhor para o agente de
 // código: prefere "coder"/"instruct" e evita modelos especializados que não
 // seguem instruções (decompilação, embeddings, rerank, visão).
@@ -272,12 +279,14 @@ func PickModel(ids []string) string {
 	for i, id := range ids {
 		l := strings.ToLower(id)
 		score := -i // empate: o primeiro da lista
-		for _, w := range []string{"coder", "code", "devstral", "qwen", "instruct", "deepseek", "gpt-oss", "llama"} {
+		for _, w := range []string{"coder", "code", "devstral", "qwen", "instruct", "deepseek", "gpt", "llama",
+			"claude", "sonnet", "gemini", "grok", "mistral", "codestral"} {
 			if strings.Contains(l, w) {
 				score += 100
 			}
 		}
-		for _, w := range []string{"decompile", "embed", "rerank", "bge", "nomic", "vision", "whisper", "clip"} {
+		for _, w := range []string{"decompile", "embed", "rerank", "bge", "nomic", "vision", "whisper", "clip",
+			"tts", "audio", "realtime", "transcribe", "dall-e", "image", "moderation", "search", "guard"} {
 			if strings.Contains(l, w) {
 				score -= 1000
 			}

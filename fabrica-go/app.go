@@ -51,6 +51,7 @@ func (a *App) startup(ctx context.Context) {
 		}
 		return p
 	}
+	a.API.OpenURLFn = func(url string) { wr.BrowserOpenURL(ctx, url) }
 	if p := a.E.Config().LastProject; p != "" {
 		_ = a.E.OpenProject(p)
 	}

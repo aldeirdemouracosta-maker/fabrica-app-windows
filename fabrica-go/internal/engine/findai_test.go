@@ -58,7 +58,7 @@ func TestFindAIForSettingsButton(t *testing.T) {
 	old := knownServers
 	knownServers = []struct{ Name, URL string }{{"LM Studio", lm.URL + "/v1"}}
 	defer func() { knownServers = old }()
-	if ok, _ := e.CheckAIAt("http://127.0.0.1:2/v1", "auto"); ok {
+	if ok, _ := e.CheckAIAt("http://127.0.0.1:2/v1", "auto", ""); ok {
 		t.Fatal("endereço vazio não pode responder")
 	}
 	if name, url, _, ok := e.FindAI(); !ok || name != "LM Studio" || url != lm.URL+"/v1" {

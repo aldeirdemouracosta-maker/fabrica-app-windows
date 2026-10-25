@@ -5,6 +5,7 @@ package api
 import (
 	"os/exec"
 	"runtime"
+	"strings"
 
 	"fabrica/internal/config"
 	"fabrica/internal/engine"
@@ -16,6 +17,8 @@ type API struct {
 	E       *engine.Engine
 	PickDir func() string // diálogo "escolher pasta"
 	PickZip func() string // diálogo "escolher arquivo .zip"
+	// OpenURLFn abre um link no navegador do sistema.
+	OpenURLFn func(url string)
 }
 
 type State struct {
@@ -88,10 +91,10 @@ func (a *API) CheckAI() map[string]any {
 
 // CheckAIAt testa o endereço digitado nos Ajustes, antes de salvar.
 // Se o endereço não responde, procura nas portas conhecidas e devolve "found".
-func (a *API) CheckAIAt(baseURL, model string) map[string]any {
-	ok, msg := a.E.CheckAIAt(baseURL, model)
+func (a *API) CheckAIAt(baseURL, model, key string, local bool) map[string]any {
+	ok, msg := a.E.CheckAIAt(baseURL, model, key)
 	out := map[string]any{"ok": ok, "message": msg}
-	if !ok {
+	if !ok && local {
 		if name, url, m, found := a.E.FindAI(); found {
 			out["found"] = map[string]string{"name": name, "url": url, "model": m}
 		} else {
@@ -103,9 +106,19 @@ func (a *API) CheckAIAt(baseURL, model string) map[string]any {
 }
 
 // ListModels: modelos do servidor no endereço dado (para escolher no Ajustes).
-func (a *API) ListModels(baseURL string) map[string]any {
-	models, auto, err := a.E.ListModels(baseURL)
+func (a *API) ListModels(baseURL, key string) map[string]any {
+	models, auto, err := a.E.ListModels(baseURL, key)
 	return map[string]any{"models": models, "auto": auto, "error": errText(err)}
+}
+
+// Providers: a lista de provedores de IA para os Ajustes.
+func (a *API) Providers() []config.Provider { return config.Providers }
+
+// OpenURL abre um endereço no navegador (ex.: página da chave de API).
+func (a *API) OpenURL(url string) {
+	if a.OpenURLFn != nil && (strings.HasPrefix(url, "https://") || strings.HasPrefix(url, "http://")) {
+		a.OpenURLFn(url)
+	}
 }
 
 // OpenFolder abre a pasta do projeto no explorador de arquivos.

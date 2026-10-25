@@ -63,6 +63,13 @@
     <div class="drawer-head"><h2>Ajustes</h2><button type="button" class="ghost small close" data-close="settings">✕</button></div>
 
     <h3>IA</h3>
+    <label>Provedor <select name="provider"></select></label>
+    <div id="cloudbox" hidden>
+      <label>Chave de API <input name="api_key" type="password" autocomplete="off" placeholder="cole aqui a chave do provedor"></label>
+      <div class="row"><button type="button" id="getkey" class="ghost small">Obter chave…</button>
+        <span class="muted">Fica salva só neste computador.</span></div>
+      <p class="warn-cloud">⚠ Com um provedor na nuvem, o código do projeto e os pedidos são enviados para ele (e podem ser cobrados).</p>
+    </div>
     <label>Endereço do servidor <input name="base_url" placeholder="http://localhost:8080/v1"></label>
     <label>Modelo
       <select name="model"><option value="auto">auto — o Fábrica escolhe um modelo de código</option></select>

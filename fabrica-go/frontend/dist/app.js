@@ -312,9 +312,13 @@ function nav(cfg) {
 }
 
 // Preenche a lista de modelos: "auto" + os modelos do servidor (escolha manual).
+let providers = [];
+const isLocal = (id) => !id || id === "local";
+const providerOf = (id) => providers.find((p) => p.id === (id || "local")) || providers[0];
+
 async function loadModels(baseURL, current) {
-  const sel = $("#settingsform").model;
-  const r = await api().ListModels(baseURL);
+  const f = $("#settingsform"), sel = f.model;
+  const r = await api().ListModels(baseURL, f.api_key.value.trim());
   sel.textContent = "";
   const auto = el("option", "", "auto — o Fábrica escolhe" + (r.auto ? ` (agora: ${r.auto})` : " um modelo de código"));
   auto.value = "auto";
@@ -335,9 +339,24 @@ async function loadModels(baseURL, current) {
     : "Abra o servidor de IA e clique em Testar conexão para ver seus modelos.";
 }
 
-function openSettings() {
+// Troca de provedor: preenche o endereço e mostra a chave quando é nuvem.
+function showProvider(id, keepURL) {
+  const f = $("#settingsform"), p = providerOf(id);
+  $("#cloudbox").hidden = isLocal(id);
+  f.api_key.value = isLocal(id) ? (config.api_key || "") : ((config.keys || {})[id] || "");
+  if (!keepURL) f.base_url.value = isLocal(id) ? (isLocal(config.provider) ? config.base_url : "http://localhost:8080/v1") : p.base_url;
+  $("#getkey").onclick = () => p.key_url && api().OpenURL(p.key_url);
+}
+
+async function openSettings() {
   const f = $("#settingsform"), c = config;
+  if (!providers.length) providers = await api().Providers();
+  f.provider.textContent = "";
+  for (const p of providers) { const o = el("option", "", p.name); o.value = p.id; f.provider.append(o); }
+  f.provider.value = c.provider || "local";
   f.base_url.value = c.base_url;
+  showProvider(f.provider.value, true);
+  f.provider.onchange = () => { showProvider(f.provider.value, false); loadModels(f.base_url.value.trim(), "auto"); };
   loadModels(c.base_url, c.model);
   f.level.value = c.level;
   f.green_mode.checked = c.green_mode; f.auto_fix_gates.checked = c.auto_fix_gates;
@@ -365,6 +384,11 @@ function openSettings() {
 async function saveSettings(ev) {
   ev.preventDefault();
   const f = ev.target, c = structuredClone(config);
+  c.provider = f.provider.value || "local";
+  if (!isLocal(c.provider) && isLocal(config.provider) &&
+      !window.confirm(`Usar ${providerOf(c.provider).name}?\n\nO código do projeto e os pedidos serão enviados para esse serviço na nuvem.`)) return;
+  if (isLocal(c.provider)) c.api_key = f.api_key.value.trim();
+  else c.keys = { ...(c.keys || {}), [c.provider]: f.api_key.value.trim() };
   c.base_url = f.base_url.value.trim(); c.model = f.model.value || "auto";
   c.level = f.level.value; c.green_mode = f.green_mode.checked; c.auto_fix_gates = f.auto_fix_gates.checked;
   c.on_open_init = f.on_open_init.checked; c.max_steps = parseInt(f.max_steps.value, 10) || 25;
@@ -419,7 +443,7 @@ function bind() {
   $("#checkai").onclick = async () => {
     const f = $("#settingsform");
     $("#checkres").textContent = "testando…";
-    const r = await api().CheckAIAt(f.base_url.value.trim(), f.model.value || "auto");
+    const r = await api().CheckAIAt(f.base_url.value.trim(), f.model.value || "auto", f.api_key.value.trim(), isLocal(f.provider.value));
     if (!r.ok && r.found) {
       f.base_url.value = r.found.url;
       await loadModels(r.found.url, "auto");

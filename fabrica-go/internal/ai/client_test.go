@@ -18,3 +18,13 @@ func TestPickModel(t *testing.T) {
 		}
 	}
 }
+
+func TestPickModelCloud(t *testing.T) {
+	ids := []string{"text-embedding-3-large", "gpt-4o-mini-tts", "whisper-1", "gpt-4.1", "dall-e-3"}
+	if got := PickModel(ids); got != "gpt-4.1" {
+		t.Fatalf("escolheu %s", got)
+	}
+	if !isAnthropic("https://api.anthropic.com/v1") || isAnthropic("http://localhost:11434/v1") {
+		t.Fatal("isAnthropic")
+	}
+}

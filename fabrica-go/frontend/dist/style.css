@@ -109,4 +109,5 @@ pre { background: #070c10; border: 1px solid var(--line); border-radius: 8px; pa
 .cmdbox b { color: var(--muted); font-weight: 400; }
 .stepbody pre { margin: 0; max-height: 260px; }
 .result-ok { color: var(--ok); } .result-bad { color: var(--bad); }
+.warn-cloud { color: var(--warn) !important; }
 [hidden] { display: none !important; }

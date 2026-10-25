@@ -51,6 +51,24 @@ const ok = (msg) => console.log(`✓ ${++n}. ${msg}`);
   if (savedModel !== "qwen2.5-coder:7b") throw new Error("modelo escolhido à mão não salvou: " + savedModel);
   ok("Ajustes: Testar conexão, lista de modelos (auto e manual) e Salvar");
 
+  // Provedor na nuvem: escolher ChatGPT preenche o endereço e pede a chave; volta para Local
+  await page.click("#settingsbtn");
+  await page.selectOption("select[name=provider]", "openai");
+  if ((await page.inputValue("input[name=base_url]")) !== "https://api.openai.com/v1") throw new Error("endereço da OpenAI não preenchido");
+  await page.locator("#cloudbox").waitFor();
+  await page.fill("input[name=api_key]", "sk-teste-123");
+  await page.click("#settingsform button[type=submit]"); // pede confirmação (aceita)
+  await page.locator("#settings").waitFor({ state: "hidden" });
+  let cfgNow = (await page.evaluate(() => window.go.main.App.State())).config;
+  if (cfgNow.provider !== "openai" || cfgNow.keys.openai !== "sk-teste-123" || !dialogs.some((d) => d.includes("nuvem"))) throw new Error("provedor/chave não salvos: " + JSON.stringify(cfgNow.keys));
+  await page.click("#settingsbtn");
+  await page.selectOption("select[name=provider]", "local");
+  await page.fill("input[name=base_url]", process.env.FAKE_AI || "http://127.0.0.1:18080/v1");
+  await page.click("#settingsform button[type=submit]");
+  cfgNow = (await page.evaluate(() => window.go.main.App.State())).config;
+  if (cfgNow.provider !== "local" || cfgNow.keys.openai !== "sk-teste-123") throw new Error("voltar para Local falhou");
+  ok("Ajustes: provedor na nuvem (ChatGPT) com chave, aviso e volta para Local");
+
   // Robô de tela: liga, sem mostrar navegador, confere que salvou; depois desliga
   const navCfg = async () => (await page.evaluate(() => window.go.main.App.State())).config.mcp.find((m) => m.name === "Navegador");
   await page.click("#settingsbtn");

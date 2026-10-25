@@ -22,13 +22,16 @@ type MCPServer struct {
 
 type Config struct {
 	// IA (servidor OpenAI-compatível: llama-server, LM Studio, Ollama em /v1).
-	BaseURL     string  `json:"base_url"`
-	Model       string  `json:"model"` // "auto" = primeiro modelo de GET /models
-	APIKey      string  `json:"api_key,omitempty"`
-	ContextSize int     `json:"context_size"`
-	MaxTokens   int     `json:"max_tokens"`
-	Temperature float64 `json:"temperature"`
-	TimeoutSec  int     `json:"timeout_sec"`
+	BaseURL string `json:"base_url"`
+	Model   string `json:"model"`             // "auto" = primeiro modelo de GET /models
+	APIKey  string `json:"api_key,omitempty"` // chave do servidor "local"/outro, se pedir
+	// Provider: "local" (llama.cpp, LM Studio, Ollama…) ou um provedor na nuvem (Providers).
+	Provider    string            `json:"provider,omitempty"`
+	Keys        map[string]string `json:"keys,omitempty"` // chave de API por provedor
+	ContextSize int               `json:"context_size"`
+	MaxTokens   int               `json:"max_tokens"`
+	Temperature float64           `json:"temperature"`
+	TimeoutSec  int               `json:"timeout_sec"`
 
 	// Automação.
 	Level       string `json:"level"` // "automatico" | "sugerir"
@@ -66,6 +69,38 @@ func Default() Config {
 			PlaywrightServer(),
 		},
 	}
+}
+
+// Provider é um serviço de IA com API compatível com a da OpenAI.
+type Provider struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	BaseURL string `json:"base_url"`
+	KeyURL  string `json:"key_url"` // onde criar a chave
+}
+
+// Providers: local primeiro; os demais mandam o código do projeto para a nuvem.
+var Providers = []Provider{
+	{"local", "Local no seu computador (llama.cpp, LM Studio, Ollama…)", "", ""},
+	{"openai", "ChatGPT (OpenAI)", "https://api.openai.com/v1", "https://platform.openai.com/api-keys"},
+	{"anthropic", "Claude (Anthropic)", "https://api.anthropic.com/v1", "https://console.anthropic.com/settings/keys"},
+	{"gemini", "Gemini (Google)", "https://generativelanguage.googleapis.com/v1beta/openai", "https://aistudio.google.com/apikey"},
+	{"xai", "Grok (xAI)", "https://api.x.ai/v1", "https://console.x.ai"},
+	{"deepseek", "DeepSeek", "https://api.deepseek.com/v1", "https://platform.deepseek.com/api_keys"},
+	{"openrouter", "OpenRouter (vários modelos)", "https://openrouter.ai/api/v1", "https://openrouter.ai/keys"},
+	{"groq", "Groq", "https://api.groq.com/openai/v1", "https://console.groq.com/keys"},
+	{"mistral", "Mistral", "https://api.mistral.ai/v1", "https://console.mistral.ai/api-keys"},
+}
+
+// IsLocal: a IA roda no computador (o código não sai dele).
+func (c Config) IsLocal() bool { return c.Provider == "" || c.Provider == "local" }
+
+// Key é a chave de API em uso.
+func (c Config) Key() string {
+	if c.IsLocal() {
+		return c.APIKey
+	}
+	return c.Keys[c.Provider]
 }
 
 // PlaywrightVersion é a versão fixa do robô de tela (servidor MCP da Microsoft).
@@ -135,7 +170,7 @@ func (s *Store) Save(cfg Config) error {
 		return err
 	}
 	tmp := s.path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o644); err != nil {
+	if err := os.WriteFile(tmp, data, 0o600); err != nil { // tem chaves de API: só o usuário lê
 		return err
 	}
 	return os.Rename(tmp, s.path)
