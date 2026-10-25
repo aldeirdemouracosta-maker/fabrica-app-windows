@@ -355,6 +355,11 @@ function bind() {
     const f = $("#settingsform");
     $("#checkres").textContent = "testando…";
     const r = await api().CheckAIAt(f.base_url.value.trim(), f.model.value.trim() || "auto");
+    if (!r.ok && r.found) {
+      f.base_url.value = r.found.url; f.model.value = "auto";
+      $("#checkres").textContent = `✓ Achei a IA no ${r.found.name} (modelo ${r.found.model}). Endereço preenchido — clique em Salvar.`;
+      return;
+    }
     $("#checkres").textContent = (r.ok ? "✓ " : "✖ ") + r.message;
   };
   for (const b of document.querySelectorAll("[data-close]")) b.onclick = () => { $("#" + b.dataset.close).hidden = true; };

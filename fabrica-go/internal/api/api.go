@@ -87,9 +87,19 @@ func (a *API) CheckAI() map[string]any {
 }
 
 // CheckAIAt testa o endereço digitado nos Ajustes, antes de salvar.
+// Se o endereço não responde, procura nas portas conhecidas e devolve "found".
 func (a *API) CheckAIAt(baseURL, model string) map[string]any {
 	ok, msg := a.E.CheckAIAt(baseURL, model)
-	return map[string]any{"ok": ok, "message": msg}
+	out := map[string]any{"ok": ok, "message": msg}
+	if !ok {
+		if name, url, m, found := a.E.FindAI(); found {
+			out["found"] = map[string]string{"name": name, "url": url, "model": m}
+		} else {
+			out["message"] = "Nenhuma IA respondendo neste computador. Procurei o llama-server (8080), LM Studio (1234), " +
+				"Ollama (11434), Jan (1337) e KoboldCpp (5001). Abra um deles com um modelo carregado e teste de novo."
+		}
+	}
+	return out
 }
 
 // OpenFolder abre a pasta do projeto no explorador de arquivos.

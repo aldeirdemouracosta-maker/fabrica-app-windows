@@ -282,6 +282,9 @@ func (e *Engine) CheckAIAt(baseURL, model string) (bool, string) {
 	return checkClient(ai.New(ai.Options{BaseURL: baseURL, Model: model, APIKey: cfg.APIKey}))
 }
 
+// FindAI procura um servidor de IA nas portas conhecidas (para o botão Testar conexão).
+func (e *Engine) FindAI() (name, url, model string, ok bool) { return probeAI(knownServers) }
+
 func checkClient(c *ai.Client) (bool, string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
