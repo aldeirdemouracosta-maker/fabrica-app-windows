@@ -56,6 +56,7 @@ type Engine struct {
 	cancel  context.CancelFunc
 	working bool
 	chatLog []ai.Message
+	history []string // conversa recente (pedidos e respostas), para dar contexto às tarefas
 	wake    chan struct{}
 }
 
@@ -143,6 +144,7 @@ func (e *Engine) OpenProject(path string) error {
 	e.mu.Lock()
 	e.ws = ws
 	e.chatLog = nil
+	e.history = nil
 	e.cfg.LastProject = ws.Root
 	e.cfg.Recent = addRecent(e.cfg.Recent, ws.Root)
 	cfg = e.cfg
@@ -177,6 +179,7 @@ func (e *Engine) CloseProject() {
 	e.mu.Lock()
 	e.ws = nil
 	e.chatLog = nil
+	e.history = nil
 	e.cfg.LastProject = ""
 	cfg := e.cfg
 	e.mu.Unlock()
@@ -306,9 +309,11 @@ func (e *Engine) Send(text string) (string, error) {
 	if e.Project() == "" && in.Kind != intent.Chat {
 		return in.Kind, config.ErrNoProject
 	}
+	goal := e.withContext(in.Text) // antes de registrar este pedido na conversa
+	e.remember("Usuário", in.Text)
 	switch in.Kind {
 	case intent.Objective:
-		e.AddTask(in.Text, e.Config().GreenMode, in.Text)
+		e.AddTask(in.Text, e.Config().GreenMode, goal)
 	case intent.FixTests:
 		e.AddTask(in.Text, true, GreenGoal)
 	case intent.Init:
@@ -372,6 +377,7 @@ func (e *Engine) chat(text string) {
 		e.ui.Emit("chat_done", map[string]any{"error": err.Error()})
 		return
 	}
+	e.remember("IA", answer)
 	e.mu.Lock()
 	e.chatLog = append(e.chatLog, ai.Message{Role: "assistant", Content: answer})
 	e.mu.Unlock()

@@ -64,6 +64,9 @@ type Intent struct {
 	Text string
 }
 
+var fillers = map[string]bool{"agora": true, "então": true, "entao": true, "ok": true, "beleza": true,
+	"certo": true, "sim": true, "pode": true, "por": true, "e": true, "também": true, "tambem": true, "depois": true}
+
 func Detect(text string) Intent {
 	raw := strings.TrimSpace(text)
 	p := Plain(raw)
@@ -79,6 +82,13 @@ func Detect(text string) Intent {
 		return Intent{UITest, raw}
 	}
 	words := strings.FieldsFunc(p, func(r rune) bool { return r == ' ' || r == ',' || r == ':' || r == ';' })
+	// "agora faça…", "então corrija…", "por favor adicione…": o verbo vem depois
+	for len(words) > 0 && fillers[words[0]] {
+		words = words[1:]
+	}
+	if len(words) >= 2 && words[0] == "favor" {
+		words = words[1:]
+	}
 	if len(words) >= 3 {
 		for _, v := range objectiveVerbs {
 			if strings.HasPrefix(words[0], v) {

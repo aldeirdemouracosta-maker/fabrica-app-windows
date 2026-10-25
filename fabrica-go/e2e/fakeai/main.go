@@ -66,6 +66,9 @@ func main() {
 		if req.Format != nil {
 			content = `{"thought":"nada","action":"finish","summary":"nada a fazer"}`
 			goal, _, _ := strings.Cut(user, "\n")
+			if _, after, ok := strings.Cut(user, "PEDIDO ATUAL: "); ok { // pedido com conversa anterior
+				goal, _, _ = strings.Cut(after, "\n")
+			}
 			for _, s := range scripts {
 				if strings.Contains(goal, s.match) {
 					i := min(len(passo.FindAllString(user, -1)), len(s.steps)-1)

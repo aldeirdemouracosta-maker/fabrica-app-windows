@@ -578,3 +578,42 @@ func TestSkillCommandAndUseSkill(t *testing.T) {
 		}
 	}
 }
+
+func TestFollowUpGetsConversationContext(t *testing.T) {
+	e, f, _, _ := setup(t, addSub)
+	e.Send("adicione uma função Sub em calc.go")
+	waitTask(t, e, func(t tasks.Task) bool { return t.Status == tasks.Applied })
+	f.mu.Lock()
+	f.actions = []map[string]any{{"thought": "ok", "action": "finish", "summary": "feito"}}
+	f.prompts = nil
+	f.mu.Unlock()
+	e.Send("agora faça uma por uma")
+	waitTask(t, e, func(t tasks.Task) bool {
+		return t.Goal == "agora faça uma por uma" && t.Status != tasks.Queued && t.Status != tasks.Running
+	})
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	p := strings.Join(f.prompts, "\n")
+	for _, want := range []string{"PEDIDO ATUAL: agora faça uma por uma", "adicione uma função Sub", "Sub adicionada"} {
+		if !strings.Contains(p, want) {
+			t.Fatalf("faltou %q no pedido ao modelo", want)
+		}
+	}
+}
+
+func TestRepeatedActionWarnsInsteadOfFailing(t *testing.T) {
+	read := map[string]any{"thought": "ler", "action": "read_file", "path": "calc.go"}
+	e, _, _, _ := setup(t, []map[string]any{read, read, read, {"thought": "pronto", "action": "finish", "summary": "li o arquivo"}})
+	e.Send("melhore o calc.go")
+	tk := waitTask(t, e, func(t tasks.Task) bool { return t.Status != tasks.Queued && t.Status != tasks.Running })
+	if tk.Status == tasks.Failed || !strings.Contains(tk.Summary, "li o arquivo") {
+		t.Fatalf("status=%s resumo=%s", tk.Status, tk.Summary)
+	}
+	warned := false
+	for _, st := range tk.Steps {
+		warned = warned || strings.Contains(st.Output, "AVISO")
+	}
+	if !warned {
+		t.Fatal("o modelo não foi avisado da repetição")
+	}
+}

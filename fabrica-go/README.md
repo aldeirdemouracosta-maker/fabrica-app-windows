@@ -37,6 +37,11 @@ os de decompilação, embeddings ou áudio) ou ser escolhido na lista. As chaves
 | "decompile a função main" | Usa o Ghidra pelo ReVa (veja abaixo) |
 | uma pergunta ("o que este projeto faz?") | Conversa |
 
+Pedidos curtos de continuação ("agora faça uma por uma", "faça o mesmo no outro arquivo")
+funcionam: a tarefa recebe a conversa recente e o resultado das últimas tarefas. Se o
+modelo repetir uma ação, o Fábrica avisa e ele muda de estratégia; se mesmo assim travar
+ou bater no limite de passos, o cartão diz o que foi feito até ali.
+
 Cada tarefa é um cartão com o andamento ao vivo. Os botões aparecem só quando
 servem: **Parar** (trabalhando), **Aplicar/Descartar** (esperando revisão),
 **Desfazer** (aplicada) e **✕** para apagar. As tarefas antigas ficam em

@@ -178,8 +178,18 @@ func (s *Session) Run(ctx context.Context, goal string) Result {
 		}
 		invalid = 0
 		key := act.Action + "|" + act.Path + "|" + act.Query + "|" + act.Old + "|" + act.Tool + "|" + act.Command
-		if repeats[key]++; repeats[key] >= 3 && act.Action != "run_gates" && act.Action != "finish" {
-			return s.result("error", "o agente repetiu a mesma ação sem progresso")
+		repeats[key]++
+		if act.Action != "run_gates" && act.Action != "finish" {
+			if repeats[key] >= 4 {
+				return s.result("error", "o agente repetiu a mesma ação sem progresso — "+s.progressNote())
+			}
+			if repeats[key] >= 2 {
+				// avisa o modelo em vez de desistir: ele costuma mudar de estratégia
+				s.record(Step{N: n, Thought: act.Thought, Action: act.Action, Target: target(act),
+					Observation: "AVISO: você já fez exatamente isso antes e o resultado está no histórico. " +
+						"Não repita: use o que já leu e faça o próximo passo (editar, outra ação ou finish)."})
+				continue
+			}
 		}
 		if act.Action == "finish" {
 			if s.Green && (s.lastGates == nil || !*s.lastGates) && len(gates.Detect(ws.Root)) > 0 {
@@ -198,8 +208,12 @@ func (s *Session) Run(ctx context.Context, goal string) Result {
 		}
 		obs, ok := s.execute(ctx, act)
 		s.record(Step{N: n, Thought: act.Thought, Action: act.Action, Target: target(act), OK: ok, Observation: obs})
+		if ok && (act.Action == "edit_file" || act.Action == "write_file") {
+			clear(repeats) // depois de mudar um arquivo, reler ou testar de novo é progresso
+		}
 	}
-	return s.result("max_steps", "limite de passos atingido")
+	return s.result("max_steps", "limite de passos atingido — "+s.progressNote()+
+		". Peça de novo com mais detalhes ou divida em partes menores.")
 }
 
 func target(a Action) string {
@@ -216,6 +230,27 @@ func target(a Action) string {
 		return a.Skill
 	}
 	return ""
+}
+
+// progressNote resume o que o agente fez (para mensagens de limite/repetição).
+func (s *Session) progressNote() string {
+	counts := map[string]int{}
+	var order []string
+	for _, st := range s.steps {
+		if counts[st.Action] == 0 {
+			order = append(order, st.Action)
+		}
+		counts[st.Action]++
+	}
+	var parts []string
+	for _, a := range order {
+		parts = append(parts, fmt.Sprintf("%s ×%d", a, counts[a]))
+	}
+	note := fmt.Sprintf("%d passo(s): %s", len(s.steps), strings.Join(parts, ", "))
+	if n := len(s.Overlay.Changes()); n > 0 {
+		note += fmt.Sprintf("; %d arquivo(s) alterado(s) até aqui", n)
+	}
+	return note
 }
 
 func (s *Session) record(st Step) {

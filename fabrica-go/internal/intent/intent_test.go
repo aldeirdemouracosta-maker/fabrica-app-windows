@@ -18,6 +18,8 @@ func TestDetect(t *testing.T) {
 		"teste todos os botões do jogo":                 UITest,
 		"teste as teclas do jogo":                       UITest,
 		"instale as dependências do projeto":            Objective,
+		"agora faça uma por uma":                        Objective,
+		"por favor adicione um botão de sair":           Objective,
 		"teste todos os botões do meu site":             Objective,
 		"abra http://localhost:3000 e clique em Entrar": Objective,
 		"o que este projeto faz?":                       Chat,
