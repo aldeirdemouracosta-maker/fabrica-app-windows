@@ -66,6 +66,11 @@ fabrica-cli -p "corrija os testes" .      # um pedido e sai
 
 Comandos: `/tarefas`, `/apagar N`, `/limpar`, `/parar`, `/status`, `/abrir PASTA`, `/sair`.
 
+## No navegador (Linux sem janela, WSL)
+
+`fabrica-web` abre a mesma tela no navegador, em `http://127.0.0.1:8765`
+(só acessível no próprio computador).
+
 ## Onde ficam os dados
 
 `%APPDATA%\Fabrica` (Windows) ou `~/.config/Fabrica` (Linux), ou `FABRICA_HOME`:
@@ -82,7 +87,12 @@ go build -o fabrica-cli ./cmd/fabrica-cli    # terminal
 GOOS=windows go build -tags desktop,production -ldflags "-H windowsgui -s -w" -o Fabrica.exe .
 ```
 
-O GitHub Actions (`fabrica-go.yml`) roda os testes e publica `Fabrica.exe` e
+`e2e/run.sh` roda o **robô de teste da tela** (Playwright): abre a tela real
+pelo `fabrica-web`, com uma IA falsa (`e2e/fakeai`), e clica em todos os botões
+(Ajustes, abrir/remover projeto, aplicar, desfazer, descartar, parar, aprovar
+comando, ver arquivo, limpar tarefas…), conferindo a tela e os arquivos.
+
+O GitHub Actions (`fabrica-go.yml`) roda os testes, o robô da tela e publica `Fabrica.exe` e
 `fabrica-cli` como artefatos a cada push.
 
 | Pacote | Função |

@@ -1,0 +1,96 @@
+// Package api é o que a tela chama. A janela (Wails) e o modo navegador
+// (fabrica-web) usam estes mesmos métodos, então testar um testa o outro.
+package api
+
+import (
+	"os/exec"
+	"runtime"
+
+	"fabrica/internal/config"
+	"fabrica/internal/engine"
+	"fabrica/internal/gates"
+	"fabrica/internal/tasks"
+)
+
+type API struct {
+	E       *engine.Engine
+	PickDir func() string // diálogo "escolher pasta"
+}
+
+type State struct {
+	Status engine.Status `json:"status"`
+	Tasks  []tasks.Task  `json:"tasks"`
+	Config config.Config `json:"config"`
+}
+
+func errText(err error) string {
+	if err == nil {
+		return ""
+	}
+	return err.Error()
+}
+
+func (a *API) State() State {
+	return State{Status: a.E.Status(), Tasks: a.E.Tasks.List(a.E.Project()), Config: a.E.Config()}
+}
+
+// Send devolve o tipo do pedido e um erro em texto ("" = ok).
+func (a *API) Send(text string) map[string]string {
+	kind, err := a.E.Send(text)
+	return map[string]string{"kind": kind, "error": errText(err)}
+}
+
+func (a *API) PickProject() string {
+	if a.PickDir == nil {
+		return ""
+	}
+	if dir := a.PickDir(); dir != "" {
+		return a.OpenProject(dir)
+	}
+	return ""
+}
+
+func (a *API) OpenProject(dir string) string     { return errText(a.E.OpenProject(dir)) }
+func (a *API) CloseProject()                     { a.E.CloseProject() }
+func (a *API) RemoveProject(dir string) string   { return errText(a.E.RemoveProject(dir)) }
+func (a *API) ApplyTask(id string) string        { return errText(a.E.ApplyTask(id)) }
+func (a *API) DiscardTask(id string) string      { return errText(a.E.DiscardTask(id)) }
+func (a *API) UndoTask(id string) string         { return errText(a.E.UndoTask(id)) }
+func (a *API) DeleteTask(id string) string       { return errText(a.E.DeleteTask(id)) }
+func (a *API) ClearFinished() int                { return a.E.ClearFinished() }
+func (a *API) Cancel()                           { a.E.Cancel() }
+func (a *API) RunGates() []gates.Result          { return a.E.RunGates() }
+func (a *API) SaveConfig(c config.Config) string { return errText(a.E.SaveConfig(c)) }
+
+// ReadFile mostra um arquivo do projeto: {"text": ..., "error": ...}.
+func (a *API) ReadFile(rel string) map[string]string {
+	text, err := a.E.ReadFile(rel)
+	return map[string]string{"text": text, "error": errText(err)}
+}
+
+func (a *API) CheckAI() map[string]any {
+	ok, msg := a.E.CheckAI()
+	return map[string]any{"ok": ok, "message": msg}
+}
+
+// CheckAIAt testa o endereço digitado nos Ajustes, antes de salvar.
+func (a *API) CheckAIAt(baseURL, model string) map[string]any {
+	ok, msg := a.E.CheckAIAt(baseURL, model)
+	return map[string]any{"ok": ok, "message": msg}
+}
+
+// OpenFolder abre a pasta do projeto no explorador de arquivos.
+func (a *API) OpenFolder() {
+	p := a.E.Project()
+	if p == "" {
+		return
+	}
+	switch runtime.GOOS {
+	case "windows":
+		_ = exec.Command("explorer", p).Start()
+	case "darwin":
+		_ = exec.Command("open", p).Start()
+	default:
+		_ = exec.Command("xdg-open", p).Start()
+	}
+}

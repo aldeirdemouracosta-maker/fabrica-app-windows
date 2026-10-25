@@ -1,0 +1,168 @@
+// Robô de teste: abre a tela real (fabrica-web) num navegador e clica em
+// todos os botões, conferindo a tela e os arquivos do projeto.
+// Uso: node e2e/e2e.cjs URL PASTA_DO_PROJETO PASTA_DE_PRINTS
+const { chromium } = require("playwright");
+const fs = require("fs");
+const path = require("path");
+
+const [url, proj, shots] = process.argv.slice(2);
+const calc = () => fs.readFileSync(path.join(proj, "calc.go"), "utf8");
+let n = 0;
+const ok = (msg) => console.log(`✓ ${++n}. ${msg}`);
+
+(async () => {
+  const browser = await chromium.launch();
+  const page = await browser.newPage({ viewport: { width: 1180, height: 800 } });
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  const dialogs = [];
+  page.on("dialog", (d) => { dialogs.push(d.message()); d.type() === "prompt" ? d.accept(proj) : d.accept(); });
+  const shot = (name) => page.screenshot({ path: path.join(shots, `${String(n).padStart(2, "0")}-${name}.png`) });
+  const card = (goal) => page.locator("#feed .task", { hasText: goal });
+  const status = (goal, s) => card(goal).locator(".chip-status", { hasText: s }).waitFor({ timeout: 60000 });
+  const send = async (text) => { await page.fill("#input", text); await page.press("#input", "Enter"); };
+
+  await page.goto(url);
+  await page.locator("#projname", { hasText: "Abrir projeto" }).waitFor();
+  ok("tela abre sem projeto");
+
+  // Ajustes: endereço da IA, testar conexão, desligar modo verde, salvar
+  await page.click("#settingsbtn");
+  await page.fill("input[name=base_url]", process.env.FAKE_AI || "http://127.0.0.1:18080/v1");
+  await page.uncheck("input[name=green_mode]");
+  await page.click("#checkai");
+  await page.locator("#checkres", { hasText: "IA conectada" }).waitFor();
+  await shot("ajustes");
+  await page.click("#settingsform button[type=submit]");
+  await page.locator("#settings").waitFor({ state: "hidden" });
+  ok("Ajustes: Testar conexão e Salvar");
+
+  // Menu de projetos → Abrir outra pasta
+  await page.click("#project");
+  await page.click("#openother");
+  await page.locator("#projname", { hasText: path.basename(proj) }).waitFor();
+  ok("Abrir outra pasta… abre o projeto");
+
+  // Projeto novo: a IA escreve o AGENTS.md sozinha
+  await status("AGENTS.md", "aplicada");
+  if (!fs.existsSync(path.join(proj, "AGENTS.md"))) throw new Error("AGENTS.md não foi criado");
+  ok("AGENTS.md criado e aplicado sozinho ao abrir");
+
+  // Pedido → tarefa aplicada sozinha, com progresso de tokens
+  const goal = "adicione um comentário explicando a função Add";
+  // o aviso de progresso some rápido com a IA falsa: registra quando aparece
+  await page.evaluate(() => {
+    window.__sawTokens = false;
+    new MutationObserver(() => {
+      if ([...document.querySelectorAll(".live")].some((e) => e.textContent.includes("gerando"))) window.__sawTokens = true;
+    }).observe(document.body, { subtree: true, childList: true, characterData: true });
+  });
+  await send(goal);
+  await status(goal, "aplicada");
+  if (!(await page.evaluate(() => window.__sawTokens))) throw new Error("não mostrou 'gerando… N tokens'");
+  ok("mostra 'gerando… N tokens' durante a resposta");
+  if (!calc().includes("// Add soma")) throw new Error("comentário não aplicado");
+  await shot("aplicada");
+  ok("pedido vira tarefa aplicada (arquivo mudou)");
+
+  // Ver arquivo
+  await card(goal).locator("button.file", { hasText: "calc.go" }).click();
+  await page.locator("#viewertext", { hasText: "// Add soma" }).waitFor();
+  await shot("ver-arquivo");
+  await page.keyboard.press("Escape");
+  await page.locator("#viewer").waitFor({ state: "hidden" });
+  ok("clicar no arquivo mostra o conteúdo; Esc fecha");
+
+  // Passos e mudanças
+  await card(goal).locator(".steps summary").click();
+  await card(goal).locator(".steps li", { hasText: "edit_file" }).waitFor();
+  await card(goal).locator(".diff summary").click();
+  await card(goal).locator(".diff .add", { hasText: "// Add soma" }).waitFor();
+  ok("'passos' e 'mudanças' abrem");
+
+  // Desfazer
+  await card(goal).locator("button", { hasText: "Desfazer" }).click();
+  await status(goal, "desfeita");
+  if (calc().includes("// Add soma")) throw new Error("desfazer não voltou o arquivo");
+  ok("Desfazer volta o arquivo");
+
+  // Comando com aprovação
+  const inst = "instale as dependências do projeto";
+  await send(inst);
+  await status(inst, "sem mudanças");
+  if (!dialogs.some((d) => d.includes("echo instalado-ok"))) throw new Error("não pediu aprovação do comando");
+  await card(inst).locator(".steps summary").click();
+  await card(inst).locator(".steps li", { hasText: "run_command" }).waitFor();
+  ok("comando pede aprovação e roda");
+
+  // ✕ apaga a tarefa
+  await card(inst).locator("button.del").click();
+  await card(inst).waitFor({ state: "detached" });
+  ok("✕ apaga a tarefa");
+
+  // Nível Sugerir: Aplicar e Descartar
+  await page.click("#settingsbtn");
+  await page.check("input[name=level][value=sugerir]");
+  await page.click("#settingsform button[type=submit]");
+  const sub = "adicione uma função Sub em calc.go";
+  await send(sub);
+  await status(sub, "para revisar");
+  if (calc().includes("func Sub")) throw new Error("aplicou sem aprovação no nível Sugerir");
+  await shot("para-revisar");
+  await card(sub).locator("button", { hasText: "Aplicar" }).click();
+  await status(sub, "aplicada");
+  if (!calc().includes("func Sub")) throw new Error("Aplicar não gravou");
+  ok("nível Sugerir: espera e o botão Aplicar grava");
+
+  const sub2 = "adicione uma função Sub outra vez";
+  await send(sub2);
+  await status(sub2, "para revisar");
+  await card(sub2).locator("button", { hasText: "Descartar" }).click();
+  await status(sub2, "cancelada");
+  ok("Descartar joga a mudança fora");
+
+  // Parar
+  const slow = "faça devagar uma revisão do projeto";
+  await send(slow);
+  await status(slow, "trabalhando");
+  await card(slow).locator("button", { hasText: "Parar" }).click();
+  await status(slow, "cancelada");
+  ok("Parar cancela a tarefa em andamento");
+
+  // Pedidos curtos e conversa
+  await send("roda os testes");
+  await page.locator(".msg.notice", { hasText: "Testes: ✓" }).waitFor({ timeout: 60000 });
+  ok("'roda os testes' roda e mostra o resultado");
+  await send("o que este projeto faz?");
+  await page.locator(".msg.ai", { hasText: "calculadora" }).waitFor();
+  ok("pergunta vira conversa com resposta aos pedaços");
+
+  // Gaveta de tarefas: Limpar encerradas
+  await page.click("#tasksbtn");
+  await page.locator("#drawer").waitFor();
+  await shot("gaveta");
+  await page.click("#clearbtn");
+  await page.locator("#tasklist .empty").waitFor();
+  await page.click("[data-close=drawer]");
+  ok("Tarefas → Limpar encerradas esvazia a lista");
+
+  // Projeto: remover da lista (sem apagar arquivos) e não voltar ao recarregar
+  await page.click("#project");
+  await shot("menu-projetos");
+  await page.locator(".recent.current button.ghost").click();
+  await page.locator("#projname", { hasText: "Abrir projeto" }).waitFor();
+  if (!fs.existsSync(path.join(proj, "calc.go"))) throw new Error("remover apagou arquivos!");
+  await page.reload();
+  await page.locator("#projname", { hasText: "Abrir projeto" }).waitFor();
+  await page.click("#project");
+  await page.locator("#recent", { hasText: "Nenhum projeto" }).waitFor();
+  ok("✕ no menu tira o projeto da lista, sem apagar arquivos, e ele não volta");
+
+  if (errors.length) throw new Error("erros de JavaScript: " + errors.join(" | "));
+  ok("nenhum erro de JavaScript na tela");
+  await browser.close();
+  console.log(`\nTODOS OS ${n} TESTES DE TELA PASSARAM`);
+})().catch(async (e) => {
+  console.error("✖ FALHOU depois do passo " + n + ": " + e.message);
+  process.exit(1);
+});

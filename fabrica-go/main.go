@@ -3,16 +3,14 @@
 package main
 
 import (
-	"embed"
 	"log"
 
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
 	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
-)
 
-//go:embed all:frontend/dist
-var assets embed.FS
+	"fabrica/frontend"
+)
 
 func main() {
 	app := NewApp()
@@ -23,7 +21,7 @@ func main() {
 		MinWidth:         720,
 		MinHeight:        520,
 		BackgroundColour: &options.RGBA{R: 11, G: 17, B: 23, A: 1},
-		AssetServer:      &assetserver.Options{Assets: assets},
+		AssetServer:      &assetserver.Options{Assets: frontend.Dist()},
 		OnStartup:        app.startup,
 		OnShutdown:       app.shutdown,
 		Bind:             []interface{}{app},

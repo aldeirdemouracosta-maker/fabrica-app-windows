@@ -112,7 +112,9 @@ function fillCard(c, t) {
   const diff = $(".diff", c);
   diff.hidden = !t.diff;
   if (t.diff && diff._diff !== t.diff) { colorDiff($("pre", diff), t.diff); diff._diff = t.diff; }
-  if (t.status === "para revisar") diff.open = true;
+  // aberto só enquanto espera revisão; quando o status muda, volta ao normal
+  if (c._status !== t.status) diff.open = t.status === "para revisar";
+  c._status = t.status;
 
   const a = $(".actions", c);
   a.textContent = "";
@@ -148,7 +150,10 @@ function upsertTask(t) {
     feed.append(c);
     scrollEnd();
   } else {
+    const before = c._status;
     fillCard(c, t);
+    // precisa de você: rola até os botões Aplicar/Descartar
+    if (before !== t.status && t.status === "para revisar") c.scrollIntoView({ block: "end", behavior: "smooth" });
   }
   renderDrawer();
 }
@@ -322,7 +327,12 @@ function bind() {
   };
   $("#settingsbtn").onclick = openSettings;
   $("#settingsform").onsubmit = saveSettings;
-  $("#checkai").onclick = async () => { const r = await checkAI(); $("#checkres").textContent = r.message; };
+  $("#checkai").onclick = async () => {
+    const f = $("#settingsform");
+    $("#checkres").textContent = "testando…";
+    const r = await api().CheckAIAt(f.base_url.value.trim(), f.model.value.trim() || "auto");
+    $("#checkres").textContent = (r.ok ? "✓ " : "✖ ") + r.message;
+  };
   for (const b of document.querySelectorAll("[data-close]")) b.onclick = () => { $("#" + b.dataset.close).hidden = true; };
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") { $("#settings").hidden = true; $("#drawer").hidden = true; $("#viewer").hidden = true; $("#projmenu").hidden = true; } });
 

@@ -6,3 +6,6 @@
 !internal/config/
 !internal/workspace/
 !frontend/dist/
+/node_modules/
+/e2e-prints/
+package-lock.json

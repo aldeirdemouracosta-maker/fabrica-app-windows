@@ -246,11 +246,21 @@ func samePort(a, b string) bool { return port(a) == port(b) }
 
 // CheckAI testa a conexão com a IA e devolve uma mensagem amigável.
 func (e *Engine) CheckAI() (bool, string) {
-	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
-	defer cancel()
 	e.mu.Lock()
 	c := e.client
 	e.mu.Unlock()
+	return checkClient(c)
+}
+
+// CheckAIAt testa um endereço e modelo antes de salvar (botão "Testar conexão").
+func (e *Engine) CheckAIAt(baseURL, model string) (bool, string) {
+	cfg := e.Config()
+	return checkClient(ai.New(ai.Options{BaseURL: baseURL, Model: model, APIKey: cfg.APIKey}))
+}
+
+func checkClient(c *ai.Client) (bool, string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
 	m, err := c.Model(ctx)
 	if err != nil {
 		return false, err.Error()
