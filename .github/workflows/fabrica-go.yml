@@ -21,7 +21,7 @@ jobs:
   # Robô (Playwright) que abre a tela real no navegador e clica em todos os botões,
   # com o motor de verdade e uma IA falsa.
   e2e:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04 # o Playwright 1.56 ainda não suporta o ubuntu-latest (26.04)
     needs: test
     defaults: { run: { working-directory: fabrica-go } }
     steps:
