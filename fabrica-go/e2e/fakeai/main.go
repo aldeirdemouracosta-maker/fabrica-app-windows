@@ -52,7 +52,7 @@ func main() {
 	addr := flag.String("addr", "127.0.0.1:18080", "endereço")
 	flag.Parse()
 	http.HandleFunc("/v1/models", func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte(`{"data":[{"id":"modelo-falso"}]}`))
+		w.Write([]byte(`{"data":[{"id":"llm4decompile-cpu:latest"},{"id":"qwen2.5-coder:7b"}]}`))
 	})
 	http.HandleFunc("/v1/chat/completions", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {

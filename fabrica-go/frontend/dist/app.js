@@ -271,9 +271,34 @@ function nav(cfg) {
   return cfg.mcp.find((m) => m.name === "Navegador");
 }
 
+// Preenche a lista de modelos: "auto" + os modelos do servidor (escolha manual).
+async function loadModels(baseURL, current) {
+  const sel = $("#settingsform").model;
+  const r = await api().ListModels(baseURL);
+  sel.textContent = "";
+  const auto = el("option", "", "auto — o Fábrica escolhe" + (r.auto ? ` (agora: ${r.auto})` : " um modelo de código"));
+  auto.value = "auto";
+  sel.append(auto);
+  for (const m of r.models || []) {
+    const o = el("option", "", m);
+    o.value = m;
+    sel.append(o);
+  }
+  if (current && current !== "auto" && !(r.models || []).includes(current)) {
+    const o = el("option", "", current + " (não encontrado no servidor)");
+    o.value = current;
+    sel.append(o);
+  }
+  sel.value = current || "auto";
+  $("#modelhint").textContent = (r.models || []).length
+    ? `${r.models.length} modelo(s) no servidor. "auto" escolhe um de código; ou escolha um você mesmo.`
+    : "Abra o servidor de IA e clique em Testar conexão para ver seus modelos.";
+}
+
 function openSettings() {
   const f = $("#settingsform"), c = config;
-  f.base_url.value = c.base_url; f.model.value = c.model;
+  f.base_url.value = c.base_url;
+  loadModels(c.base_url, c.model);
   f.level.value = c.level;
   f.green_mode.checked = c.green_mode; f.auto_fix_gates.checked = c.auto_fix_gates;
   f.on_open_init.checked = c.on_open_init; f.max_steps.value = c.max_steps;
@@ -300,7 +325,7 @@ function openSettings() {
 async function saveSettings(ev) {
   ev.preventDefault();
   const f = ev.target, c = structuredClone(config);
-  c.base_url = f.base_url.value.trim(); c.model = f.model.value.trim() || "auto";
+  c.base_url = f.base_url.value.trim(); c.model = f.model.value || "auto";
   c.level = f.level.value; c.green_mode = f.green_mode.checked; c.auto_fix_gates = f.auto_fix_gates.checked;
   c.on_open_init = f.on_open_init.checked; c.max_steps = parseInt(f.max_steps.value, 10) || 25;
   c.allowed_dirs = config.allowed_dirs;
@@ -354,13 +379,15 @@ function bind() {
   $("#checkai").onclick = async () => {
     const f = $("#settingsform");
     $("#checkres").textContent = "testando…";
-    const r = await api().CheckAIAt(f.base_url.value.trim(), f.model.value.trim() || "auto");
+    const r = await api().CheckAIAt(f.base_url.value.trim(), f.model.value || "auto");
     if (!r.ok && r.found) {
-      f.base_url.value = r.found.url; f.model.value = "auto";
+      f.base_url.value = r.found.url;
+      await loadModels(r.found.url, "auto");
       $("#checkres").textContent = `✓ Achei a IA no ${r.found.name} (modelo ${r.found.model}). Endereço preenchido — clique em Salvar.`;
       return;
     }
     $("#checkres").textContent = (r.ok ? "✓ " : "✖ ") + r.message;
+    if (r.ok) loadModels(f.base_url.value.trim(), f.model.value || "auto");
   };
   for (const b of document.querySelectorAll("[data-close]")) b.onclick = () => { $("#" + b.dataset.close).hidden = true; };
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") { $("#settings").hidden = true; $("#drawer").hidden = true; $("#viewer").hidden = true; $("#projmenu").hidden = true; } });

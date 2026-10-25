@@ -86,6 +86,28 @@ func (c *Client) do(ctx context.Context, method, path string, body any) (*http.R
 	return resp, nil
 }
 
+// Models lista os modelos do servidor (GET /models).
+func (c *Client) Models(ctx context.Context) ([]string, error) {
+	resp, err := c.do(ctx, http.MethodGet, "/models", nil)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	var out struct {
+		Data []struct {
+			ID string `json:"id"`
+		} `json:"data"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		return nil, errors.New("o servidor de IA respondeu algo inesperado em /models")
+	}
+	ids := make([]string, 0, len(out.Data))
+	for _, d := range out.Data {
+		ids = append(ids, d.ID)
+	}
+	return ids, nil
+}
+
 // Model devolve o modelo configurado ou, com "auto", o primeiro de GET /models.
 func (c *Client) Model(ctx context.Context) (string, error) {
 	if c.opt.Model != "" && c.opt.Model != "auto" {
@@ -109,7 +131,11 @@ func (c *Client) Model(ctx context.Context) (string, error) {
 	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil || len(out.Data) == 0 {
 		return "", errors.New("o servidor de IA não informou nenhum modelo carregado")
 	}
-	c.resolved = out.Data[0].ID
+	ids := make([]string, len(out.Data))
+	for i, d := range out.Data {
+		ids[i] = d.ID
+	}
+	c.resolved = PickModel(ids)
 	return c.resolved, nil
 }
 
@@ -236,4 +262,29 @@ func readAnswer(ctx context.Context, resp *http.Response, onToken func(string)) 
 		return full.String(), err
 	}
 	return full.String(), ctx.Err()
+}
+
+// PickModel escolhe, entre os modelos do servidor, o melhor para o agente de
+// código: prefere "coder"/"instruct" e evita modelos especializados que não
+// seguem instruções (decompilação, embeddings, rerank, visão).
+func PickModel(ids []string) string {
+	best, bestScore := ids[0], -1000
+	for i, id := range ids {
+		l := strings.ToLower(id)
+		score := -i // empate: o primeiro da lista
+		for _, w := range []string{"coder", "code", "devstral", "qwen", "instruct", "deepseek", "gpt-oss", "llama"} {
+			if strings.Contains(l, w) {
+				score += 100
+			}
+		}
+		for _, w := range []string{"decompile", "embed", "rerank", "bge", "nomic", "vision", "whisper", "clip"} {
+			if strings.Contains(l, w) {
+				score -= 1000
+			}
+		}
+		if score > bestScore {
+			best, bestScore = id, score
+		}
+	}
+	return best
 }

@@ -38,11 +38,18 @@ const ok = (msg) => console.log(`✓ ${++n}. ${msg}`);
   await page.fill("input[name=base_url]", process.env.FAKE_AI || "http://127.0.0.1:18080/v1");
   await page.uncheck("input[name=green_mode]");
   await page.click("#checkai");
-  await page.locator("#checkres", { hasText: "IA conectada" }).waitFor();
+  await page.locator("#checkres", { hasText: "IA conectada: qwen2.5-coder:7b" }).waitFor();
+  // lista de modelos: auto (escolhe o de código, não o de decompilação) + manual
+  await page.locator("select[name=model] option", { hasText: "llm4decompile-cpu:latest" }).waitFor({ state: "attached" });
+  const autoLabel = await page.locator("select[name=model] option[value=auto]").textContent();
+  if (!autoLabel.includes("qwen2.5-coder:7b")) throw new Error("auto não escolheu o modelo de código: " + autoLabel);
+  await page.selectOption("select[name=model]", "qwen2.5-coder:7b");
   await shot("ajustes");
   await page.click("#settingsform button[type=submit]");
   await page.locator("#settings").waitFor({ state: "hidden" });
-  ok("Ajustes: Testar conexão e Salvar");
+  const savedModel = (await page.evaluate(() => window.go.main.App.State())).config.model;
+  if (savedModel !== "qwen2.5-coder:7b") throw new Error("modelo escolhido à mão não salvou: " + savedModel);
+  ok("Ajustes: Testar conexão, lista de modelos (auto e manual) e Salvar");
 
   // Robô de tela: liga, sem mostrar navegador, confere que salvou; depois desliga
   const navCfg = async () => (await page.evaluate(() => window.go.main.App.State())).config.mcp.find((m) => m.name === "Navegador");

@@ -64,7 +64,10 @@
 
     <h3>IA</h3>
     <label>Endereço do servidor <input name="base_url" placeholder="http://localhost:8080/v1"></label>
-    <label>Modelo <input name="model" placeholder="auto"></label>
+    <label>Modelo
+      <select name="model"><option value="auto">auto — o Fábrica escolhe um modelo de código</option></select>
+    </label>
+    <p class="muted" id="modelhint">Abra o servidor de IA e clique em Testar conexão para ver seus modelos.</p>
     <div class="row"><button type="button" id="checkai" class="ghost small">Testar conexão</button><span id="checkres" class="muted"></span></div>
 
     <h3>Autonomia</h3>

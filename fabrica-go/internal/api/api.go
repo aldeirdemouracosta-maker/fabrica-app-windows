@@ -102,6 +102,12 @@ func (a *API) CheckAIAt(baseURL, model string) map[string]any {
 	return out
 }
 
+// ListModels: modelos do servidor no endereço dado (para escolher no Ajustes).
+func (a *API) ListModels(baseURL string) map[string]any {
+	models, auto, err := a.E.ListModels(baseURL)
+	return map[string]any{"models": models, "auto": auto, "error": errText(err)}
+}
+
 // OpenFolder abre a pasta do projeto no explorador de arquivos.
 func (a *API) OpenFolder() {
 	p := a.E.Project()

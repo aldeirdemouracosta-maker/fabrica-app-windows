@@ -55,6 +55,17 @@ func probeAI(candidates []struct{ Name, URL string }) (name, url, model string, 
 	return candidates[best].Name, candidates[best].URL, model, true
 }
 
+// ListModels lista os modelos de um endereço e diz qual o "auto" escolheria.
+func (e *Engine) ListModels(baseURL string) (models []string, auto string, err error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	models, err = ai.New(ai.Options{BaseURL: baseURL, APIKey: e.Config().APIKey}).Models(ctx)
+	if err != nil || len(models) == 0 {
+		return models, "", err
+	}
+	return models, ai.PickModel(models), nil
+}
+
 var findMu sync.Mutex
 
 // ensureAI garante uma IA respondendo: se a configurada não responde, procura

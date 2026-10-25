@@ -74,7 +74,7 @@ pre { background: #070c10; border: 1px solid var(--line); border-radius: 8px; pa
 .panel h3 { margin: 16px 16px 6px; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
 .panel p { margin: 0 16px 6px; font-size: 12px; }
 .panel label { display: block; margin: 6px 16px; }
-.panel label input:not([type=checkbox]):not([type=radio]) { display: block; width: 100%; margin-top: 3px; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 7px 9px; font: inherit; }
+.panel label select, .panel label input:not([type=checkbox]):not([type=radio]) { display: block; width: 100%; margin-top: 3px; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 7px 9px; font: inherit; }
 .panel .radio, .panel .check { display: flex; gap: 8px; align-items: baseline; }
 .row { display: flex; gap: 10px; align-items: center; margin: 8px 16px; }
 .row.end { justify-content: flex-end; margin-top: 18px; }
