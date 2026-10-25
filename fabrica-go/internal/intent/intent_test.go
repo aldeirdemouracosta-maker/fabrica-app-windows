@@ -4,19 +4,22 @@ import "testing"
 
 func TestDetect(t *testing.T) {
 	cases := map[string]string{
-		"adicione um placar com recorde":     Objective,
-		"Decompile a função main do binário": Objective,
-		"corrija os testes":                  FixTests,
-		"faça os testes passarem":            FixTests,
-		"roda os testes":                     RunTests,
-		"desfaz":                             Undo,
-		"aplica":                             Apply,
-		"descarta":                           Reject,
-		"limpa as tarefas":                   Clear,
-		"crie o AGENTS.md":                   Init,
-		"o que este projeto faz?":            Chat,
-		"oi":                                 Chat,
-		"adicione?":                          Chat,
+		"adicione um placar com recorde":                Objective,
+		"Decompile a função main do binário":            Objective,
+		"corrija os testes":                             FixTests,
+		"faça os testes passarem":                       FixTests,
+		"roda os testes":                                RunTests,
+		"desfaz":                                        Undo,
+		"aplica":                                        Apply,
+		"descarta":                                      Reject,
+		"limpa as tarefas":                              Clear,
+		"crie o AGENTS.md":                              Init,
+		"instale as dependências do projeto":            Objective,
+		"teste todos os botões do meu site":             Objective,
+		"abra http://localhost:3000 e clique em Entrar": Objective,
+		"o que este projeto faz?":                       Chat,
+		"oi":                                            Chat,
+		"adicione?":                                     Chat,
 	}
 	for in, want := range cases {
 		if got := Detect(in).Kind; got != want {

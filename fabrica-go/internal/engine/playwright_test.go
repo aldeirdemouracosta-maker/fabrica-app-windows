@@ -33,9 +33,8 @@ func TestRealPlaywrightClicksButton(t *testing.T) {
 	nav := config.PlaywrightServer()
 	nav.Enabled = true
 	nav.Args = append(nav.Args, "--headless", "--isolated")
-	if os.Geteuid() == 0 { // contêineres de teste rodam como root, e o Chrome exige isto
-		nav.Args = append(nav.Args, "--no-sandbox")
-	}
+	// só no teste: contêineres rodam como root e o Ubuntu 24.04 bloqueia o sandbox do Chrome
+	nav.Args = append(nav.Args, "--no-sandbox")
 	if exe := os.Getenv("PLAYWRIGHT_EXECUTABLE"); exe != "" {
 		nav.Args = append(nav.Args, "--executable-path", exe)
 	}
@@ -94,9 +93,7 @@ func TestRealPlaywrightAgentTestsButton(t *testing.T) {
 	nav := config.PlaywrightServer()
 	nav.Enabled = true
 	nav.Args = append(nav.Args, "--headless", "--isolated")
-	if os.Geteuid() == 0 {
-		nav.Args = append(nav.Args, "--no-sandbox")
-	}
+	nav.Args = append(nav.Args, "--no-sandbox") // só no teste (veja acima)
 	if exe := os.Getenv("PLAYWRIGHT_EXECUTABLE"); exe != "" {
 		nav.Args = append(nav.Args, "--executable-path", exe)
 	}
