@@ -93,7 +93,7 @@ const help = `Escreva o que quer em português:
   "crie testes de tela" → testes dos botões/teclas (pygame, Qt, tkinter, site, .exe)
   "decompile a função main" (com o Ghidra + ReVa conectados)
   perguntas → conversa
-Comandos: /abrir PASTA  /tarefas  /apagar N  /limpar  /parar  /status  /sair`
+Comandos: /abrir PASTA_ou_ZIP  /tarefas  /apagar N  /limpar  /parar  /status  /sair`
 
 func main() {
 	once := flag.String("p", "", "faz um pedido, espera terminar e sai")

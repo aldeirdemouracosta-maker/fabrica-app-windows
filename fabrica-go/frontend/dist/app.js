@@ -327,6 +327,16 @@ function bind() {
   for (const c of document.querySelectorAll(".chip")) c.onclick = () => submit(c.textContent);
   $("#project").onclick = toggleProjMenu;
   $("#openother").onclick = () => { $("#projmenu").hidden = true; pickProject(); };
+  $("#importzip").onclick = async () => {
+    $("#projmenu").hidden = true;
+    const before = (await api().State()).status.project;
+    const err = await api().ImportZip();
+    if (err) return say("notice error", err);
+    resetFeed();
+    await refresh();
+    const st = await api().State();
+    if (st.status.project && st.status.project !== before) say("notice", "ZIP importado em " + st.status.project);
+  };
   $("#closeproj").onclick = async () => { $("#projmenu").hidden = true; await api().CloseProject(); resetFeed(); refresh(); };
   document.addEventListener("click", (e) => {
     if (!e.target.closest("#projmenu") && !e.target.closest("#project")) $("#projmenu").hidden = true;

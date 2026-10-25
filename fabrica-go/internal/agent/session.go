@@ -18,6 +18,7 @@ import (
 	"fabrica/internal/gates"
 	"fabrica/internal/mcpx"
 	"fabrica/internal/workspace"
+	"fabrica/internal/ziputil"
 )
 
 // Action é a resposta do modelo a cada passo.
@@ -264,6 +265,17 @@ func (s *Session) execute(ctx context.Context, a Action) (string, bool) {
 		}
 		return clip(out, 6000), true
 	}
+	if zp, inner, ok := ziputil.Split(a.Path); ok && a.Action == "read_file" {
+		zabs, err := ws.Resolve(zp)
+		if err != nil {
+			return "ERRO: " + err.Error(), false
+		}
+		text, err := ziputil.Read(zabs, inner)
+		if err != nil {
+			return "ERRO: " + err.Error(), false
+		}
+		return numbered(text, a.Start, 400), true
+	}
 	abs, err := ws.Resolve(a.Path)
 	if err != nil {
 		var oe *workspace.OutsideError
@@ -287,6 +299,13 @@ func (s *Session) execute(ctx context.Context, a Action) (string, bool) {
 		}
 		return out, true
 	case "read_file":
+		if ziputil.IsZip(abs) {
+			list, err := ziputil.List(abs)
+			if err != nil {
+				return "ERRO: " + err.Error(), false
+			}
+			return list, true
+		}
 		text, err := s.Overlay.Read(abs)
 		if err != nil {
 			return "ERRO: " + err.Error(), false
@@ -509,7 +528,7 @@ func systemPrompt(ws *workspace.Workspace, tools []mcpx.Tool, green, commands bo
 
 Ações:
 - list_files {path}: lista arquivos (path "." = projeto)
-- read_file {path, start_line?}: lê com números de linha (400 por vez)
+- read_file {path, start_line?}: lê com números de linha (400 por vez); num .zip lista o conteúdo, e "pacote.zip!pasta/arquivo" lê um arquivo de dentro
 - search {query, path?}: procura texto
 - edit_file {path, old, new}: troca o trecho exato old por new (old vazio = acrescenta no fim; arquivo novo se não existir). Leia antes.
 - write_file {path, content}: grava o arquivo inteiro (prefira edit_file)

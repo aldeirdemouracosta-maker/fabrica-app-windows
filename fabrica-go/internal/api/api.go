@@ -15,6 +15,7 @@ import (
 type API struct {
 	E       *engine.Engine
 	PickDir func() string // diálogo "escolher pasta"
+	PickZip func() string // diálogo "escolher arquivo .zip"
 }
 
 type State struct {
@@ -50,7 +51,19 @@ func (a *API) PickProject() string {
 	return ""
 }
 
-func (a *API) OpenProject(dir string) string     { return errText(a.E.OpenProject(dir)) }
+func (a *API) OpenProject(dir string) string { return errText(a.E.OpenProject(dir)) }
+
+// ImportZip pede um .zip, descompacta numa pasta nova e abre como projeto.
+func (a *API) ImportZip() string {
+	if a.PickZip == nil {
+		return ""
+	}
+	if p := a.PickZip(); p != "" {
+		_, err := a.E.ImportZip(p)
+		return errText(err)
+	}
+	return ""
+}
 func (a *API) CloseProject()                     { a.E.CloseProject() }
 func (a *API) RemoveProject(dir string) string   { return errText(a.E.RemoveProject(dir)) }
 func (a *API) ApplyTask(id string) string        { return errText(a.E.ApplyTask(id)) }

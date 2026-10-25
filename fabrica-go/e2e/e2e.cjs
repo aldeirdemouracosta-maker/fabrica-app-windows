@@ -6,6 +6,7 @@ const fs = require("fs");
 const path = require("path");
 
 const [url, proj, shots] = process.argv.slice(2);
+let zipNext = null; // próxima resposta para a pergunta de caminho (.zip)
 const calc = () => fs.readFileSync(path.join(proj, "calc.go"), "utf8");
 let n = 0;
 const ok = (msg) => console.log(`✓ ${++n}. ${msg}`);
@@ -16,7 +17,13 @@ const ok = (msg) => console.log(`✓ ${++n}. ${msg}`);
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
   const dialogs = [];
-  page.on("dialog", (d) => { dialogs.push(d.message()); d.type() === "prompt" ? d.accept(proj) : d.accept(); });
+  page.on("dialog", (d) => {
+    dialogs.push(d.message());
+    if (d.type() !== "prompt") return d.accept();
+    const answer = zipNext || proj;
+    zipNext = null;
+    d.accept(answer);
+  });
   const shot = (name) => page.screenshot({ path: path.join(shots, `${String(n).padStart(2, "0")}-${name}.png`) });
   const card = (goal) => page.locator("#feed .task", { hasText: goal });
   const status = (goal, s) => card(goal).locator(".chip-status", { hasText: s }).waitFor({ timeout: 60000 });
@@ -174,6 +181,15 @@ const ok = (msg) => console.log(`✓ ${++n}. ${msg}`);
   await page.click("#project");
   await page.locator("#recent", { hasText: "Nenhum projeto" }).waitFor();
   ok("✕ no menu tira o projeto da lista, sem apagar arquivos, e ele não volta");
+
+  // Importar projeto .zip (o robô responde ao pedido do caminho)
+  zipNext = process.env.E2E_ZIP;
+  await page.keyboard.press("Escape");
+  await page.click("#project");
+  await page.click("#importzip");
+  await page.locator("#projname", { hasText: "tatu-zip" }).waitFor();
+  await page.locator(".msg.notice", { hasText: "ZIP importado" }).waitFor();
+  ok("Importar projeto .zip descompacta e abre o projeto");
 
   if (errors.length) throw new Error("erros de JavaScript: " + errors.join(" | "));
   ok("nenhum erro de JavaScript na tela");

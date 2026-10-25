@@ -43,6 +43,14 @@ func (a *App) startup(ctx context.Context) {
 		}
 		return dir
 	}
+	a.API.PickZip = func() string {
+		p, err := wr.OpenFileDialog(ctx, wr.OpenDialogOptions{Title: "Importar projeto .zip",
+			Filters: []wr.FileFilter{{DisplayName: "Arquivo ZIP (*.zip)", Pattern: "*.zip"}}})
+		if err != nil {
+			return ""
+		}
+		return p
+	}
 	if p := a.E.Config().LastProject; p != "" {
 		_ = a.E.OpenProject(p)
 	}

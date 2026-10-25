@@ -42,6 +42,8 @@ type Config struct {
 
 	MCP []MCPServer `json:"mcp"`
 
+	// ProjectsDir: onde os ZIPs importados viram projetos ("" = Documentos\Fabrica\Projetos).
+	ProjectsDir string   `json:"projects_dir,omitempty"`
 	LastProject string   `json:"last_project,omitempty"`
 	Recent      []string `json:"recent_projects,omitempty"` // mais recente primeiro
 }
@@ -77,6 +79,18 @@ func PlaywrightServer() MCPServer {
 		args = append(args, "--browser", "msedge")
 	}
 	return MCPServer{Name: "Navegador", Command: "npx", Args: args}
+}
+
+// ProjectsFolder devolve a pasta onde ZIPs importados são descompactados.
+func (c Config) ProjectsFolder() string {
+	if c.ProjectsDir != "" {
+		return c.ProjectsDir
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return filepath.Join(Dir(), "Projetos")
+	}
+	return filepath.Join(home, "Documents", "Fabrica", "Projetos")
 }
 
 // Dir é a pasta de dados: FABRICA_HOME ou %APPDATA%\Fabrica / ~/.config/fabrica.

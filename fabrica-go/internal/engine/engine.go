@@ -25,6 +25,7 @@ import (
 	"fabrica/internal/tasks"
 	"fabrica/internal/uitest"
 	"fabrica/internal/workspace"
+	"fabrica/internal/ziputil"
 )
 
 const GreenGoal = "Faça todos os testes passarem sem remover nem enfraquecer testes."
@@ -114,7 +115,25 @@ func (e *Engine) Project() string {
 	return e.ws.Root
 }
 
+// ImportZip descompacta um projeto .zip (com segurança) e abre a pasta criada.
+func (e *Engine) ImportZip(zipPath string) (string, error) {
+	cfg := e.Config()
+	if err := os.MkdirAll(cfg.ProjectsFolder(), 0o755); err != nil {
+		return "", err
+	}
+	dest, err := ziputil.Extract(zipPath, cfg.ProjectsFolder())
+	if err != nil {
+		return "", err
+	}
+	e.ui.Emit("notice", "ZIP importado em "+dest)
+	return dest, e.OpenProject(dest)
+}
+
 func (e *Engine) OpenProject(path string) error {
+	if st, err := os.Stat(path); err == nil && !st.IsDir() && ziputil.IsZip(path) {
+		_, err := e.ImportZip(path)
+		return err
+	}
 	cfg := e.Config()
 	ws, err := workspace.New(path, cfg.AllowedDirs, e.askFolder, e.allowFolder)
 	if err != nil {
@@ -594,9 +613,19 @@ func (e *Engine) ReadFile(rel string) (string, error) {
 	if ws == nil {
 		return "", config.ErrNoProject
 	}
+	if zp, inner, ok := ziputil.Split(rel); ok {
+		zabs, err := ws.ResolveNoAsk(zp)
+		if err != nil {
+			return "", err
+		}
+		return ziputil.Read(zabs, inner)
+	}
 	abs, err := ws.ResolveNoAsk(rel)
 	if err != nil {
 		return "", err
+	}
+	if ziputil.IsZip(abs) {
+		return ziputil.List(abs)
 	}
 	st, err := os.Stat(abs)
 	if err != nil {

@@ -33,7 +33,10 @@ servem: **Parar** (trabalhando), **Aplicar/Descartar** (esperando revisão),
 continuam lá mesmo se você fechar o programa.
 
 **Projetos:** clique no nome do projeto no topo para ver os recentes, abrir outra
-pasta ou **Fechar projeto**. O **✕** ao lado de um projeto tira ele da lista e apaga
+pasta, **Importar projeto .zip** (descompacta com segurança em
+`Documentos\Fabrica\Projetos` e abre) ou **Fechar projeto**. O agente também lê
+arquivos `.zip` dentro do projeto: `pacote.zip` lista o conteúdo e
+`pacote.zip!pasta/arquivo.py` lê um arquivo de dentro. O **✕** ao lado de um projeto tira ele da lista e apaga
 as tarefas dele (os arquivos no disco ficam intactos).
 
 **Ajustes:** endereço da IA, nível de autonomia (**Automático**, o padrão, ou

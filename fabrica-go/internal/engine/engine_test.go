@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"archive/zip"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -486,5 +487,62 @@ func TestUITestSkillWithoutInterface(t *testing.T) {
 	e, _, _, _ := setup(t, nil)
 	if _, err := e.Send("crie testes de tela"); err == nil || !strings.Contains(err.Error(), "não achei uma interface") {
 		t.Fatalf("esperava explicação, veio %v", err)
+	}
+}
+
+func writeZip(t *testing.T, path string, files map[string]string) {
+	t.Helper()
+	f, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := zip.NewWriter(f)
+	for name, body := range files {
+		fw, _ := w.Create(name)
+		fw.Write([]byte(body))
+	}
+	w.Close()
+	f.Close()
+}
+
+func TestImportZipOpensProject(t *testing.T) {
+	e, _, _, _ := setup(t, nil)
+	cfg := e.Config()
+	cfg.ProjectsDir = t.TempDir()
+	e.SaveConfig(cfg)
+	z := filepath.Join(t.TempDir(), "tatu-escavador.zip")
+	writeZip(t, z, map[string]string{"tatu-escavador/jogo.py": "import pygame\n"})
+	dest, err := e.ImportZip(z)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e.Project() != dest || filepath.Base(dest) != "tatu-escavador" || !fileExists(filepath.Join(dest, "jogo.py")) {
+		t.Fatalf("projeto %q (%q)", e.Project(), dest)
+	}
+	// abrir um .zip pelo caminho também importa
+	z2 := filepath.Join(t.TempDir(), "outro.zip")
+	writeZip(t, z2, map[string]string{"a.py": "x = 1\n"})
+	if err := e.OpenProject(z2); err != nil || filepath.Base(e.Project()) != "outro" {
+		t.Fatalf("%v %q", err, e.Project())
+	}
+}
+
+func TestAgentReadsZipInsideProject(t *testing.T) {
+	e, f, _, proj := setup(t, []map[string]any{
+		{"thought": "ver o zip", "action": "read_file", "path": "pacote.zip"},
+		{"thought": "ler de dentro", "action": "read_file", "path": "pacote.zip!src/segredo.py"},
+		{"thought": "pronto", "action": "finish", "summary": "li o zip"},
+	})
+	writeZip(t, filepath.Join(proj, "pacote.zip"), map[string]string{"src/segredo.py": "SENHA = 'tatu123'\n"})
+	e.Send("analise o conteúdo do pacote.zip")
+	waitTask(t, e, func(t tasks.Task) bool { return t.Status == tasks.NoChanges })
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	all := strings.Join(f.prompts, "\n")
+	if !strings.Contains(all, "src/segredo.py (") || !strings.Contains(all, "SENHA = 'tatu123'") {
+		t.Fatal("o agente não listou ou não leu o conteúdo do zip")
+	}
+	if text, err := e.ReadFile("pacote.zip!src/segredo.py"); err != nil || !strings.Contains(text, "tatu123") {
+		t.Fatalf("visualizador: %q %v", text, err)
 	}
 }
