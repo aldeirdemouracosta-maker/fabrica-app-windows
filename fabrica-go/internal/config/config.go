@@ -46,6 +46,9 @@ type Config struct {
 
 	MCP []MCPServer `json:"mcp"`
 
+	// Disabled: skills (pelo nome) e plugins ("plugin:<nome>") desligados.
+	Disabled []string `json:"disabled,omitempty"`
+
 	// ProjectsDir: onde os ZIPs importados viram projetos ("" = Documentos\Fabrica\Projetos).
 	ProjectsDir string   `json:"projects_dir,omitempty"`
 	LastProject string   `json:"last_project,omitempty"`

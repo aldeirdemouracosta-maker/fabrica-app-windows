@@ -69,6 +69,21 @@ const ok = (msg) => console.log(`✓ ${++n}. ${msg}`);
   if (cfgNow.provider !== "local" || cfgNow.keys.openai !== "sk-teste-123") throw new Error("voltar para Local falhou");
   ok("Ajustes: provedor na nuvem (ChatGPT) com chave, aviso e volta para Local");
 
+  // Skills: lista com as embutidas, desligar, instalar de pasta, chamar com /nome e remover
+  await page.click("#settingsbtn");
+  await page.locator("#skilllist .skill", { hasText: "/revisar-codigo" }).waitFor();
+  await page.locator('#skilllist input[data-skill="refatorar"]').uncheck();
+  await page.waitForTimeout(300);
+  if (!(await page.evaluate(() => window.go.main.App.State())).config.disabled.includes("refatorar")) throw new Error("desligar skill não salvou");
+  await page.locator('#skilllist input[data-skill="refatorar"]').check();
+  await page.fill("#skillsrc", process.env.E2E_SKILL);
+  await page.click("#skillinstall");
+  await page.locator("#skillres", { hasText: "Instalado: minha-skill" }).waitFor();
+  await page.locator("#skilllist .skill", { hasText: "/minha-skill" }).waitFor();
+  await shot("skills");
+  await page.click("[data-close=settings]");
+  ok("Skills: lista, desligar/ligar e instalar de pasta");
+
   // Robô de tela: liga, sem mostrar navegador, confere que salvou; depois desliga
   const navCfg = async () => (await page.evaluate(() => window.go.main.App.State())).config.mcp.find((m) => m.name === "Navegador");
   await page.click("#settingsbtn");
@@ -137,6 +152,16 @@ const ok = (msg) => console.log(`✓ ${++n}. ${msg}`);
   await status(goal, "desfeita");
   if (calc().includes("// Add soma")) throw new Error("desfazer não voltou o arquivo");
   ok("Desfazer volta o arquivo");
+
+  // Chamar uma skill pelo nome
+  await send("/minha-skill confira o projeto");
+  await status("/minha-skill confira o projeto", "sem mudanças");
+  await card("/minha-skill confira o projeto").locator("button.del").click();
+  await page.click("#settingsbtn");
+  await page.locator("#skilllist .skill", { hasText: "/minha-skill" }).locator("button").click();
+  await page.locator("#skillres", { hasText: "Removido" }).waitFor();
+  await page.click("[data-close=settings]");
+  ok("/minha-skill vira tarefa; ✕ remove a skill instalada");
 
   // Comando com aprovação
   const inst = "instale as dependências do projeto";

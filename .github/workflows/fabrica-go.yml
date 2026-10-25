@@ -17,6 +17,8 @@ jobs:
         with: { go-version-file: fabrica-go/go.mod, cache-dependency-path: fabrica-go/go.sum }
       - run: go vet ./internal/... ./cmd/...
       - run: go test ./internal/... -count=1
+      - name: Instalar skills de verdade do GitHub (anthropics/skills)
+        run: FABRICA_NET=1 go test ./internal/skills -run TestInstallFromGitHub -count=1 -v
 
   # Robô (Playwright) que abre a tela real no navegador e clica em todos os botões,
   # com o motor de verdade e uma IA falsa.

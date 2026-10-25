@@ -1,0 +1,125 @@
+package engine
+
+import (
+	"context"
+	"fmt"
+	"strings"
+
+	"fabrica/internal/config"
+	"fabrica/internal/skills"
+)
+
+func disabledSet(cfg config.Config) map[string]bool {
+	m := map[string]bool{}
+	for _, d := range cfg.Disabled {
+		m[d] = true
+	}
+	return m
+}
+
+// Skills lista as skills (todas, com Enabled) e os plugins instalados.
+func (e *Engine) Skills() ([]skills.Skill, []skills.Plugin) {
+	cfg := e.Config()
+	dis := disabledSet(cfg)
+	return skills.All(e.Project(), e.dataDir, dis), skills.Plugins(e.dataDir, dis)
+}
+
+func (e *Engine) activeSkills() []skills.Skill {
+	all, _ := e.Skills()
+	var out []skills.Skill
+	for _, s := range all {
+		if s.Enabled {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// mcpServers: os servidores dos Ajustes mais os dos plugins ativos.
+func (e *Engine) mcpServers(cfg config.Config) []config.MCPServer {
+	out := append([]config.MCPServer{}, cfg.MCP...)
+	for _, p := range skills.Plugins(e.dataDir, disabledSet(cfg)) {
+		if p.Enabled {
+			out = append(out, p.MCP...)
+		}
+	}
+	return out
+}
+
+// SetEnabled liga/desliga uma skill (pelo nome) ou um plugin ("plugin:<nome>").
+func (e *Engine) SetEnabled(name string, on bool) error {
+	cfg := e.Config()
+	var kept []string
+	for _, d := range cfg.Disabled {
+		if d != name {
+			kept = append(kept, d)
+		}
+	}
+	if !on {
+		kept = append(kept, name)
+	}
+	cfg.Disabled = kept
+	return e.SaveConfig(cfg)
+}
+
+// InstallSkills instala de um link do GitHub, .zip ou pasta. Plugin que roda
+// programas (servidores MCP por comando) só fica instalado com a sua permissão.
+func (e *Engine) InstallSkills(src string) (skills.Installed, error) {
+	res, err := skills.Install(src, e.dataDir)
+	if err != nil {
+		return res, err
+	}
+	for _, name := range res.Plugins {
+		for _, p := range skills.Plugins(e.dataDir, nil) {
+			if p.Name != name {
+				continue
+			}
+			var cmds []string
+			for _, s := range p.MCP {
+				if s.Command != "" {
+					cmds = append(cmds, s.Command+" "+strings.Join(s.Args, " "))
+				}
+			}
+			if len(cmds) > 0 && !e.ui.Confirm("Plugin roda programas",
+				fmt.Sprintf("O plugin %s vai rodar no seu computador:\n\n%s\n\nInstalar?", name, strings.Join(cmds, "\n"))) {
+				_ = skills.Remove(e.dataDir, "plugin:"+name)
+				return skills.Installed{}, fmt.Errorf("instalação do plugin %s cancelada", name)
+			}
+		}
+	}
+	cfg := e.Config()
+	go e.MCP.Connect(context.Background(), e.mcpServers(cfg)) // ferramentas dos plugins novos
+	e.ui.Emit("notice", fmt.Sprintf("Instalado: %d skill(s) %s %d plugin(s) %s",
+		len(res.Skills), strings.Join(res.Skills, ", "), len(res.Plugins), strings.Join(res.Plugins, ", ")))
+	return res, nil
+}
+
+// RemoveSkill apaga uma skill do usuário ou um plugin.
+func (e *Engine) RemoveSkill(name string) error {
+	if err := skills.Remove(e.dataDir, name); err != nil {
+		return err
+	}
+	go e.MCP.Connect(context.Background(), e.mcpServers(e.Config()))
+	return nil
+}
+
+// skillCommand: "/nome-da-skill pedido" vira uma tarefa que segue a skill.
+func (e *Engine) skillCommand(text string) (handled bool, err error) {
+	if !strings.HasPrefix(text, "/") {
+		return false, nil
+	}
+	name, rest, _ := strings.Cut(strings.TrimPrefix(text, "/"), " ")
+	sk, ok := skills.Find(e.activeSkills(), name)
+	if !ok {
+		return false, nil
+	}
+	if e.Project() == "" {
+		return true, config.ErrNoProject
+	}
+	goal := "Siga a skill " + sk.Name + ".\nINSTRUÇÕES DA SKILL:\n" + sk.Body()
+	if strings.TrimSpace(rest) != "" {
+		goal += "\n\nPEDIDO: " + rest
+	}
+	e.AddTask(text, false, goal)
+	return true, nil
+}

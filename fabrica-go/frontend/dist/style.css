@@ -110,4 +110,12 @@ pre { background: #070c10; border: 1px solid var(--line); border-radius: 8px; pa
 .stepbody pre { margin: 0; max-height: 260px; }
 .result-ok { color: var(--ok); } .result-bad { color: var(--bad); }
 .warn-cloud { color: var(--warn) !important; }
+.skilllist { margin: 0 16px; display: flex; flex-direction: column; gap: 4px; max-height: 260px; overflow-y: auto; }
+.skill { display: flex; gap: 8px; align-items: flex-start; background: var(--bg); border-radius: 6px; padding: 6px 8px; font-size: 12px; }
+.skill .info { flex: 1; min-width: 0; }
+.skill .info b { font-size: 13px; }
+.skill .src { font-size: 10px; color: var(--muted); border: 1px solid var(--line); border-radius: 8px; padding: 0 6px; margin-left: 6px; }
+.skill .desc { color: var(--muted); display: block; }
+.row.install input { flex: 1; min-width: 0; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; font: inherit; font-size: 12px; }
+.skillres { margin: 0 16px; font-size: 12px; white-space: pre-wrap; }
 [hidden] { display: none !important; }

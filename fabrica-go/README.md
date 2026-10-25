@@ -78,6 +78,22 @@ junto com os outros, a cada mudança:
 
 Se faltar a ferramenta, o agente pede para rodar o `pip install`/`npm i` (você aprova).
 
+### Skills e plugins
+
+No padrão aberto **SKILL.md** (o mesmo do Claude Code, Codex, OpenHands e AionUi): cada skill é
+uma pasta com `SKILL.md` (nome, descrição e instruções). A IA vê só a lista e lê as
+instruções de uma skill quando ela combina com o pedido; você também pode chamar direto:
+`/revisar-codigo veja o login`.
+
+- **Embutidas:** revisar-codigo, escrever-testes, auditar-seguranca, refatorar, criar-skill.
+- **Do projeto:** `.agents/skills/` ou `.claude/skills/` (valem só naquele projeto).
+- **Instalar:** Ajustes → Skills e plugins → cole um link do GitHub (ex.:
+  `https://github.com/anthropics/skills`), escolha um `.zip` ou uma pasta → **Instalar**.
+  Cada skill pode ser ligada/desligada; as instaladas podem ser removidas (✕).
+- **Plugins:** pasta com `plugin.json` (ou `.claude-plugin/plugin.json`), `skills/` e, se
+  quiser, ferramentas MCP (`mcpServers` ou `.mcp.json`). Plugin que roda programas só é
+  instalado com a sua permissão.
+
 ### Robô de tela (Playwright)
 
 Deixa a IA testar seu site ou app web como uma pessoa: abre o navegador, clica nos

@@ -90,6 +90,16 @@
     <p class="muted">A IA pergunta uma vez antes de usar outra pasta. Permitidas:</p>
     <div id="dirs" class="dirs"></div>
 
+    <h3>Skills e plugins</h3>
+    <p class="muted">Skills ensinam a IA a fazer uma tarefa do seu jeito (padrão SKILL.md, o mesmo do Claude Code, Codex e AionUi). A IA lê uma skill quando ela combina com o pedido; você também pode chamar com <b>/nome pedido</b>. Plugins juntam skills e ferramentas.</p>
+    <div id="skilllist" class="skilllist"></div>
+    <div class="row install">
+      <input id="skillsrc" placeholder="link do GitHub (ex.: https://github.com/anthropics/skills), .zip ou pasta">
+      <button type="button" id="skillzip" class="ghost small" title="Escolher um .zip">.zip…</button>
+      <button type="button" id="skillinstall" class="ghost small">Instalar</button>
+    </div>
+    <div id="skillres" class="muted skillres"></div>
+
     <h3>Robô de tela (Playwright)</h3>
     <p class="muted">Deixa a IA abrir seu site ou app web no navegador, clicar nos botões, preencher campos e conferir a tela. Ex.: "teste todos os botões do site em http://localhost:3000". Precisa do <b>Node.js</b> instalado (nodejs.org); na primeira vez baixa o robô.</p>
     <label class="check"><input type="checkbox" name="nav_enabled"> Ativar robô de tela</label>

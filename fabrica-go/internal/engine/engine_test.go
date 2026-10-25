@@ -40,7 +40,11 @@ func (f *fakeAI) handler() http.Handler {
 		}
 		json.NewDecoder(r.Body).Decode(&req)
 		f.mu.Lock()
-		f.prompts = append(f.prompts, req.Messages[len(req.Messages)-1].Content)
+		var parts []string // todas as mensagens (sistema + usuário)
+		for _, m := range req.Messages {
+			parts = append(parts, m.Content)
+		}
+		f.prompts = append(f.prompts, strings.Join(parts, "\n"))
 		content := "Olá! Sou o assistente."
 		pieces := []string{"Olá! ", "Sou o assistente."}
 		if req.Format != nil && len(f.actions) > 0 { // passo do agente
@@ -544,5 +548,33 @@ func TestAgentReadsZipInsideProject(t *testing.T) {
 	}
 	if text, err := e.ReadFile("pacote.zip!src/segredo.py"); err != nil || !strings.Contains(text, "tatu123") {
 		t.Fatalf("visualizador: %q %v", text, err)
+	}
+}
+
+func TestSkillCommandAndUseSkill(t *testing.T) {
+	e, f, _, _ := setup(t, []map[string]any{
+		{"thought": "ler a skill", "action": "use_skill", "skill": "escrever-testes"},
+		{"thought": "pronto", "action": "finish", "summary": "ok"},
+	})
+	// chamada direta: /revisar-codigo
+	if kind, err := e.Send("/revisar-codigo veja o calc.go"); err != nil || kind != "skill" {
+		t.Fatalf("%s %v", kind, err)
+	}
+	waitTask(t, e, func(t tasks.Task) bool { return t.Status == tasks.NoChanges })
+	f.mu.Lock()
+	all := strings.Join(f.prompts, "\n")
+	f.mu.Unlock()
+	for _, want := range []string{"Siga a skill revisar-codigo", "PEDIDO: veja o calc.go", "SKILLS (use_skill", "- escrever-testes:", "Escrever testes"} {
+		if !strings.Contains(all, want) {
+			t.Errorf("faltou %q no prompt", want)
+		}
+	}
+	// desligar tira do catálogo
+	e.SetEnabled("escrever-testes", false)
+	sk, _ := e.Skills()
+	for _, s := range sk {
+		if s.Name == "escrever-testes" && s.Enabled {
+			t.Fatal("não desligou")
+		}
 	}
 }

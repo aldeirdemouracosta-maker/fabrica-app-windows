@@ -72,6 +72,7 @@ function makeCard(t) {
 
 function button(label, cls, fn) {
   const b = el("button", cls, label);
+  b.type = "button"; // dentro do formulário de Ajustes, sem isto o botão "salva" o formulário
   b.onclick = fn;
   return b;
 }
@@ -350,6 +351,46 @@ function showProvider(id, keepURL) {
   $("#getkey").onclick = () => p.key_url && api().OpenURL(p.key_url);
 }
 
+// ---------- skills e plugins ----------
+
+async function loadSkills() {
+  const r = await api().Skills();
+  const box = $("#skilllist");
+  box.textContent = "";
+  const row = (key, title, source, desc, enabled, removable) => {
+    const d = el("div", "skill");
+    const cb = el("input"); cb.type = "checkbox"; cb.checked = enabled; cb.dataset.skill = key;
+    cb.onchange = async () => { const err = await api().SetEnabled(key, cb.checked); if (err) $("#skillres").textContent = "✖ " + err; await refresh(); };
+    const info = el("div", "info");
+    const t = el("b", "", title); info.append(t, el("span", "src", source), el("span", "desc", desc));
+    d.append(cb, info);
+    if (removable) d.append(button("✕", "ghost small", async () => {
+      const err = await api().RemoveSkill(key);
+      $("#skillres").textContent = err ? "✖ " + err : `Removido: ${title}`;
+      loadSkills();
+    }));
+    box.append(d);
+  };
+  for (const p of r.plugins || []) {
+    const tools = (p.mcp || []).length;
+    row("plugin:" + p.name, p.name, "plugin", `${p.description || ""} (${p.skills} skill(s)${tools ? `, ${tools} ferramenta(s)` : ""})`, p.enabled, true);
+  }
+  for (const s of r.skills || []) row(s.name, "/" + s.name, s.source, s.description, s.enabled, s.removable);
+  if (!box.childElementCount) box.append(el("div", "muted", "Nenhuma skill."));
+}
+
+async function installSkills() {
+  const src = $("#skillsrc").value.trim();
+  if (!src) return;
+  $("#skillres").textContent = "instalando…";
+  const r = await api().InstallSkills(src);
+  if (r.error) { $("#skillres").textContent = "✖ " + r.error; return; }
+  const i = r.installed;
+  $("#skillres").textContent = `✓ Instalado: ${[...(i.skills || []), ...(i.plugins || []).map((p) => "plugin " + p)].join(", ")}`;
+  $("#skillsrc").value = "";
+  loadSkills();
+}
+
 async function openSettings() {
   const f = $("#settingsform"), c = config;
   if (!providers.length) providers = await api().Providers();
@@ -360,6 +401,10 @@ async function openSettings() {
   showProvider(f.provider.value, true);
   f.provider.onchange = () => { showProvider(f.provider.value, false); loadModels(f.base_url.value.trim(), "auto"); };
   loadModels(c.base_url, c.model);
+  loadSkills();
+  $("#skillinstall").onclick = installSkills;
+  $("#skillsrc").onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); installSkills(); } };
+  $("#skillzip").onclick = async () => { const p = await api().PickZipPath(); if (p) $("#skillsrc").value = p; };
   f.level.value = c.level;
   f.green_mode.checked = c.green_mode; f.auto_fix_gates.checked = c.auto_fix_gates;
   f.on_open_init.checked = c.on_open_init; f.max_steps.value = c.max_steps;

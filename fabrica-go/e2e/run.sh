@@ -16,6 +16,9 @@ printf 'package calc\n\nimport "testing"\n\nfunc TestAdd(t *testing.T) {\n\tif A
 mkdir -p "$work/zipsrc/tatu-zip" && printf 'print("tatu")\n' > "$work/zipsrc/tatu-zip/jogo.py"
 (cd "$work/zipsrc" && python3 -c "import shutil; shutil.make_archive('../tatu-zip', 'zip', '.')")
 export E2E_ZIP="$work/tatu-zip.zip"
+mkdir -p "$work/skillsrc/minha-skill"
+printf -- '---\nname: minha-skill\ndescription: Skill de teste do robô.\n---\n# Minha skill\nFaça X.\n' > "$work/skillsrc/minha-skill/SKILL.md"
+export E2E_SKILL="$work/skillsrc"
 go build -o "$work/fakeai" ./e2e/fakeai
 go build -o "$work/fabrica-web" ./cmd/fabrica-web
 "$work/fakeai" -addr 127.0.0.1:18080 & ai=$!

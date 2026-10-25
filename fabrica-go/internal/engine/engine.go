@@ -67,7 +67,7 @@ func New(dataDir string, ui UI) *Engine {
 	e.MCP.WorkDir = filepath.Join(dataDir, "mcp")
 	e.client = e.newClient()
 	go e.worker()
-	go e.MCP.Connect(context.Background(), e.cfg.MCP)
+	go e.MCP.Connect(context.Background(), e.mcpServers(e.cfg))
 	return e
 }
 
@@ -99,7 +99,7 @@ func (e *Engine) SaveConfig(c config.Config) error {
 	}
 	e.mu.Unlock()
 	go func() {
-		e.MCP.Connect(context.Background(), c.MCP)
+		e.MCP.Connect(context.Background(), e.mcpServers(c))
 		e.ui.Emit("status", e.Status())
 	}()
 	return nil
@@ -299,6 +299,9 @@ func checkClient(c *ai.Client) (bool, string) {
 
 // Send interpreta o texto e faz o que foi pedido. Devolve o tipo de ação.
 func (e *Engine) Send(text string) (string, error) {
+	if handled, err := e.skillCommand(strings.TrimSpace(text)); handled {
+		return "skill", err
+	}
 	in := intent.Detect(text)
 	if e.Project() == "" && in.Kind != intent.Chat {
 		return in.Kind, config.ErrNoProject
@@ -486,6 +489,7 @@ func (e *Engine) runTask(t tasks.Task) {
 		MaxSteps:     cfg.MaxSteps,
 		CtxTokens:    cfg.ContextSize,
 		Instructions: e.instructions(ws.Root),
+		Skills:       e.activeSkills(),
 		OnEvent: func(ev agent.Event) {
 			e.ui.Emit("step", map[string]any{"task": t.ID, "event": ev})
 			if ev.Kind == "step" && ev.Step != nil {

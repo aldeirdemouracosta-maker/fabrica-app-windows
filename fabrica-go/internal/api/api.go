@@ -111,6 +111,29 @@ func (a *API) ListModels(baseURL, key string) map[string]any {
 	return map[string]any{"models": models, "auto": auto, "error": errText(err)}
 }
 
+// Skills: skills (com origem e se estão ligadas) e plugins instalados.
+func (a *API) Skills() map[string]any {
+	s, p := a.E.Skills()
+	return map[string]any{"skills": s, "plugins": p}
+}
+
+// InstallSkills instala de um link do GitHub, .zip ou pasta.
+func (a *API) InstallSkills(src string) map[string]any {
+	res, err := a.E.InstallSkills(src)
+	return map[string]any{"installed": res, "error": errText(err)}
+}
+
+func (a *API) RemoveSkill(name string) string         { return errText(a.E.RemoveSkill(name)) }
+func (a *API) SetEnabled(name string, on bool) string { return errText(a.E.SetEnabled(name, on)) }
+
+// PickZipPath só escolhe um .zip e devolve o caminho (para instalar skills).
+func (a *API) PickZipPath() string {
+	if a.PickZip == nil {
+		return ""
+	}
+	return a.PickZip()
+}
+
 // Providers: a lista de provedores de IA para os Ajustes.
 func (a *API) Providers() []config.Provider { return config.Providers }
 

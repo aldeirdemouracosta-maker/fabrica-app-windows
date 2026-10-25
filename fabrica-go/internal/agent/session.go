@@ -18,6 +18,7 @@ import (
 	"fabrica/internal/gates"
 	"fabrica/internal/mcpx"
 	"fabrica/internal/repomap"
+	"fabrica/internal/skills"
 	"fabrica/internal/workspace"
 	"fabrica/internal/ziputil"
 )
@@ -32,13 +33,14 @@ type Action struct {
 	Content string         `json:"content,omitempty"`
 	Query   string         `json:"query,omitempty"`
 	Command string         `json:"command,omitempty"`
+	Skill   string         `json:"skill,omitempty"`
 	Tool    string         `json:"tool,omitempty"`
 	Args    map[string]any `json:"args,omitempty"`
 	Summary string         `json:"summary,omitempty"`
 	Start   int            `json:"start_line,omitempty"`
 }
 
-var Actions = []string{"list_files", "read_file", "search", "edit_file", "write_file", "run_gates", "run_command", "mcp_call", "finish"}
+var Actions = []string{"list_files", "read_file", "search", "edit_file", "write_file", "run_gates", "run_command", "mcp_call", "use_skill", "finish"}
 
 // Schema restringe a resposta do modelo (llama.cpp aplica por gramática).
 func Schema() map[string]any {
@@ -54,6 +56,7 @@ func Schema() map[string]any {
 			"content":    str,
 			"query":      str,
 			"command":    str,
+			"skill":      str,
 			"tool":       str,
 			"args":       map[string]any{"type": "object"},
 			"summary":    str,
@@ -110,7 +113,9 @@ type Session struct {
 	// Chat chama o modelo; onToken (pode ser nil) recebe os pedaços da resposta.
 	Chat func(ctx context.Context, msgs []ai.Message, schema map[string]any, onToken func(string)) (string, error)
 	// Approve pergunta ao usuário antes de rodar um comando no projeto (nil = nunca roda).
-	Approve      func(command string) bool
+	Approve func(command string) bool
+	// Skills ativas (padrão SKILL.md); o prompt leva só o catálogo.
+	Skills       []skills.Skill
 	Overlay      *Overlay
 	MCP          *mcpx.Manager
 	Green        bool
@@ -207,6 +212,8 @@ func target(a Action) string {
 		return a.Query
 	case a.Command != "":
 		return a.Command
+	case a.Skill != "":
+		return a.Skill
 	}
 	return ""
 }
@@ -276,6 +283,12 @@ func (s *Session) execute(ctx context.Context, a Action) (string, bool) {
 		return s.runGates(ctx)
 	case "run_command":
 		return s.runCommand(ctx, a.Command)
+	case "use_skill":
+		sk, ok := skills.Find(s.Skills, a.Skill)
+		if !ok {
+			return "ERRO: skill não encontrada: " + a.Skill + ". Use um nome da lista SKILLS.", false
+		}
+		return "INSTRUÇÕES DA SKILL " + sk.Name + " (siga-as):\n" + clip(sk.Body(), 8000), true
 	case "mcp_call":
 		s.usedMCP = true
 		if s.MCP == nil {
@@ -481,6 +494,9 @@ func (s *Session) messages(goal string, ws *workspace.Workspace) []ai.Message {
 	// o mapa ocupa até ~1/5 do contexto (contexto em tokens ≈ 3 caracteres cada)
 	mapBudget := min(8000, max(1500, s.CtxTokens*3/5))
 	sys := systemPrompt(ws, s.mcpTools(goal), s.Green, s.Approve != nil, s.Instructions, mapBudget)
+	if cat := skills.Catalog(s.Skills, 2500); cat != "" {
+		sys += "\nSKILLS (use_skill {skill} para ler as instruções completas):\n" + cat
+	}
 	var hist strings.Builder
 	budget := max(4000, s.CtxTokens*3) - len(sys) - len(goal) - 2000
 	// os passos mais recentes ficam inteiros; os antigos viram uma linha
@@ -559,6 +575,7 @@ Ações:
 - run_gates {}: roda compilação e testes numa cópia com suas edições
 - run_command {command}: roda um comando no projeto real (ex.: pip install -r requirements.txt) — o usuário aprova antes; para editar código use edit_file
 - mcp_call {tool, args}: chama uma ferramenta externa (lista abaixo, quando houver)
+- use_skill {skill}: lê as instruções de uma skill da lista SKILLS (faça isso quando uma skill combinar com o pedido)
 - finish {summary}: termina, com um resumo curto em português
 
 Regras: leia antes de editar; mudanças mínimas; não remova nem enfraqueça testes; responda em português.
