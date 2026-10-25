@@ -267,6 +267,9 @@ func samePort(a, b string) bool { return port(a) == port(b) }
 
 // CheckAI testa a conexão com a IA e devolve uma mensagem amigável.
 func (e *Engine) CheckAI() (bool, string) {
+	if err := e.ensureAI(); err != nil {
+		return false, err.Error()
+	}
 	e.mu.Lock()
 	c := e.client
 	e.mu.Unlock()
@@ -346,6 +349,10 @@ func (e *Engine) lastWith(status string) (tasks.Task, bool) {
 }
 
 func (e *Engine) chat(text string) {
+	if err := e.ensureAI(); err != nil {
+		e.ui.Emit("chat_done", map[string]any{"error": err.Error()})
+		return
+	}
 	e.mu.Lock()
 	c := e.client
 	e.chatLog = append(e.chatLog, ai.Message{Role: "user", Content: text})
@@ -456,10 +463,13 @@ func (e *Engine) runTask(t tasks.Task) {
 	upd(func(x *tasks.Task) { x.Status = tasks.Running })
 	e.ui.Emit("status", e.Status())
 
-	if err := client.Health(ctx); err != nil {
+	if err := e.ensureAI(); err != nil {
 		upd(func(x *tasks.Task) { x.Status, x.Summary = tasks.Failed, err.Error() })
 		return
 	}
+	e.mu.Lock()
+	client, cfg = e.client, e.cfg // ensureAI pode ter trocado o endereço
+	e.mu.Unlock()
 	ov := agent.NewOverlay(ws)
 	sess := &agent.Session{
 		Chat: client.ChatProgress,
