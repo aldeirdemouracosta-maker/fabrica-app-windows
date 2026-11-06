@@ -168,6 +168,15 @@ As ferramentas do ReVa (listar funções, decompilar, renomear, referências…)
 passam a fazer parte do agente quando o pedido fala de binário, Ghidra,
 decompilar etc. (nos outros pedidos ficam de fora, para não lotar o contexto do modelo). Se as duas portas forem iguais, o Fábrica avisa no topo.
 
+### Tool calling nativo
+
+Por padrão, o Fábrica pede ao modelo para chamar uma ferramenta diretamente (tool
+calling da API, como o Claude Code e o Codex fazem), em vez de só pedir um JSON livre
+no texto — costuma ser mais confiável com modelos fortes. Se o servidor não entender
+(llama.cpp, LM Studio e Ollama variam), o Fábrica percebe sozinho na primeira tentativa
+e volta para o jeito de sempre (JSON com schema) pelo resto da tarefa — nada trava. Para
+desligar e sempre usar o jeito de sempre, Ajustes → IA → desmarque a opção.
+
 ## Terminal
 
 ```sh
@@ -208,7 +217,6 @@ O GitHub Actions (`fabrica-go.yml`) roda os testes, o robô da tela e publica `F
 
 | Pacote | Função |
 |---|---|
-| `internal/ai` | Cliente OpenAI-compatível: JSON schema com nova tentativa, streaming, modelo `auto` |
 | `internal/agent` | Laço do agente, edições em memória, diff |
 | `internal/gates` | Detecta e roda compilação/testes (Go, Python, Node, Rust) numa cópia |
 | `internal/checkpoint` | Aplicar com cópia de segurança e desfazer |
@@ -219,6 +227,7 @@ O GitHub Actions (`fabrica-go.yml`) roda os testes, o robô da tela e publica `F
 | `internal/agents` | Agentes de terminal (Claude Code, Codex, Gemini CLI…) como motor das tarefas |
 | `internal/snapshot` | Foto dos arquivos antes/depois de um agente externo |
 | `internal/skills` | Skills, plugins, assistentes e /comandos (formato do Claude Code) |
+| `internal/ai` | Cliente OpenAI-compatível: tool calling nativo (com fallback), JSON schema, streaming |
 | `internal/convo` | Conversas de um projeto (histórico e tarefas separados) |
 | `internal/schedule` | Agendamentos (cron, intervalo, uma vez) |
 | `internal/engine` | Junta tudo; usado pela janela e pelo terminal |

@@ -23,9 +23,10 @@ import (
 
 // fakeAI responde /models e /chat/completions com ações roteirizadas.
 type fakeAI struct {
-	mu      sync.Mutex
-	actions []map[string]any
-	prompts []string
+	mu       sync.Mutex
+	actions  []map[string]any
+	prompts  []string
+	sawTools bool
 }
 
 func (f *fakeAI) handler() http.Handler {
@@ -38,9 +39,13 @@ func (f *fakeAI) handler() http.Handler {
 			Messages []struct{ Content string } `json:"messages"`
 			Stream   bool                       `json:"stream"`
 			Format   any                        `json:"response_format"`
+			Tools    any                        `json:"tools"`
 		}
 		json.NewDecoder(r.Body).Decode(&req)
 		f.mu.Lock()
+		if req.Tools != nil {
+			f.sawTools = true
+		}
 		var parts []string // todas as mensagens (sistema + usuário)
 		for _, m := range req.Messages {
 			parts = append(parts, m.Content)
@@ -817,4 +822,43 @@ func API_DeleteConversation(e *Engine, id string) map[string]any {
 	}
 	e.Tasks.DeleteConv(e.Project(), id, e.Conv.Default(e.Project()))
 	return map[string]any{"conversation": next, "error": nil}
+}
+
+func TestNoNativeToolsConfigSkipsToolCallAttempt(t *testing.T) {
+	e, f, _, _ := setup(t, []map[string]any{{"thought": "ok", "action": "finish", "summary": "sem tools"}})
+	cfg := e.Config()
+	cfg.NoNativeTools = true
+	if err := e.SaveConfig(cfg); err != nil {
+		t.Fatal(err)
+	}
+	f.mu.Lock()
+	f.sawTools = false
+	f.mu.Unlock()
+	e.Send("corrija algo pequeno")
+	tk := waitTask(t, e, func(t tasks.Task) bool { return t.Status != tasks.Queued && t.Status != tasks.Running })
+	if tk.Summary != "sem tools" {
+		t.Fatalf("resumo=%s", tk.Summary)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.sawTools {
+		t.Fatal("com no_native_tools, nenhum pedido deveria mandar o campo tools")
+	}
+}
+
+func TestNativeToolsAttemptedByDefaultThenFallsBack(t *testing.T) {
+	e, f, _, _ := setup(t, []map[string]any{{"thought": "ok", "action": "finish", "summary": "via schema"}})
+	f.mu.Lock()
+	f.sawTools = false
+	f.mu.Unlock()
+	e.Send("corrija algo pequeno")
+	tk := waitTask(t, e, func(t tasks.Task) bool { return t.Status != tasks.Queued && t.Status != tasks.Running })
+	if tk.Summary != "via schema" {
+		t.Fatalf("resumo=%s", tk.Summary)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if !f.sawTools {
+		t.Fatal("por padrão, o Fábrica deveria tentar o tool calling nativo primeiro")
+	}
 }

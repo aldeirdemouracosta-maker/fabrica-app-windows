@@ -39,6 +39,7 @@ const ok = (msg) => console.log(`✓ ${++n}. ${msg}`);
   await page.click("[data-tab=auto]");
   await page.uncheck("input[name=green_mode]");
   await page.click("[data-tab=ia]");
+  await page.uncheck("input[name=native_tools]");
   await page.click("#checkai");
   await page.locator("#checkres", { hasText: "IA conectada: qwen2.5-coder:7b" }).waitFor();
   // lista de modelos: auto (escolhe o de código, não o de decompilação) + manual
@@ -49,8 +50,13 @@ const ok = (msg) => console.log(`✓ ${++n}. ${msg}`);
   await shot("ajustes");
   await page.click("#settingsform button[type=submit]");
   await page.locator("#settings").waitFor({ state: "hidden" });
-  const savedModel = (await page.evaluate(() => window.go.main.App.State())).config.model;
-  if (savedModel !== "qwen2.5-coder:7b") throw new Error("modelo escolhido à mão não salvou: " + savedModel);
+  const savedCfg = (await page.evaluate(() => window.go.main.App.State())).config;
+  if (savedCfg.model !== "qwen2.5-coder:7b") throw new Error("modelo escolhido à mão não salvou: " + savedCfg.model);
+  if (!savedCfg.no_native_tools) throw new Error("desligar o tool calling nativo não salvou");
+  await page.click("#settingsbtn");
+  await page.check("input[name=native_tools]");
+  await page.click("#settingsform button[type=submit]");
+  if ((await page.evaluate(() => window.go.main.App.State())).config.no_native_tools) throw new Error("religar não salvou");
   ok("Ajustes: Testar conexão, lista de modelos (auto e manual) e Salvar");
 
   // Provedor na nuvem: escolher ChatGPT preenche o endereço e pede a chave; volta para Local

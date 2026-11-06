@@ -42,6 +42,53 @@ type Action struct {
 
 var Actions = []string{"list_files", "read_file", "search", "edit_file", "write_file", "run_gates", "run_command", "mcp_call", "use_skill", "finish"}
 
+var actionDesc = map[string]string{
+	"list_files": `Lista arquivos (path "." = projeto).`,
+	"read_file":  `Lê um arquivo com números de linha (400 por vez); num .zip lista o conteúdo, e "pacote.zip!pasta/arquivo" lê um arquivo de dentro.`,
+	"search":     "Procura um texto no projeto.",
+	"edit_file":  "Troca o trecho exato old por new (old vazio = acrescenta no fim; arquivo novo se não existir). Leia antes.",
+	"write_file": "Grava o arquivo inteiro (prefira edit_file).",
+	"run_gates":  "Roda compilação e testes numa cópia com suas edições.",
+	"run_command": "Roda um comando no projeto real (ex.: pip install -r requirements.txt) — o usuário aprova antes; " +
+		"para editar código use edit_file.",
+	"mcp_call":  "Chama uma ferramenta externa (ReVa, navegador…) pelo nome dela.",
+	"use_skill": "Lê as instruções completas de uma skill da lista SKILLS, só quando o pedido for exatamente o trabalho dela.",
+	"finish":    "Termina a tarefa, com um resumo curto em português.",
+}
+
+// actionFields: os campos (além de thought) que cada ação aceita, no mesmo
+// formato de internal/ai.Tool.Parameters — usado só no tool calling nativo.
+var actionFields = map[string]map[string]any{
+	"list_files":  {"path": strT},
+	"read_file":   {"path": strT, "start_line": intT},
+	"search":      {"query": strT, "path": strT},
+	"edit_file":   {"path": strT, "old": strT, "new": strT},
+	"write_file":  {"path": strT, "content": strT},
+	"run_gates":   {},
+	"run_command": {"command": strT},
+	"mcp_call":    {"tool": strT, "args": map[string]any{"type": "object"}},
+	"use_skill":   {"skill": strT},
+	"finish":      {"summary": strT},
+}
+
+// actionTools monta as ferramentas (tool calling nativo) a partir das mesmas
+// ações do Schema(), uma por ação, com thought sempre junto.
+func actionTools() []ai.Tool {
+	out := make([]ai.Tool, len(Actions))
+	for i, a := range Actions {
+		props := map[string]any{"thought": strT}
+		for k, v := range actionFields[a] {
+			props[k] = v
+		}
+		out[i] = ai.Tool{Name: a, Description: actionDesc[a],
+			Parameters: map[string]any{"type": "object", "properties": props, "required": []string{"thought"}}}
+	}
+	return out
+}
+
+var strT = map[string]any{"type": "string"}
+var intT = map[string]any{"type": "integer"}
+
 // Schema restringe a resposta do modelo (llama.cpp aplica por gramática).
 func Schema() map[string]any {
 	str := map[string]any{"type": "string"}
@@ -112,6 +159,10 @@ type Result struct {
 type Session struct {
 	// Chat chama o modelo; onToken (pode ser nil) recebe os pedaços da resposta.
 	Chat func(ctx context.Context, msgs []ai.Message, schema map[string]any, onToken func(string)) (string, error)
+	// ChatTools (opcional): tool calling nativo da API, sem streaming. Quando o
+	// servidor não aceita "tools" ou nunca chama uma, a sessão desiste dele na
+	// primeira vez e usa só Chat (JSON schema) pelo resto da tarefa.
+	ChatTools func(ctx context.Context, msgs []ai.Message, tools []ai.Tool) (ai.ToolCall, bool, string, error)
 	// Approve pergunta ao usuário antes de rodar um comando no projeto (nil = nunca roda).
 	Approve func(command string) bool
 	// Skills ativas (padrão SKILL.md); o prompt leva só o catálogo.
@@ -126,9 +177,10 @@ type Session struct {
 	// ReadOnly: análise. O agente lê, procura e roda os testes, mas não altera arquivos.
 	ReadOnly bool
 
-	steps     []Step
-	lastGates *bool
-	usedMCP   bool
+	steps            []Step
+	lastGates        *bool
+	usedMCP          bool
+	toolsUnsupported bool // já tentou ChatTools e o servidor não chamou nenhuma
 }
 
 func (s *Session) emit(e Event) {
@@ -153,9 +205,32 @@ func (s *Session) Run(ctx context.Context, goal string) Result {
 		}
 		n := len(s.steps) + 1
 		s.emit(Event{Kind: "thinking", N: n})
+		msgs := s.messages(goal, ws)
+
+		if s.ChatTools != nil && !s.toolsUnsupported {
+			call, ok, _, err := s.ChatTools(ctx, msgs, actionTools())
+			if err != nil {
+				if ctx.Err() != nil {
+					return s.result("cancelled", "cancelado")
+				}
+				return s.result("error", err.Error())
+			}
+			if ok {
+				var act Action
+				if json.Unmarshal(call.Args, &act) == nil {
+					act.Action = call.Name
+					if res, done := s.handleAction(ctx, n, act, repeats); done {
+						return res
+					}
+					continue
+				}
+			}
+			s.toolsUnsupported = true // não chamou nenhuma ferramenta (ou veio ilegível): usa só JSON schema daqui pra frente
+		}
+
 		pieces := 0
 		var sofar strings.Builder
-		raw, err := s.Chat(ctx, s.messages(goal, ws), Schema(), func(piece string) {
+		raw, err := s.Chat(ctx, msgs, Schema(), func(piece string) {
 			// cada pedaço do streaming ≈ 1 token; a cada 8 mostra o que a IA está pensando
 			sofar.WriteString(piece)
 			if pieces++; pieces%8 == 0 {
@@ -179,43 +254,54 @@ func (s *Session) Run(ctx context.Context, goal string) Result {
 			continue
 		}
 		invalid = 0
-		key := act.Action + "|" + act.Path + "|" + act.Query + "|" + act.Old + "|" + act.Tool + "|" + act.Command
-		repeats[key]++
-		if act.Action != "run_gates" && act.Action != "finish" {
-			if repeats[key] >= 4 {
-				return s.result("error", "o agente repetiu a mesma ação sem progresso — "+s.progressNote())
-			}
-			if repeats[key] >= 2 {
-				// avisa o modelo em vez de desistir: ele costuma mudar de estratégia
-				s.record(Step{N: n, Thought: act.Thought, Action: act.Action, Target: target(act),
-					Observation: "AVISO: você já fez exatamente isso antes e o resultado está no histórico. " +
-						"Não repita: use o que já leu e faça o próximo passo (editar, outra ação ou finish)."})
-				continue
-			}
-		}
-		if act.Action == "finish" {
-			if s.Green && (s.lastGates == nil || !*s.lastGates) && len(gates.Detect(ws.Root)) > 0 {
-				s.record(Step{N: n, Thought: act.Thought, Action: "finish", Observation: "Recusado: os testes ainda não passaram. Corrija e rode run_gates."})
-				continue
-			}
-			if len(s.Overlay.Changes()) > 0 && s.lastGates == nil && len(gates.Detect(ws.Root)) > 0 {
-				obs, ok := s.runGates(ctx)
-				s.record(Step{N: n, Thought: "conferir os testes antes de terminar", Action: "run_gates", OK: ok, Observation: obs})
-			}
-			summary := act.Summary
-			if summary == "" {
-				summary = act.Thought
-			}
-			return s.result("finished", summary)
-		}
-		obs, ok := s.execute(ctx, act)
-		s.record(Step{N: n, Thought: act.Thought, Action: act.Action, Target: target(act), OK: ok, Observation: obs})
-		if ok && (act.Action == "edit_file" || act.Action == "write_file") {
-			clear(repeats) // depois de mudar um arquivo, reler ou testar de novo é progresso
+		if res, done := s.handleAction(ctx, n, act, repeats); done {
+			return res
 		}
 	}
 	return s.result("max_steps", "limite de passos atingido — "+s.progressNote()+
 		". Peça de novo com mais detalhes ou divida em partes menores.")
+}
+
+// handleAction trata uma ação já decodificada (venha do JSON schema ou de uma
+// chamada de ferramenta nativa). done=true quer dizer "devolva res do Run";
+// done=false quer dizer "siga para o próximo passo do laço".
+func (s *Session) handleAction(ctx context.Context, n int, act Action, repeats map[string]int) (Result, bool) {
+	ws := s.Overlay.WS
+	key := act.Action + "|" + act.Path + "|" + act.Query + "|" + act.Old + "|" + act.Tool + "|" + act.Command
+	repeats[key]++
+	if act.Action != "run_gates" && act.Action != "finish" {
+		if repeats[key] >= 4 {
+			return s.result("error", "o agente repetiu a mesma ação sem progresso — "+s.progressNote()), true
+		}
+		if repeats[key] >= 2 {
+			// avisa o modelo em vez de desistir: ele costuma mudar de estratégia
+			s.record(Step{N: n, Thought: act.Thought, Action: act.Action, Target: target(act),
+				Observation: "AVISO: você já fez exatamente isso antes e o resultado está no histórico. " +
+					"Não repita: use o que já leu e faça o próximo passo (editar, outra ação ou finish)."})
+			return Result{}, false
+		}
+	}
+	if act.Action == "finish" {
+		if s.Green && (s.lastGates == nil || !*s.lastGates) && len(gates.Detect(ws.Root)) > 0 {
+			s.record(Step{N: n, Thought: act.Thought, Action: "finish", Observation: "Recusado: os testes ainda não passaram. Corrija e rode run_gates."})
+			return Result{}, false
+		}
+		if len(s.Overlay.Changes()) > 0 && s.lastGates == nil && len(gates.Detect(ws.Root)) > 0 {
+			obs, ok := s.runGates(ctx)
+			s.record(Step{N: n, Thought: "conferir os testes antes de terminar", Action: "run_gates", OK: ok, Observation: obs})
+		}
+		summary := act.Summary
+		if summary == "" {
+			summary = act.Thought
+		}
+		return s.result("finished", summary), true
+	}
+	obs, ok := s.execute(ctx, act)
+	s.record(Step{N: n, Thought: act.Thought, Action: act.Action, Target: target(act), OK: ok, Observation: obs})
+	if ok && (act.Action == "edit_file" || act.Action == "write_file") {
+		clear(repeats) // depois de mudar um arquivo, reler ou testar de novo é progresso
+	}
+	return Result{}, false
 }
 
 func target(a Action) string {

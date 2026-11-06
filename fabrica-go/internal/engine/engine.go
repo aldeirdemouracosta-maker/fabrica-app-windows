@@ -594,8 +594,13 @@ func (e *Engine) runTask(t tasks.Task) {
 	client, cfg = e.client, e.cfg // ensureAI pode ter trocado o endereço
 	e.mu.Unlock()
 	ov := agent.NewOverlay(ws)
+	var chatTools func(context.Context, []ai.Message, []ai.Tool) (ai.ToolCall, bool, string, error)
+	if !cfg.NoNativeTools {
+		chatTools = client.ChatTools
+	}
 	sess := &agent.Session{
-		Chat: client.ChatProgress,
+		Chat:      client.ChatProgress,
+		ChatTools: chatTools,
 		Approve: func(cmd string) bool {
 			return e.ui.Confirm("Rodar comando no projeto",
 				fmt.Sprintf("A IA quer rodar no projeto:\n\n%s\n\nPermitir?", cmd))

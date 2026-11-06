@@ -40,6 +40,10 @@ type Config struct {
 	OnOpenInit  bool   `json:"on_open_init"`
 	AutoFixGate bool   `json:"auto_fix_gates"`
 	AutoCommit  bool   `json:"auto_commit"` // commit no git a cada mudança aplicada (projetos com git)
+	// NoNativeTools desliga o tool calling nativo da API (usado por padrão quando
+	// disponível; se o servidor não aceitar, o Fábrica já cai sozinho para o JSON
+	// de sempre — isto aqui é só para quem preferir não tentar).
+	NoNativeTools bool `json:"no_native_tools,omitempty"`
 
 	// Pastas fora do projeto que você já permitiu (caminho absoluto).
 	AllowedDirs []string `json:"allowed_dirs"`

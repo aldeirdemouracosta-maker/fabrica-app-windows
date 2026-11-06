@@ -523,6 +523,7 @@ async function openSettings() {
   f.green_mode.checked = c.green_mode; f.auto_fix_gates.checked = c.auto_fix_gates;
   f.on_open_init.checked = c.on_open_init; f.max_steps.value = c.max_steps;
   f.auto_commit.checked = c.auto_commit;
+  f.native_tools.checked = !c.no_native_tools;
   const r = reva(c);
   f.reva_enabled.checked = r.enabled; f.reva_url.value = r.url;
   const n = nav(c);
@@ -620,6 +621,7 @@ async function saveSettings(ev) {
   c.level = f.level.value; c.green_mode = f.green_mode.checked; c.auto_fix_gates = f.auto_fix_gates.checked;
   c.on_open_init = f.on_open_init.checked; c.max_steps = parseInt(f.max_steps.value, 10) || 25;
   c.auto_commit = f.auto_commit.checked;
+  c.no_native_tools = !f.native_tools.checked;
   c.allowed_dirs = config.allowed_dirs;
   const r = reva(c); r.enabled = f.reva_enabled.checked; r.url = f.reva_url.value.trim();
   const n = nav(c);
