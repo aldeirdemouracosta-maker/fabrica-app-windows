@@ -46,6 +46,8 @@ function renderStatus(s) {
   $("#working").hidden = !s.working;
   $("#filesbtn").hidden = !s.project;
   if (!s.project) $("#filepanel").hidden = true;
+  $("#convbtn").hidden = !s.project;
+  if (s.project) updateConvButton(s.conv);
   const w = $("#warning");
   w.hidden = !s.warning;
   w.textContent = s.warning ? "⚠ " + s.warning : "";
@@ -309,6 +311,63 @@ function resetFeed() {
   cards.clear();
   for (const m of feed.querySelectorAll(".msg")) m.remove();
   $("#welcome").hidden = false;
+}
+
+// ---------- conversas ----------
+
+let conversations = [], activeConvId = "";
+
+async function updateConvButton(convId) {
+  activeConvId = convId || activeConvId;
+  let c = conversations.find((x) => x.id === activeConvId);
+  if (!c) { conversations = await api().Conversations(); c = conversations.find((x) => x.id === activeConvId); }
+  $("#convbtn").textContent = c ? c.title : "Conversa";
+}
+
+async function toggleConvMenu() {
+  const menu = $("#convmenu");
+  if (!menu.hidden) { menu.hidden = true; return; }
+  conversations = await api().Conversations();
+  const st = await api().State();
+  activeConvId = st.status.conv;
+  updateConvButton(activeConvId);
+  const list = $("#convlist");
+  list.textContent = "";
+  for (const c of conversations) {
+    const row = el("div", "convrow" + (c.id === activeConvId ? " current" : ""));
+    const open = el("button", "menu-item");
+    open.append(el("span", "", c.title));
+    open.onclick = async () => {
+      menu.hidden = true;
+      const err = await api().SwitchConversation(c.id);
+      if (err) return say("notice error", err);
+      resetFeed();
+      await refresh();
+      updateConvButton(c.id);
+    };
+    const ren = button("✎", "ghost small", async (ev) => {
+      ev.stopPropagation();
+      const title = window.prompt("Nome da conversa:", c.title);
+      if (title == null) return;
+      await api().RenameConversation(c.id, title);
+      toggleConvMenu(); toggleConvMenu();
+    });
+    row.append(open, ren);
+    if (conversations.length > 1) {
+      const del = button("✕", "ghost small", async (ev) => {
+        ev.stopPropagation();
+        const r = await api().DeleteConversation(c.id);
+        if (r.error) return say("notice error", r.error);
+        menu.hidden = true;
+        if (c.id === activeConvId) { resetFeed(); await refresh(); }
+        updateConvButton(r.conversation ? r.conversation.id : "");
+      });
+      del.title = "Apaga a conversa e as tarefas dela";
+      row.append(del);
+    }
+    list.append(row);
+  }
+  menu.hidden = false;
 }
 
 async function toggleProjMenu() {
@@ -584,6 +643,17 @@ function bind() {
   input.addEventListener("input", autosize);
   for (const c of document.querySelectorAll(".chip")) c.onclick = () => submit(c.textContent);
   $("#project").onclick = toggleProjMenu;
+  $("#convbtn").onclick = toggleConvMenu;
+  $("#newconv").onclick = async () => {
+    const c = await api().NewConversation("");
+    $("#convmenu").hidden = true;
+    resetFeed();
+    await refresh();
+    updateConvButton(c.conversation.id);
+  };
+  document.addEventListener("click", (e) => {
+    if (!e.target.closest("#convmenu") && !e.target.closest("#convbtn")) $("#convmenu").hidden = true;
+  });
   $("#openother").onclick = () => { $("#projmenu").hidden = true; pickProject(); };
   $("#importzip").onclick = async () => {
     $("#projmenu").hidden = true;
@@ -636,7 +706,7 @@ function bind() {
   };
   for (const b of document.querySelectorAll("[data-close]")) b.onclick = () => { $("#" + b.dataset.close).hidden = true; };
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") for (const id of ["settings", "drawer", "viewer", "projmenu", "whomenu", "slashmenu", "filepanel"]) $("#" + id).hidden = true;
+    if (e.key === "Escape") for (const id of ["settings", "drawer", "viewer", "projmenu", "whomenu", "slashmenu", "filepanel", "convmenu"]) $("#" + id).hidden = true;
   });
 
   const on = window.runtime.EventsOn;

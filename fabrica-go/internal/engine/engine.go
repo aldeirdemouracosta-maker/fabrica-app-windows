@@ -20,6 +20,7 @@ import (
 	"fabrica/internal/ai"
 	"fabrica/internal/checkpoint"
 	"fabrica/internal/config"
+	"fabrica/internal/convo"
 	"fabrica/internal/gates"
 	"fabrica/internal/gitx"
 	"fabrica/internal/intent"
@@ -55,6 +56,7 @@ type Engine struct {
 	cps     *checkpoint.Store
 	MCP     *mcpx.Manager
 	Sched   *schedule.Store
+	Conv    *convo.Store
 
 	mu        sync.Mutex
 	cfg       config.Config
@@ -62,8 +64,8 @@ type Engine struct {
 	client    *ai.Client
 	cancel    context.CancelFunc
 	working   bool
-	chatLog   []ai.Message
-	history   []string // conversa recente (pedidos e respostas), para dar contexto às tarefas
+	chatLog   map[string][]ai.Message // por conversa
+	history   map[string][]string     // por conversa: pedidos e respostas recentes, para dar contexto às tarefas
 	wake      chan struct{}
 	stop      chan struct{}
 	closeOnce sync.Once
@@ -73,7 +75,9 @@ func New(dataDir string, ui UI) *Engine {
 	st := config.NewStore(dataDir)
 	e := &Engine{ui: ui, store: st, dataDir: dataDir, cfg: st.Load(),
 		Tasks: tasks.Open(dataDir), cps: checkpoint.NewStore(dataDir),
-		MCP: mcpx.NewManager(), Sched: schedule.Open(dataDir), wake: make(chan struct{}, 1), stop: make(chan struct{})}
+		MCP: mcpx.NewManager(), Sched: schedule.Open(dataDir), Conv: convo.Open(dataDir),
+		chatLog: map[string][]ai.Message{}, history: map[string][]string{},
+		wake: make(chan struct{}, 1), stop: make(chan struct{})}
 	e.MCP.WorkDir = filepath.Join(dataDir, "mcp")
 	e.client = e.newClient()
 	go e.worker()
@@ -108,7 +112,11 @@ func (e *Engine) runScheduled(sc schedule.Schedule) {
 	if e.Project() != sc.Project {
 		return
 	}
-	e.AddTaskFor(sc.Project, "⏰ "+sc.Text, e.Config().GreenMode, e.withContext(sc.Text))
+	conv := sc.Conv
+	if conv == "" {
+		conv = e.Conv.Default(sc.Project)
+	}
+	e.AddTaskFor(sc.Project, conv, "⏰ "+sc.Text, e.Config().GreenMode, e.withContext(conv, sc.Text))
 }
 
 func (e *Engine) newClient() *ai.Client {
@@ -196,8 +204,6 @@ func (e *Engine) OpenProject(path string) error {
 	}
 	e.mu.Lock()
 	e.ws = ws
-	e.chatLog = nil
-	e.history = nil
 	e.cfg.LastProject = ws.Root
 	e.cfg.Recent = addRecent(e.cfg.Recent, ws.Root)
 	cfg = e.cfg
@@ -232,8 +238,6 @@ func (e *Engine) CloseProject() {
 	e.Cancel()
 	e.mu.Lock()
 	e.ws = nil
-	e.chatLog = nil
-	e.history = nil
 	e.cfg.LastProject = ""
 	cfg := e.cfg
 	e.mu.Unlock()
@@ -255,6 +259,7 @@ func (e *Engine) RemoveProject(path string) error {
 		e.dropPending(t.ID)
 	}
 	e.Tasks.DeleteProject(path)
+	e.Conv.DeleteProject(path)
 	e.mu.Lock()
 	var kept []string
 	for _, x := range e.cfg.Recent {
@@ -290,6 +295,7 @@ func (e *Engine) allowFolder(dir string) {
 
 type Status struct {
 	Project string        `json:"project"`
+	Conv    string        `json:"conv,omitempty"` // conversa ativa do projeto
 	AI      string        `json:"ai"`
 	Working bool          `json:"working"`
 	Level   string        `json:"level"`
@@ -302,7 +308,7 @@ func (e *Engine) Status() Status {
 	e.mu.Lock()
 	working := e.working
 	e.mu.Unlock()
-	st := Status{Project: e.Project(), AI: cfg.BaseURL, Working: working, Level: cfg.Level, MCP: e.MCP.Status()}
+	st := Status{Project: e.Project(), Conv: e.ActiveConv(), AI: cfg.BaseURL, Working: working, Level: cfg.Level, MCP: e.MCP.Status()}
 	for _, s := range cfg.MCP {
 		if s.Enabled && s.URL != "" && samePort(s.URL, cfg.BaseURL) {
 			st.Warning = fmt.Sprintf("O %s e a IA estão na mesma porta (%s). Mude a porta do ReVa no Ghidra "+
@@ -363,8 +369,9 @@ func (e *Engine) Send(text string) (string, error) {
 	if e.Project() == "" && in.Kind != intent.Chat {
 		return in.Kind, config.ErrNoProject
 	}
-	goal := e.withContext(in.Text) // antes de registrar este pedido na conversa
-	e.remember("Usuário", in.Text)
+	conv := e.activeConv()
+	goal := e.withContext(conv, in.Text) // antes de registrar este pedido na conversa
+	e.remember(conv, "Usuário", in.Text)
 	switch in.Kind {
 	case intent.Objective:
 		e.AddTask(in.Text, e.Config().GreenMode, goal)
@@ -385,29 +392,40 @@ func (e *Engine) Send(text string) (string, error) {
 	case intent.RunTests:
 		go e.RunGates()
 	case intent.Undo:
-		return in.Kind, e.UndoLast()
+		return in.Kind, e.UndoLast(conv)
 	case intent.Apply:
-		if t, ok := e.lastWith(tasks.Review); ok {
+		if t, ok := e.lastWith(conv, tasks.Review); ok {
 			return in.Kind, e.ApplyTask(t.ID)
 		}
 		return in.Kind, errors.New("não há mudança esperando revisão")
 	case intent.Reject:
-		if t, ok := e.lastWith(tasks.Review); ok {
+		if t, ok := e.lastWith(conv, tasks.Review); ok {
 			return in.Kind, e.DiscardTask(t.ID)
 		}
 		return in.Kind, errors.New("não há mudança esperando revisão")
 	case intent.Clear:
-		n := e.Tasks.ClearFinished(e.Project())
+		n := e.Tasks.ClearFinishedConv(e.Project(), conv, e.Conv.Default(e.Project()))
 		e.ui.Emit("notice", fmt.Sprintf("%d tarefa(s) encerrada(s) apagada(s).", n))
 		e.ui.Emit("tasks", nil)
 	default:
-		go e.chat(in.Text)
+		go e.chat(conv, in.Text)
 	}
 	return in.Kind, nil
 }
 
-func (e *Engine) lastWith(status string) (tasks.Task, bool) {
-	for _, t := range e.Tasks.List(e.Project()) {
+// ActiveConv devolve o id da conversa ativa do projeto aberto (cria
+// "Conversa 1" se for a primeira vez). Sem projeto, devolve "" — não há onde guardar.
+func (e *Engine) ActiveConv() string {
+	if p := e.Project(); p != "" {
+		return e.Conv.Ensure(p).ID
+	}
+	return ""
+}
+
+func (e *Engine) activeConv() string { return e.ActiveConv() }
+
+func (e *Engine) lastWith(conv, status string) (tasks.Task, bool) {
+	for _, t := range e.Tasks.ListConv(e.Project(), conv, e.Conv.Default(e.Project())) {
 		if t.Status == status {
 			return t, true
 		}
@@ -415,33 +433,34 @@ func (e *Engine) lastWith(status string) (tasks.Task, bool) {
 	return tasks.Task{}, false
 }
 
-func (e *Engine) chat(text string) {
+func (e *Engine) chat(conv, text string) {
 	if err := e.ensureAI(); err != nil {
 		e.ui.Emit("chat_done", map[string]any{"error": err.Error()})
 		return
 	}
-	sys := e.chatSystem()
+	sys := e.chatSystem(conv)
 	e.mu.Lock()
 	c := e.client
-	e.chatLog = append(e.chatLog, ai.Message{Role: "user", Content: text})
-	if len(e.chatLog) > 12 {
-		e.chatLog = e.chatLog[len(e.chatLog)-12:]
+	log := append(e.chatLog[conv], ai.Message{Role: "user", Content: text})
+	if len(log) > 12 {
+		log = log[len(log)-12:]
 	}
-	msgs := append([]ai.Message{{Role: "system", Content: sys}}, e.chatLog...)
+	e.chatLog[conv] = log
+	msgs := append([]ai.Message{{Role: "system", Content: sys}}, log...)
 	e.mu.Unlock()
 	answer, err := c.Stream(context.Background(), msgs, func(p string) { e.ui.Emit("chat", p) })
 	if err != nil {
 		e.ui.Emit("chat_done", map[string]any{"error": err.Error()})
 		return
 	}
-	e.remember("IA", answer)
+	e.remember(conv, "IA", answer)
 	e.mu.Lock()
-	e.chatLog = append(e.chatLog, ai.Message{Role: "assistant", Content: answer})
+	e.chatLog[conv] = append(e.chatLog[conv], ai.Message{Role: "assistant", Content: answer})
 	e.mu.Unlock()
 	e.ui.Emit("chat_done", map[string]any{})
 }
 
-func (e *Engine) chatSystem() string {
+func (e *Engine) chatSystem(conv string) string {
 	s := "Você é o assistente do Fábrica, um ambiente de programação com IA local. Responda em português, de forma curta e direta.\n" +
 		"\"O projeto\", \"ele\", \"o jogo\" = o programa do usuário na pasta abaixo, não o Fábrica. " +
 		"Responda só com o que está aqui; você não leu os arquivos inteiros nem rodou nada. Se a resposta depender disso, " +
@@ -452,8 +471,8 @@ func (e *Engine) chatSystem() string {
 			s += "\nResumo do projeto (AGENTS.md):\n" + string(b[:min(len(b), 4000)])
 		}
 		s += "\nMAPA DO CÓDIGO:\n" + repomap.Build(e.ws.Root, 3000)
-		if rt := e.recentTasks(); len(rt) > 0 {
-			s += "\nÚLTIMAS TAREFAS (o que a IA já fez ou analisou):\n" + strings.Join(rt, "\n")
+		if rt := e.recentTasks(conv); len(rt) > 0 {
+			s += "\nÚLTIMAS TAREFAS (o que a IA já fez ou analisou nesta conversa):\n" + strings.Join(rt, "\n")
 		}
 	}
 	s += "\nPara mudar código, o usuário escreve um pedido começando com um verbo (ex.: \"adicione…\"); o agente faz e testa sozinho."
@@ -462,15 +481,15 @@ func (e *Engine) chatSystem() string {
 
 // ----- tarefas -----
 
-// AddTask coloca um objetivo na fila (title é o que aparece na lista).
+// AddTask coloca um objetivo na fila, na conversa ativa (title é o que aparece na lista).
 func (e *Engine) AddTask(title string, green bool, goal string) tasks.Task {
-	return e.AddTaskFor(e.Project(), title, green, goal)
+	return e.AddTaskFor(e.Project(), e.activeConv(), title, green, goal)
 }
 
-// AddTaskFor coloca um objetivo na fila de um projeto específico (usado pelos
-// agendamentos, que podem disparar com outro projeto aberto na tela).
-func (e *Engine) AddTaskFor(project, title string, green bool, goal string) tasks.Task {
-	t := e.Tasks.Add(project, title, green)
+// AddTaskFor coloca um objetivo na fila de um projeto/conversa específicos
+// (usado pelos agendamentos, que podem disparar com outro projeto aberto na tela).
+func (e *Engine) AddTaskFor(project, conv, title string, green bool, goal string) tasks.Task {
+	t := e.Tasks.AddConv(project, conv, title, green)
 	cfg := e.Config()
 	e.Tasks.Update(t.ID, func(x *tasks.Task) {
 		if goal != title {
@@ -478,6 +497,9 @@ func (e *Engine) AddTaskFor(project, title string, green bool, goal string) task
 		}
 		x.Engine, x.Assistant = cfg.Engine, cfg.Assistant
 	})
+	if conv != "" {
+		e.Conv.Touch(conv)
+	}
 	nt, _ := e.Tasks.Get(t.ID)
 	e.ui.Emit("task", nt)
 	e.kick()
@@ -769,8 +791,8 @@ func (e *Engine) UndoTask(id string) error {
 }
 
 // UndoLast desfaz a última tarefa aplicada no projeto.
-func (e *Engine) UndoLast() error {
-	if t, ok := e.lastWith(tasks.Applied); ok {
+func (e *Engine) UndoLast(conv string) error {
+	if t, ok := e.lastWith(conv, tasks.Applied); ok {
 		return e.UndoTask(t.ID)
 	}
 	return errors.New("nada para desfazer")
@@ -836,8 +858,9 @@ func (e *Engine) ReadFile(rel string) (string, error) {
 	return string(b), nil
 }
 
+// ClearFinished apaga as tarefas encerradas da conversa ativa.
 func (e *Engine) ClearFinished() int {
-	n := e.Tasks.ClearFinished(e.Project())
+	n := e.Tasks.ClearFinishedConv(e.Project(), e.activeConv(), e.Conv.Default(e.Project()))
 	e.ui.Emit("tasks", nil)
 	return n
 }
@@ -866,7 +889,14 @@ func (e *Engine) RunGates() []gates.Result {
 	}
 	e.ui.Emit("gates", rs)
 	if len(rs) > 0 && !gates.AllOK(rs) && e.Config().AutoFixGate {
-		if _, busy := e.lastWith(tasks.Running); !busy {
+		busy := false
+		for _, t := range e.Tasks.List(e.Project()) { // qualquer conversa: não duplica a correção
+			if t.Status == tasks.Running {
+				busy = true
+				break
+			}
+		}
+		if !busy {
 			e.AddTask("Corrigir os testes que falharam", true, GreenGoal)
 		}
 	}

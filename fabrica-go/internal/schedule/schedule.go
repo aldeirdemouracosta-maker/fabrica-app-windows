@@ -27,7 +27,8 @@ const (
 type Schedule struct {
 	ID        string    `json:"id"`
 	Project   string    `json:"project"`
-	Text      string    `json:"text"` // o pedido, como se você tivesse digitado
+	Conv      string    `json:"conv,omitempty"` // conversa onde o pedido dispara
+	Text      string    `json:"text"`           // o pedido, como se você tivesse digitado
 	Kind      Kind      `json:"kind"`
 	Cron      string    `json:"cron,omitempty"`
 	Minutes   int       `json:"minutes,omitempty"`
@@ -64,8 +65,8 @@ func (s *Store) save() {
 }
 
 // Add cria um agendamento e calcula a próxima vez que ele dispara.
-func (s *Store) Add(project, text string, kind Kind, cronExpr string, minutes int, at time.Time) (Schedule, error) {
-	sc := Schedule{Project: project, Text: text, Kind: kind, Cron: cronExpr, Minutes: minutes, At: at,
+func (s *Store) Add(project, conv, text string, kind Kind, cronExpr string, minutes int, at time.Time) (Schedule, error) {
+	sc := Schedule{Project: project, Conv: conv, Text: text, Kind: kind, Cron: cronExpr, Minutes: minutes, At: at,
 		Enabled: true, Created: time.Now()}
 	next, err := sc.next(time.Now())
 	if err != nil {

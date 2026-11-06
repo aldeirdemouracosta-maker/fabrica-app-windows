@@ -7,15 +7,16 @@ import (
 	"fabrica/internal/tasks"
 )
 
-// withContext junta ao pedido a conversa recente e as últimas tarefas, para que
-// pedidos curtos como "faça uma por uma" ou "agora o outro" façam sentido.
-func (e *Engine) withContext(text string) string {
+// withContext junta ao pedido a conversa recente e as últimas tarefas DA MESMA
+// CONVERSA, para que pedidos curtos como "faça uma por uma" ou "agora o outro"
+// façam sentido sem misturar o que foi pedido numa conversa diferente.
+func (e *Engine) withContext(conv, text string) string {
 	var lines []string
 	e.mu.Lock()
-	log := append([]string(nil), e.history...)
+	log := append([]string(nil), e.history[conv]...)
 	e.mu.Unlock()
 	lines = append(lines, log...)
-	recent := e.recentTasks()
+	recent := e.recentTasks(conv)
 	if len(lines) == 0 && len(recent) == 0 {
 		return text
 	}
@@ -31,9 +32,9 @@ func (e *Engine) withContext(text string) string {
 	return sb.String()
 }
 
-// recentTasks resume as últimas 4 tarefas encerradas do projeto (mais antiga primeiro).
-func (e *Engine) recentTasks() []string {
-	list := e.Tasks.List(e.Project()) // mais novas primeiro
+// recentTasks resume as últimas 4 tarefas encerradas dessa conversa (mais antiga primeiro).
+func (e *Engine) recentTasks(conv string) []string {
+	list := e.Tasks.ListConv(e.Project(), conv, e.Conv.Default(e.Project())) // mais novas primeiro
 	var recent []string
 	for i := 0; i < len(list) && len(recent) < 4; i++ {
 		t := list[i]
@@ -52,14 +53,15 @@ func (e *Engine) recentTasks() []string {
 	return recent
 }
 
-// remember guarda uma linha da conversa (as últimas 10).
-func (e *Engine) remember(who, text string) {
+// remember guarda uma linha da conversa (as últimas 10 dela).
+func (e *Engine) remember(conv, who, text string) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	e.history = append(e.history, who+": "+clipStr(strings.TrimSpace(text), 600))
-	if len(e.history) > 10 {
-		e.history = e.history[len(e.history)-10:]
+	h := append(e.history[conv], who+": "+clipStr(strings.TrimSpace(text), 600))
+	if len(h) > 10 {
+		h = h[len(h)-10:]
 	}
+	e.history[conv] = h
 }
 
 func clipStr(s string, n int) string {

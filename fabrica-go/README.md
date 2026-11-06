@@ -43,6 +43,12 @@ funcionam: a tarefa recebe a conversa recente e o resultado das últimas tarefas
 modelo repetir uma ação, o Fábrica avisa e ele muda de estratégia; se mesmo assim travar
 ou bater no limite de passos, o cartão diz o que foi feito até ali.
 
+**Conversas (botão "Conversa N" no topo):** um projeto pode ter várias conversas,
+cada uma com seu próprio histórico e suas próprias tarefas na tela — para separar "esse
+recurso" de "aquele outro" sem misturar o contexto que vai para a IA. Clique para trocar,
+**+ Nova conversa** para criar, ✎ para renomear e ✕ para apagar (nunca a última; as
+tarefas dela são apagadas, os arquivos do projeto não).
+
 **Arquivos (botão no topo):** painel lateral com a árvore do projeto. Clique num
 arquivo para ver o conteúdo; se ele tiver mudança pendente ou recém-aplicada, mostra
 o diff colorido em vez do conteúdo inteiro.
@@ -213,6 +219,7 @@ O GitHub Actions (`fabrica-go.yml`) roda os testes, o robô da tela e publica `F
 | `internal/agents` | Agentes de terminal (Claude Code, Codex, Gemini CLI…) como motor das tarefas |
 | `internal/snapshot` | Foto dos arquivos antes/depois de um agente externo |
 | `internal/skills` | Skills, plugins, assistentes e /comandos (formato do Claude Code) |
+| `internal/convo` | Conversas de um projeto (histórico e tarefas separados) |
 | `internal/schedule` | Agendamentos (cron, intervalo, uma vez) |
 | `internal/engine` | Junta tudo; usado pela janela e pelo terminal |
 

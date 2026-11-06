@@ -123,6 +123,7 @@ const ok = (msg) => console.log(`✓ ${++n}. ${msg}`);
   await shot("assistente");
   await page.locator("#whomenu [data-assistant=programador]").click();
   await page.locator("#whoname", { hasText: "Programador" }).waitFor();
+
   // Painel de arquivos: lista, abre um arquivo e mostra o diff pendente
   await page.click("#filesbtn");
   await page.locator("#filetree .ftrow", { hasText: "calc.go" }).waitFor();
@@ -180,6 +181,7 @@ const ok = (msg) => console.log(`✓ ${++n}. ${msg}`);
   await shot("aplicada");
   ok("pedido vira tarefa aplicada (arquivo mudou)");
 
+
   // Ver arquivo
   await card(goal).locator("button.file", { hasText: "calc.go" }).click();
   await page.locator("#viewertext", { hasText: "// Add soma" }).waitFor();
@@ -211,6 +213,28 @@ const ok = (msg) => console.log(`✓ ${++n}. ${msg}`);
   await page.locator("#skillres", { hasText: "Removido" }).waitFor();
   await page.click("[data-close=settings]");
   ok("/minha-skill vira tarefa; ✕ remove a skill instalada");
+
+  // Conversas: criar, trocar isola as tarefas (na tela e no servidor), renomear e apagar
+  await page.click("#convbtn");
+  await page.locator("#convlist .convrow", { hasText: "Conversa 1" }).waitFor();
+  await page.click("#newconv");
+  await page.locator("#convbtn", { hasText: "Conversa 2" }).waitFor();
+  if ((await card(goal).count()) !== 0) throw new Error("a conversa nova não deveria mostrar a tarefa da conversa 1 na tela");
+  await page.click("#tasksbtn");
+  if ((await page.locator("#tasklist .task", { hasText: goal }).count()) !== 0) throw new Error("a conversa nova viu a tarefa de outra conversa na gaveta");
+  await page.click("[data-close=drawer]");
+  await send("roda os testes");
+  await page.locator(".msg.notice", { hasText: "Testes: ✓" }).waitFor({ timeout: 60000 });
+  await page.click("#convbtn");
+  await page.locator("#convlist .convrow", { hasText: "Conversa 2" }).locator("button", { hasText: "✎" }).click();
+  // o rename fecha e reabre o menu sozinho (para atualizar a lista); espera reabrir
+  await page.locator("#convmenu:not([hidden]) .convrow.current button", { hasText: "✕" }).waitFor();
+  await page.locator("#convlist .convrow.current button", { hasText: "✕" }).click();
+  await page.locator("#convbtn", { hasText: "Conversa 1" }).waitFor();
+  await page.click("#tasksbtn");
+  await page.locator("#tasklist .task", { hasText: goal }).waitFor();
+  await page.click("[data-close=drawer]");
+  ok("Conversas: criar, trocar isola as tarefas, renomear e apagar volta para a anterior");
 
   // Comando com aprovação
   const inst = "instale as dependências do projeto";

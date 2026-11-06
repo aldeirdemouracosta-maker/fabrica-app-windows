@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"fabrica/internal/config"
+	"fabrica/internal/convo"
 	"fabrica/internal/engine"
 	"fabrica/internal/gates"
 	"fabrica/internal/schedule"
@@ -36,8 +37,40 @@ func errText(err error) string {
 	return err.Error()
 }
 
+// State: status, config e as tarefas da CONVERSA ATIVA (não todas as do projeto).
 func (a *API) State() State {
-	return State{Status: a.E.Status(), Tasks: a.E.Tasks.List(a.E.Project()), Config: a.E.Config()}
+	proj := a.E.Project()
+	conv := a.E.ActiveConv()
+	return State{Status: a.E.Status(), Tasks: a.E.Tasks.ListConv(proj, conv, a.E.Conv.Default(proj)), Config: a.E.Config()}
+}
+
+// Conversations: as conversas do projeto aberto, mais recente primeiro.
+func (a *API) Conversations() []convo.Conversation { return a.E.Conv.List(a.E.Project()) }
+
+// NewConversation cria uma conversa nova (title vazio = "Conversa N") e a torna ativa.
+func (a *API) NewConversation(title string) map[string]any {
+	if a.E.Project() == "" {
+		return map[string]any{"error": "abra um projeto primeiro"}
+	}
+	c := a.E.Conv.Create(a.E.Project(), title)
+	return map[string]any{"conversation": c}
+}
+
+// SwitchConversation troca a conversa ativa do projeto aberto.
+func (a *API) SwitchConversation(id string) string {
+	return errText(a.E.Conv.Switch(a.E.Project(), id))
+}
+
+func (a *API) RenameConversation(id, title string) string { return errText(a.E.Conv.Rename(id, title)) }
+
+// DeleteConversation apaga uma conversa e as tarefas dela; devolve a que ficou ativa.
+func (a *API) DeleteConversation(id string) map[string]any {
+	next, err := a.E.Conv.Delete(a.E.Project(), id)
+	if err != nil {
+		return map[string]any{"error": err.Error()}
+	}
+	a.E.Tasks.DeleteConv(a.E.Project(), id, a.E.Conv.Default(a.E.Project()))
+	return map[string]any{"conversation": next}
 }
 
 // Send devolve o tipo do pedido e um erro em texto ("" = ok).
@@ -185,7 +218,7 @@ func (a *API) AddSchedule(text, kind, cron string, minutes int, atRFC3339 string
 		}
 		at = t
 	}
-	_, err := a.E.Sched.Add(a.E.Project(), text, schedule.Kind(kind), cron, minutes, at)
+	_, err := a.E.Sched.Add(a.E.Project(), a.E.ActiveConv(), text, schedule.Kind(kind), cron, minutes, at)
 	return map[string]string{"error": errText(err)}
 }
 

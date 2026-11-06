@@ -11,6 +11,7 @@
   <button id="project" class="project" title="Projetos">
     <span class="dot" id="aidot"></span><span id="projname">Abrir projeto…</span>
   </button>
+  <button id="convbtn" class="ghost small" title="Conversas deste projeto" hidden>Conversa 1</button>
   <span id="working" class="working" hidden>trabalhando…</span>
   <div class="spacer"></div>
   <button id="filesbtn" class="ghost" title="Arquivos do projeto" hidden>Arquivos</button>
@@ -26,6 +27,13 @@
   <button id="openfolder" class="menu-item">Mostrar no Explorador</button>
   <button id="closeproj" class="menu-item">Fechar projeto</button>
   <p class="muted menu-note">✕ tira o projeto da lista e apaga as tarefas dele. Os arquivos no disco não são apagados.</p>
+</div>
+
+<div id="convmenu" class="menu" hidden>
+  <div class="menu-title">Conversas deste projeto</div>
+  <div id="convlist"></div>
+  <button id="newconv" class="menu-item">+ Nova conversa</button>
+  <p class="muted menu-note">Cada conversa tem seu próprio histórico e suas próprias tarefas na tela.</p>
 </div>
 
 <div id="warning" class="warning" hidden></div>

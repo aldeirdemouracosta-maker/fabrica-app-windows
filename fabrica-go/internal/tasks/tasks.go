@@ -50,6 +50,7 @@ type Task struct {
 	Steps      []Step    `json:"steps,omitempty"`
 	Engine     string    `json:"engine,omitempty"`    // agente externo que fez a tarefa ("" = Fábrica)
 	Assistant  string    `json:"assistant,omitempty"` // assistente usado
+	Conv       string    `json:"conv,omitempty"`      // conversa (projeto pode ter várias); vazio = a mais antiga
 	Created    time.Time `json:"created"`
 	Updated    time.Time `json:"updated"`
 }
@@ -91,12 +92,15 @@ func (s *Store) saveLocked() {
 	}
 }
 
-func (s *Store) Add(project, goal string, green bool) *Task {
+func (s *Store) Add(project, goal string, green bool) *Task { return s.AddConv(project, "", goal, green) }
+
+// AddConv cria a tarefa já associada a uma conversa do projeto.
+func (s *Store) AddConv(project, conv, goal string, green bool) *Task {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.seq++
 	now := time.Now()
-	t := &Task{ID: fmt.Sprintf("%d-%d", now.UnixNano(), s.seq), Project: project, Goal: goal,
+	t := &Task{ID: fmt.Sprintf("%d-%d", now.UnixNano(), s.seq), Project: project, Conv: conv, Goal: goal,
 		Green: green, Status: Queued, Created: now, Updated: now}
 	s.list = append(s.list, t)
 	s.saveLocked()
@@ -192,6 +196,66 @@ func (s *Store) List(project string) []Task {
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Created.After(out[j].Created) })
 	return out
+}
+
+// ListConv devolve só as tarefas de uma conversa do projeto, mais novas
+// primeiro. defaultConv é o id da conversa "mais antiga" do projeto: tarefas
+// de antes de existirem conversas (Conv == "") contam como dela.
+func (s *Store) ListConv(project, conv, defaultConv string) []Task {
+	all := s.List(project)
+	out := all[:0:0]
+	for _, t := range all {
+		c := t.Conv
+		if c == "" {
+			c = defaultConv
+		}
+		if c == conv {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+// ClearFinishedConv apaga as tarefas encerradas de uma conversa do projeto.
+func (s *Store) ClearFinishedConv(project, conv, defaultConv string) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	kept, n := s.list[:0], 0
+	for _, t := range s.list {
+		c := t.Conv
+		if c == "" {
+			c = defaultConv
+		}
+		if t.Project == project && c == conv && !t.Active() {
+			n++
+			continue
+		}
+		kept = append(kept, t)
+	}
+	s.list = kept
+	s.saveLocked()
+	return n
+}
+
+// DeleteConv apaga as tarefas de uma conversa específica (quando ela é apagada).
+func (s *Store) DeleteConv(project, conv, defaultConv string) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	kept, n := s.list[:0], 0
+	for _, t := range s.list {
+		c := t.Conv
+		if c == "" {
+			c = defaultConv
+		}
+		if t.Project == project && c == conv && t.Status != Running {
+			n++
+			continue
+		}
+		kept = append(kept, t)
+	}
+	s.list = kept
+	s.saveLocked()
+	return n
 }
 
 // NextQueued devolve a tarefa mais antiga na fila.

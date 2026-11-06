@@ -704,7 +704,7 @@ func skillsHas(e *Engine, name string) (string, bool) {
 
 func TestScheduledTaskFiresWhileProjectOpen(t *testing.T) {
 	e, _, _, _ := setup(t, []map[string]any{{"thought": "ok", "action": "finish", "summary": "feito"}})
-	if _, err := e.Sched.Add(e.Project(), "roda os testes", schedule.Interval, "", 1, time.Time{}); err != nil {
+	if _, err := e.Sched.Add(e.Project(), e.ActiveConv(), "roda os testes", schedule.Interval, "", 1, time.Time{}); err != nil {
 		t.Fatal(err)
 	}
 	for _, sc := range e.Sched.Due(time.Now().Add(2 * time.Minute)) {
@@ -718,7 +718,7 @@ func TestScheduledTaskFiresWhileProjectOpen(t *testing.T) {
 func TestScheduledTaskSkippedWhenProjectClosed(t *testing.T) {
 	e, _, _, _ := setup(t, nil)
 	proj := e.Project()
-	e.Sched.Add(proj, "roda os testes", schedule.Interval, "", 1, time.Time{})
+	e.Sched.Add(proj, e.ActiveConv(), "roda os testes", schedule.Interval, "", 1, time.Time{})
 	e.CloseProject()
 	for _, sc := range e.Sched.Due(time.Now().Add(2 * time.Minute)) {
 		e.runScheduled(sc)
@@ -746,4 +746,75 @@ func TestProjectFilesListsProjectTree(t *testing.T) {
 	if files, ok := e.ProjectFiles(); files != nil || ok {
 		t.Fatalf("sem projeto deveria vir vazio: %v %v", files, ok)
 	}
+}
+
+func TestConversationsIsolateTasksAndContext(t *testing.T) {
+	e, f, _, _ := setup(t, addSub)
+	// conversa 1 (a padrão): adiciona Sub
+	e.Send("adicione uma função Sub em calc.go")
+	waitTask(t, e, func(t tasks.Task) bool { return t.Status == tasks.Applied })
+
+	// cria e troca para a conversa 2
+	c2 := e.Conv.Create(e.Project(), "outra")
+	if err := e.Conv.Switch(e.Project(), c2.ID); err != nil {
+		t.Fatal(err)
+	}
+	f.mu.Lock()
+	f.actions = []map[string]any{{"thought": "ok", "action": "finish", "summary": "nada a ver com Sub"}}
+	f.prompts = nil
+	f.mu.Unlock()
+	e.Send("agora faça uma por uma") // pedido de continuação: NÃO deveria ver a tarefa da conv 1
+	waitTask(t, e, func(t tasks.Task) bool {
+		return t.Goal == "agora faça uma por uma" && t.Status != tasks.Queued && t.Status != tasks.Running
+	})
+	f.mu.Lock()
+	p := strings.Join(f.prompts, "\n")
+	f.mu.Unlock()
+	if strings.Contains(p, "Sub adicionada") {
+		t.Fatal("a conversa 2 não deveria ver o contexto da conversa 1")
+	}
+
+	// a tela só mostra as tarefas da conversa ativa (conv 2): 1 tarefa
+	if list := e.Tasks.ListConv(e.Project(), c2.ID, e.Conv.Default(e.Project())); len(list) != 1 {
+		t.Fatalf("conv 2 deveria ter 1 tarefa, tem %d", len(list))
+	}
+	// volta para a conversa 1: a tarefa do Sub continua lá
+	if err := e.Conv.Switch(e.Project(), e.Conv.Default(e.Project())); err != nil {
+		t.Fatal(err)
+	}
+	list1 := e.Tasks.ListConv(e.Project(), e.ActiveConv(), e.Conv.Default(e.Project()))
+	if len(list1) != 1 || !strings.Contains(list1[0].Goal, "Sub") {
+		t.Fatalf("conv 1 deveria ter só a tarefa do Sub: %+v", list1)
+	}
+}
+
+func TestDeleteConversationRemovesItsTasksOnly(t *testing.T) {
+	e, _, _, _ := setup(t, addSub)
+	e.Send("adicione uma função Sub em calc.go")
+	waitTask(t, e, func(t tasks.Task) bool { return t.Status == tasks.Applied })
+	first := e.ActiveConv()
+	c2 := e.Conv.Create(e.Project(), "outra")
+	// não dá para apagar a única conversa restante antes de criar outra tarefa nela;
+	// apagar c2 (sem tarefas) deve devolver a primeira como ativa
+	via := API_DeleteConversation(e, c2.ID)
+	if via["error"] != nil {
+		t.Fatalf("erro inesperado: %v", via)
+	}
+	if e.Conv.Ensure(e.Project()).ID != first {
+		t.Fatal("deveria voltar para a primeira conversa")
+	}
+	if list := e.Tasks.ListConv(e.Project(), first, e.Conv.Default(e.Project())); len(list) != 1 {
+		t.Fatal("a tarefa da primeira conversa não deveria ter sido tocada")
+	}
+}
+
+// API_DeleteConversation espelha o que internal/api.DeleteConversation faz,
+// sem importar o pacote api (que importaria engine, criando ciclo no teste).
+func API_DeleteConversation(e *Engine, id string) map[string]any {
+	next, err := e.Conv.Delete(e.Project(), id)
+	if err != nil {
+		return map[string]any{"error": err.Error()}
+	}
+	e.Tasks.DeleteConv(e.Project(), id, e.Conv.Default(e.Project()))
+	return map[string]any{"conversation": next, "error": nil}
 }
