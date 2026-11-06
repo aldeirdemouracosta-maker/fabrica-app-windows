@@ -67,6 +67,7 @@
       <button type="button" data-tab="auto">Autonomia</button>
       <button type="button" data-tab="skills">Skills e plugins</button>
       <button type="button" data-tab="ferr">Ferramentas</button>
+      <button type="button" data-tab="agenda">Agendamentos</button>
     </nav>
     <section class="tab" data-tab="ia">
     <label>Provedor <select name="provider"></select></label>
@@ -108,6 +109,25 @@
     </div>
     <div id="skillres" class="muted skillres"></div>
 
+    </section>
+    <section class="tab" data-tab="agenda" hidden>
+    <p class="muted">O Fábrica dispara o pedido sozinho — só enquanto este projeto está aberto na tela (é uma janela só; se o projeto estiver fechado na hora certa, ele espera você abrir de novo).</p>
+    <div id="schedlist" class="skilllist"></div>
+    <div class="row install">
+      <input id="schedtext" placeholder="o pedido, ex.: roda os testes">
+      <select id="schedkind">
+        <option value="interval">a cada… minutos</option>
+        <option value="cron">horário (cron)</option>
+        <option value="once">uma vez</option>
+      </select>
+    </div>
+    <div class="row">
+      <input id="schedminutes" type="number" min="1" value="60" placeholder="minutos">
+      <input id="schedcron" placeholder="0 9 * * * (todo dia às 9h)" hidden>
+      <input id="schedat" type="datetime-local" hidden>
+      <button type="button" id="schedadd" class="ghost small">Agendar</button>
+    </div>
+    <div id="schedres" class="muted skillres"></div>
     </section>
     <section class="tab" data-tab="ferr" hidden>
     <h3>Agentes de terminal</h3>

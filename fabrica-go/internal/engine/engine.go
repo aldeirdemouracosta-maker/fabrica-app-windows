@@ -25,6 +25,7 @@ import (
 	"fabrica/internal/intent"
 	"fabrica/internal/mcpx"
 	"fabrica/internal/repomap"
+	"fabrica/internal/schedule"
 	"fabrica/internal/tasks"
 	"fabrica/internal/uitest"
 	"fabrica/internal/workspace"
@@ -53,28 +54,61 @@ type Engine struct {
 	Tasks   *tasks.Store
 	cps     *checkpoint.Store
 	MCP     *mcpx.Manager
+	Sched   *schedule.Store
 
-	mu      sync.Mutex
-	cfg     config.Config
-	ws      *workspace.Workspace
-	client  *ai.Client
-	cancel  context.CancelFunc
-	working bool
-	chatLog []ai.Message
-	history []string // conversa recente (pedidos e respostas), para dar contexto às tarefas
-	wake    chan struct{}
+	mu        sync.Mutex
+	cfg       config.Config
+	ws        *workspace.Workspace
+	client    *ai.Client
+	cancel    context.CancelFunc
+	working   bool
+	chatLog   []ai.Message
+	history   []string // conversa recente (pedidos e respostas), para dar contexto às tarefas
+	wake      chan struct{}
+	stop      chan struct{}
+	closeOnce sync.Once
 }
 
 func New(dataDir string, ui UI) *Engine {
 	st := config.NewStore(dataDir)
 	e := &Engine{ui: ui, store: st, dataDir: dataDir, cfg: st.Load(),
 		Tasks: tasks.Open(dataDir), cps: checkpoint.NewStore(dataDir),
-		MCP: mcpx.NewManager(), wake: make(chan struct{}, 1)}
+		MCP: mcpx.NewManager(), Sched: schedule.Open(dataDir), wake: make(chan struct{}, 1), stop: make(chan struct{})}
 	e.MCP.WorkDir = filepath.Join(dataDir, "mcp")
 	e.client = e.newClient()
 	go e.worker()
+	go e.scheduler()
 	go e.MCP.Connect(context.Background(), e.mcpServers(e.cfg))
 	return e
+}
+
+// scheduler confere a cada minuto se algum agendamento venceu e manda o pedido
+// como se você tivesse digitado (do projeto dele, mesmo que outro esteja aberto).
+func (e *Engine) scheduler() {
+	t := time.NewTicker(time.Minute)
+	defer t.Stop()
+	for {
+		select {
+		case <-e.stop:
+			return
+		case now := <-t.C:
+			for _, sc := range e.Sched.Due(now) {
+				e.runScheduled(sc)
+			}
+		}
+	}
+}
+
+// runScheduled dispara um agendamento vencido. O Fábrica é uma janela só, por
+// isso um agendamento só roda enquanto o projeto dele está aberto na tela —
+// como alguém digitando o pedido na hora certa. Agendamentos de projetos
+// fechados ficam esperando e disparam na próxima vez que o projeto for aberto
+// e o relógio bater de novo (nada é perdido, só adiado).
+func (e *Engine) runScheduled(sc schedule.Schedule) {
+	if e.Project() != sc.Project {
+		return
+	}
+	e.AddTaskFor(sc.Project, "⏰ "+sc.Text, e.Config().GreenMode, e.withContext(sc.Text))
 }
 
 func (e *Engine) newClient() *ai.Client {
@@ -430,7 +464,13 @@ func (e *Engine) chatSystem() string {
 
 // AddTask coloca um objetivo na fila (title é o que aparece na lista).
 func (e *Engine) AddTask(title string, green bool, goal string) tasks.Task {
-	t := e.Tasks.Add(e.Project(), title, green)
+	return e.AddTaskFor(e.Project(), title, green, goal)
+}
+
+// AddTaskFor coloca um objetivo na fila de um projeto específico (usado pelos
+// agendamentos, que podem disparar com outro projeto aberto na tela).
+func (e *Engine) AddTaskFor(project, title string, green bool, goal string) tasks.Task {
+	t := e.Tasks.Add(project, title, green)
 	cfg := e.Config()
 	e.Tasks.Update(t.ID, func(x *tasks.Task) {
 		if goal != title {
@@ -452,8 +492,21 @@ func (e *Engine) kick() {
 }
 
 func (e *Engine) worker() {
-	for range e.wake {
+	for {
+		select {
+		case <-e.stop:
+			return
+		case _, ok := <-e.wake:
+			if !ok {
+				return
+			}
+		}
 		for {
+			select {
+			case <-e.stop:
+				return
+			default:
+			}
 			project := e.Project()
 			t, ok := e.Tasks.NextQueued()
 			if !ok || project == "" {
@@ -809,4 +862,8 @@ func (e *Engine) RunGates() []gates.Result {
 	return rs
 }
 
-func (e *Engine) Close() { e.Cancel(); e.MCP.CloseAll() }
+func (e *Engine) Close() {
+	e.closeOnce.Do(func() { close(e.stop) })
+	e.Cancel()
+	e.MCP.CloseAll()
+}

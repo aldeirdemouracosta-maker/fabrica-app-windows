@@ -124,6 +124,14 @@ instruções de uma skill quando ela combina com o pedido; você também pode ch
   programas só é instalado com a sua permissão.
 - **Comandos soltos:** `.claude/commands/*.md` no projeto ou `%APPDATA%\Fabrica\comandos\`.
 
+### Agendamentos
+
+Ajustes → **Agendamentos** → escreva o pedido, escolha **a cada N minutos**, **cron**
+(`0 9 * * *` = todo dia às 9h) ou **uma vez** numa data, e clique em **Agendar**. O Fábrica
+dispara o pedido sozinho, como se você tivesse digitado — mas só enquanto **este projeto
+está aberto na tela** (é uma janela só; se o projeto estiver fechado na hora certa, o
+agendamento espera você abrir de novo e o relógio bater outra vez — nada se perde).
+
 ### Robô de tela (Playwright)
 
 Deixa a IA testar seu site ou app web como uma pessoa: abre o navegador, clica nos
@@ -201,6 +209,7 @@ O GitHub Actions (`fabrica-go.yml`) roda os testes, o robô da tela e publica `F
 | `internal/agents` | Agentes de terminal (Claude Code, Codex, Gemini CLI…) como motor das tarefas |
 | `internal/snapshot` | Foto dos arquivos antes/depois de um agente externo |
 | `internal/skills` | Skills, plugins, assistentes e /comandos (formato do Claude Code) |
+| `internal/schedule` | Agendamentos (cron, intervalo, uma vez) |
 | `internal/engine` | Junta tudo; usado pela janela e pelo terminal |
 
 Ainda não feito nesta versão (estava no Fábrica Python): editor de código embutido,

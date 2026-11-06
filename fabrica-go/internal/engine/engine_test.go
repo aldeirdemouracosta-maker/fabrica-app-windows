@@ -17,6 +17,7 @@ import (
 
 	"fabrica/internal/agent"
 	"fabrica/internal/config"
+	"fabrica/internal/schedule"
 	"fabrica/internal/tasks"
 )
 
@@ -699,4 +700,31 @@ func skillsHas(e *Engine, name string) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+func TestScheduledTaskFiresWhileProjectOpen(t *testing.T) {
+	e, _, _, _ := setup(t, []map[string]any{{"thought": "ok", "action": "finish", "summary": "feito"}})
+	if _, err := e.Sched.Add(e.Project(), "roda os testes", schedule.Interval, "", 1, time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	for _, sc := range e.Sched.Due(time.Now().Add(2 * time.Minute)) {
+		e.runScheduled(sc)
+	}
+	waitTask(t, e, func(t tasks.Task) bool {
+		return strings.HasPrefix(t.Goal, "⏰") && t.Status != tasks.Queued && t.Status != tasks.Running
+	})
+}
+
+func TestScheduledTaskSkippedWhenProjectClosed(t *testing.T) {
+	e, _, _, _ := setup(t, nil)
+	proj := e.Project()
+	e.Sched.Add(proj, "roda os testes", schedule.Interval, "", 1, time.Time{})
+	e.CloseProject()
+	for _, sc := range e.Sched.Due(time.Now().Add(2 * time.Minute)) {
+		e.runScheduled(sc)
+	}
+	time.Sleep(200 * time.Millisecond)
+	if len(e.Tasks.List(proj)) != 0 {
+		t.Fatal("não deveria disparar com o projeto fechado")
+	}
 }

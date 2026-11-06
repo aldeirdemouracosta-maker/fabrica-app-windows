@@ -6,10 +6,12 @@ import (
 	"os/exec"
 	"runtime"
 	"strings"
+	"time"
 
 	"fabrica/internal/config"
 	"fabrica/internal/engine"
 	"fabrica/internal/gates"
+	"fabrica/internal/schedule"
 	"fabrica/internal/tasks"
 )
 
@@ -157,6 +159,33 @@ func (a *API) PickZipPath() string {
 		return ""
 	}
 	return a.PickZip()
+}
+
+// Schedules: os agendamentos do projeto aberto.
+func (a *API) Schedules() []schedule.Schedule { return a.E.Sched.List(a.E.Project()) }
+
+// AddSchedule cria um agendamento no projeto aberto.
+//
+//	kind: "cron" (campo cron de 5 posições), "interval" (minutes) ou "once" (atRFC3339).
+func (a *API) AddSchedule(text, kind, cron string, minutes int, atRFC3339 string) map[string]string {
+	if a.E.Project() == "" {
+		return map[string]string{"error": "abra um projeto primeiro"}
+	}
+	var at time.Time
+	if kind == string(schedule.Once) {
+		t, err := time.Parse(time.RFC3339, atRFC3339)
+		if err != nil {
+			return map[string]string{"error": "data inválida"}
+		}
+		at = t
+	}
+	_, err := a.E.Sched.Add(a.E.Project(), text, schedule.Kind(kind), cron, minutes, at)
+	return map[string]string{"error": errText(err)}
+}
+
+func (a *API) RemoveSchedule(id string) string { return errText(a.E.Sched.Remove(id)) }
+func (a *API) SetScheduleEnabled(id string, on bool) string {
+	return errText(a.E.Sched.SetEnabled(id, on))
 }
 
 // Providers: a lista de provedores de IA para os Ajustes.

@@ -123,6 +123,20 @@ const ok = (msg) => console.log(`✓ ${++n}. ${msg}`);
   await shot("assistente");
   await page.locator("#whomenu [data-assistant=programador]").click();
   await page.locator("#whoname", { hasText: "Programador" }).waitFor();
+  // Agendamentos: criar com intervalo, listar e remover
+  await page.click("#settingsbtn");
+  await page.click("[data-tab=agenda]");
+  await page.fill("#schedtext", "roda os testes");
+  await page.selectOption("#schedkind", "interval");
+  await page.fill("#schedminutes", "45");
+  await page.click("#schedadd");
+  await page.locator("#schedlist .skill", { hasText: "roda os testes" }).waitFor();
+  await page.locator("#schedlist .skill", { hasText: "a cada 45 minuto(s)" }).waitFor();
+  await page.locator("#schedlist .skill").locator("button").click();
+  await page.locator("#schedlist", { hasText: "Nenhum agendamento" }).waitFor();
+  await page.click("[data-close=settings]");
+  ok("Agendamentos: criar com intervalo, listar e remover");
+
   await page.fill("#input", "/revis");
   await page.dispatchEvent("#input", "input");
   await page.locator("#slashmenu .menu-item", { hasText: "/revisar-codigo" }).waitFor();

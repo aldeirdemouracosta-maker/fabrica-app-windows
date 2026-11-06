@@ -429,7 +429,52 @@ async function openSettings() {
   });
   $("#checkres").textContent = "";
   loadAgents();
+  loadSchedules();
   $("#settings").hidden = false;
+}
+
+// ---------- agendamentos ----------
+
+function fmtSchedule(s) {
+  if (s.kind === "interval") return `a cada ${s.minutes} minuto(s)`;
+  if (s.kind === "cron") return `cron: ${s.cron}`;
+  return `uma vez em ${new Date(s.at).toLocaleString()}`;
+}
+
+async function loadSchedules() {
+  const list = await api().Schedules();
+  const box = $("#schedlist");
+  box.textContent = "";
+  for (const s of list || []) {
+    const d = el("div", "skill");
+    const cb = el("input"); cb.type = "checkbox"; cb.checked = s.enabled;
+    cb.onchange = async () => { await api().SetScheduleEnabled(s.id, cb.checked); loadSchedules(); };
+    const info = el("div", "info");
+    const next = s.enabled && s.next_run ? ` · próxima: ${new Date(s.next_run).toLocaleString()}` : " · desligado";
+    info.append(el("b", "", s.text), el("span", "src", fmtSchedule(s)), el("span", "desc", next));
+    d.append(cb, info, button("✕", "ghost small", async () => { await api().RemoveSchedule(s.id); loadSchedules(); }));
+    box.append(d);
+  }
+  if (!box.childElementCount) box.append(el("div", "muted", "Nenhum agendamento neste projeto."));
+}
+
+function schedKindChanged() {
+  const k = $("#schedkind").value;
+  $("#schedminutes").hidden = k !== "interval";
+  $("#schedcron").hidden = k !== "cron";
+  $("#schedat").hidden = k !== "once";
+}
+
+async function addSchedule() {
+  const text = $("#schedtext").value.trim();
+  if (!text) return;
+  const k = $("#schedkind").value;
+  const minutes = parseInt($("#schedminutes").value, 10) || 0;
+  const cron = $("#schedcron").value.trim();
+  const at = $("#schedat").value ? new Date($("#schedat").value).toISOString() : "";
+  const r = await api().AddSchedule(text, k, cron, minutes, at);
+  $("#schedres").textContent = r.error ? "✖ " + r.error : "✓ agendado";
+  if (!r.error) { $("#schedtext").value = ""; loadSchedules(); }
 }
 
 function showTab(name) {
@@ -512,6 +557,8 @@ function bind() {
   $("#settingsbtn").onclick = openSettings;
   for (const b of document.querySelectorAll(".tabs button")) b.onclick = () => showTab(b.dataset.tab);
   $("#who").onclick = toggleWho;
+  $("#schedkind").onchange = schedKindChanged;
+  $("#schedadd").onclick = addSchedule;
   input.addEventListener("input", slashMenu);
   input.addEventListener("keydown", slashKeys, true);
   document.addEventListener("click", (e) => {

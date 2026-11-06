@@ -134,3 +134,5 @@ pre { background: #070c10; border: 1px solid var(--line); border-radius: 8px; pa
 .tabs button.on { color: var(--text); border-bottom-color: var(--accent); }
 section.tab { padding-top: 8px; }
 @media (max-width: 560px) { #whoname { display: none; } }
+.row input[type=datetime-local], .row select { background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; font: inherit; font-size: 12px; }
+.row input[type=number] { width: 90px; }
