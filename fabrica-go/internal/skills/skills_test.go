@@ -113,10 +113,22 @@ func TestInstallFromGitHub(t *testing.T) {
 	}
 	data := t.TempDir()
 	res, err := Install("https://github.com/anthropics/skills", data)
-	if err != nil || len(res.Skills) < 3 {
-		t.Fatalf("%+v %v", res, err)
+	if err != nil {
+		t.Fatal(err)
 	}
-	t.Logf("%d skills: %v", len(res.Skills), res.Skills)
+	// o repositório pode trazer skills soltas (res.Skills) ou dentro de plugins
+	// (res.Plugins, cada um com as suas em skills/) — a estrutura de lá já
+	// mudou antes (de skills soltas para dentro de plugins); o que importa é
+	// que, de um jeito ou de outro, sobra pelo menos uma skill usável depois
+	// de instalado — não um número exato, que upstream pode mudar de novo.
+	total := len(res.Skills)
+	for _, p := range Plugins(data, nil) {
+		total += p.Skills
+	}
+	if total == 0 {
+		t.Fatalf("instalou mas não sobrou nenhuma skill usável: %+v", res)
+	}
+	t.Logf("%d skill(s) soltas, %d plugin(s), %d skill(s) ao todo", len(res.Skills), len(res.Plugins), total)
 }
 
 func TestSharedSkillsDirAndSymlinkedSkillBothWork(t *testing.T) {

@@ -17,7 +17,11 @@ jobs:
         with: { go-version-file: fabrica-go/go.mod, cache-dependency-path: fabrica-go/go.sum }
       - run: go vet ./internal/... ./cmd/...
       - run: go test ./internal/... -count=1
+      # Baixa de verdade um repositório externo (anthropics/skills), fora do
+      # nosso controle — se ele mudar de estrutura ou o GitHub estiver fora do
+      # ar, isso não pode travar o CI do Fábrica; só avisa.
       - name: Instalar skills de verdade do GitHub (anthropics/skills)
+        continue-on-error: true
         run: FABRICA_NET=1 go test ./internal/skills -run TestInstallFromGitHub -count=1 -v
 
   # Robô (Playwright) que abre a tela real no navegador e clica em todos os botões,
