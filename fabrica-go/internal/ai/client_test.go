@@ -28,3 +28,11 @@ func TestPickModelCloud(t *testing.T) {
 		t.Fatal("isAnthropic")
 	}
 }
+
+func TestPickModelRecognizesChineseLocalCoders(t *testing.T) {
+	for _, id := range []string{"glm-4.7-flash", "glm-4.6", "kimi-k2", "minimax-m2", "hermes-3-llama"} {
+		if got := PickModel([]string{"llava-vision", id}); got != id {
+			t.Fatalf("PickModel com %q escolheu %q", id, got)
+		}
+	}
+}

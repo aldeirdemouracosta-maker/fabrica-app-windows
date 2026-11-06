@@ -280,7 +280,7 @@ func PickModel(ids []string) string {
 		l := strings.ToLower(id)
 		score := -i // empate: o primeiro da lista
 		for _, w := range []string{"coder", "code", "devstral", "qwen", "instruct", "deepseek", "gpt", "llama",
-			"claude", "sonnet", "gemini", "grok", "mistral", "codestral"} {
+			"claude", "sonnet", "gemini", "grok", "mistral", "codestral", "glm", "kimi", "minimax", "yi-", "hermes"} {
 			if strings.Contains(l, w) {
 				score += 100
 			}
