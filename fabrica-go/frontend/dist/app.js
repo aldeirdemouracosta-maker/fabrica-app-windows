@@ -522,6 +522,7 @@ async function openSettings() {
   f.level.value = c.level;
   f.green_mode.checked = c.green_mode; f.auto_fix_gates.checked = c.auto_fix_gates;
   f.on_open_init.checked = c.on_open_init; f.max_steps.value = c.max_steps;
+  f.max_parallel.value = c.max_parallel || 1;
   f.auto_commit.checked = c.auto_commit;
   f.native_tools.checked = !c.no_native_tools;
   const r = reva(c);
@@ -620,6 +621,7 @@ async function saveSettings(ev) {
   c.base_url = f.base_url.value.trim(); c.model = f.model.value || "auto";
   c.level = f.level.value; c.green_mode = f.green_mode.checked; c.auto_fix_gates = f.auto_fix_gates.checked;
   c.on_open_init = f.on_open_init.checked; c.max_steps = parseInt(f.max_steps.value, 10) || 25;
+  c.max_parallel = parseInt(f.max_parallel.value, 10) || 1;
   c.auto_commit = f.auto_commit.checked;
   c.no_native_tools = !f.native_tools.checked;
   c.allowed_dirs = config.allowed_dirs;

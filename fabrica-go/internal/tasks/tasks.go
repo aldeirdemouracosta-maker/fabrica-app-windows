@@ -92,7 +92,9 @@ func (s *Store) saveLocked() {
 	}
 }
 
-func (s *Store) Add(project, goal string, green bool) *Task { return s.AddConv(project, "", goal, green) }
+func (s *Store) Add(project, goal string, green bool) *Task {
+	return s.AddConv(project, "", goal, green)
+}
 
 // AddConv cria a tarefa já associada a uma conversa do projeto.
 func (s *Store) AddConv(project, conv, goal string, green bool) *Task {
@@ -266,6 +268,24 @@ func (s *Store) NextQueued() (Task, bool) {
 		if t.Status == Queued {
 			return *t, true
 		}
+	}
+	return Task{}, false
+}
+
+// ClaimNext pega a tarefa mais antiga na fila que combine com pred (pred pode
+// ser nil, pegando a primeira) e já marca como "trabalhando" antes de devolver
+// — tudo sob o mesmo lock, para duas goroutines nunca pegarem a mesma tarefa.
+func (s *Store) ClaimNext(pred func(Task) bool) (Task, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, t := range s.list {
+		if t.Status != Queued || (pred != nil && !pred(*t)) {
+			continue
+		}
+		t.Status = Running
+		t.Updated = time.Now()
+		s.saveLocked()
+		return *t, true
 	}
 	return Task{}, false
 }

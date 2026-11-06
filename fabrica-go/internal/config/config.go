@@ -44,6 +44,11 @@ type Config struct {
 	// disponível; se o servidor não aceitar, o Fábrica já cai sozinho para o JSON
 	// de sempre — isto aqui é só para quem preferir não tentar).
 	NoNativeTools bool `json:"no_native_tools,omitempty"`
+	// MaxParallel: quantas tarefas o agente embutido pode rodar ao mesmo tempo,
+	// cada uma no seu próprio "git worktree" (cópia isolada do projeto) — só
+	// funciona em projetos com git; sem git, o Fábrica sempre roda uma por vez,
+	// não importa o valor aqui. 0/1 = o de sempre (uma por vez).
+	MaxParallel int `json:"max_parallel,omitempty"`
 
 	// Pastas fora do projeto que você já permitiu (caminho absoluto).
 	AllowedDirs []string `json:"allowed_dirs"`
@@ -207,6 +212,12 @@ func Normalize(c Config) Config {
 	c.ContextSize = clamp(c.ContextSize, 2048, 262144, d.ContextSize)
 	c.MaxTokens = clamp(c.MaxTokens, 256, 32768, d.MaxTokens)
 	c.TimeoutSec = clamp(c.TimeoutSec, 10, 3600, d.TimeoutSec)
+	switch {
+	case c.MaxParallel < 1:
+		c.MaxParallel = 1
+	case c.MaxParallel > 6: // mais que isso sobrecarrega um servidor de IA local
+		c.MaxParallel = 6
+	}
 	// configurações antigas não têm o robô de tela: acrescenta (desligado)
 	hasNav := false
 	for _, s := range c.MCP {

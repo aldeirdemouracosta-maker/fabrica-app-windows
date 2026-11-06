@@ -113,6 +113,9 @@
     <label class="check"><input type="checkbox" name="on_open_init"> Ao abrir um projeto novo, escrever o AGENTS.md</label>
     <label class="check"><input type="checkbox" name="auto_commit"> Commit no git a cada mudança aplicada (projetos com git)</label>
     <label>Limite de passos por tarefa <input name="max_steps" type="number" min="5" max="60"></label>
+    <label>Tarefas ao mesmo tempo <input name="max_parallel" type="number" min="1" max="6"></label>
+    <p class="muted">Mais de uma só funciona em projetos com git: cada tarefa extra roda numa cópia isolada
+      (git worktree) e é remontada no projeto ao terminar. Sem git, é sempre uma de cada vez, não importa o número aqui.</p>
 
     <h3>Pastas fora do projeto</h3>
     <p class="muted">A IA pergunta uma vez antes de usar outra pasta. Permitidas:</p>

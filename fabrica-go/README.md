@@ -145,6 +145,21 @@ dispara o pedido sozinho, como se você tivesse digitado — mas só enquanto **
 está aberto na tela** (é uma janela só; se o projeto estiver fechado na hora certa, o
 agendamento espera você abrir de novo e o relógio bater outra vez — nada se perde).
 
+### Tarefas em paralelo (projetos com git)
+
+Ajustes → Autonomia → **Tarefas ao mesmo tempo** (padrão: 1, o de sempre). Com mais de 1
+e o projeto usando git, cada tarefa extra roda numa cópia isolada do projeto (um
+[git worktree](https://git-scm.com/docs/git-worktree) — inclui o que ainda não foi
+commitado), não na pasta real: assim duas tarefas podem trabalhar ao mesmo tempo sem
+uma atrapalhar a outra enquanto editam. No fim, as mudanças são remontadas na pasta real,
+testadas e aplicadas como sempre. Sem git, é sempre uma de cada vez, não importa o número
+aqui — não tem como isolar com segurança.
+
+Duas tarefas que mudam o **mesmo arquivo** ao mesmo tempo não são mescladas: quem aplicar
+por último sobrescreve a mudança da outra nesse arquivo (revise antes de aplicar se pedir
+duas coisas parecidas em paralelo). Para parar uma tarefa específica, hoje o botão
+**Parar** cancela todas as do projeto aberto na tela de uma vez.
+
 ### Robô de tela (Playwright)
 
 Deixa a IA testar seu site ou app web como uma pessoa: abre o navegador, clica nos
@@ -233,6 +248,7 @@ O GitHub Actions (`fabrica-go.yml`) roda os testes, o robô da tela e publica `F
 | `internal/ai` | Cliente OpenAI-compatível: tool calling nativo (com fallback), JSON schema, streaming |
 | `internal/convo` | Conversas de um projeto (histórico e tarefas separados) |
 | `internal/schedule` | Agendamentos (cron, intervalo, uma vez) |
+| `internal/gitx` | Git: commit/revert automático e worktree isolado para tarefas em paralelo |
 | `internal/engine` | Junta tudo; usado pela janela e pelo terminal |
 
 Ainda não feito nesta versão (estava no Fábrica Python): editor de código embutido,

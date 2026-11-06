@@ -62,13 +62,15 @@ type Engine struct {
 	cfg       config.Config
 	ws        *workspace.Workspace
 	client    *ai.Client
-	cancel    context.CancelFunc
-	working   bool
+	cancels   map[string]runningTask // por tarefa — permite mais de uma rodando ao mesmo tempo (worktrees)
 	chatLog   map[string][]ai.Message // por conversa
 	history   map[string][]string     // por conversa: pedidos e respostas recentes, para dar contexto às tarefas
 	wake      chan struct{}
 	stop      chan struct{}
 	closeOnce sync.Once
+
+	parallelSem chan struct{}  // limita quantas tarefas em worktree rodam ao mesmo tempo
+	parallelWG  sync.WaitGroup // para Close() esperar as tarefas em worktree terminarem
 }
 
 func New(dataDir string, ui UI) *Engine {
@@ -76,7 +78,8 @@ func New(dataDir string, ui UI) *Engine {
 	e := &Engine{ui: ui, store: st, dataDir: dataDir, cfg: st.Load(),
 		Tasks: tasks.Open(dataDir), cps: checkpoint.NewStore(dataDir),
 		MCP: mcpx.NewManager(), Sched: schedule.Open(dataDir), Conv: convo.Open(dataDir),
-		chatLog: map[string][]ai.Message{}, history: map[string][]string{},
+		cancels: map[string]runningTask{}, chatLog: map[string][]ai.Message{}, history: map[string][]string{},
+		parallelSem: make(chan struct{}, 6), // teto do config.Normalize
 		wake: make(chan struct{}, 1), stop: make(chan struct{})}
 	e.MCP.WorkDir = filepath.Join(dataDir, "mcp")
 	e.client = e.newClient()
@@ -303,12 +306,26 @@ type Status struct {
 	Warning string        `json:"warning,omitempty"`
 }
 
+// runningTask é uma tarefa em andamento: o projeto dela (para "trabalhando…"
+// só acender quando é do projeto aberto na tela) e como cancelá-la.
+type runningTask struct {
+	project string
+	cancel  context.CancelFunc
+}
+
 func (e *Engine) Status() Status {
 	cfg := e.Config()
+	project := e.Project()
 	e.mu.Lock()
-	working := e.working
+	working := false
+	for _, r := range e.cancels {
+		if r.project == project {
+			working = true
+			break
+		}
+	}
 	e.mu.Unlock()
-	st := Status{Project: e.Project(), Conv: e.ActiveConv(), AI: cfg.BaseURL, Working: working, Level: cfg.Level, MCP: e.MCP.Status()}
+	st := Status{Project: project, Conv: e.ActiveConv(), AI: cfg.BaseURL, Working: working, Level: cfg.Level, MCP: e.MCP.Status()}
 	for _, s := range cfg.MCP {
 		if s.Enabled && s.URL != "" && samePort(s.URL, cfg.BaseURL) {
 			st.Warning = fmt.Sprintf("O %s e a IA estão na mesma porta (%s). Mude a porta do ReVa no Ghidra "+
@@ -530,13 +547,29 @@ func (e *Engine) worker() {
 			default:
 			}
 			project := e.Project()
-			t, ok := e.Tasks.NextQueued()
+			cfg := e.Config()
+			parallelOK := cfg.MaxParallel > 1 && gitx.IsRepo(project)
+			t, ok := e.Tasks.ClaimNext(nil)
 			if !ok || project == "" {
 				break
 			}
 			if t.Project != project {
 				e.Tasks.Update(t.ID, func(x *tasks.Task) { x.Status = tasks.Cancelled; x.Summary = "projeto trocado" })
 				continue
+			}
+			if parallelOK && t.Engine == "" {
+				select {
+				case e.parallelSem <- struct{}{}:
+					e.parallelWG.Add(1)
+					go func(t tasks.Task) {
+						defer e.parallelWG.Done()
+						defer func() { <-e.parallelSem }()
+						e.runTaskIsolated(t)
+						e.kick() // pode haver mais tarefas na fila esperando vaga
+					}(t)
+					continue
+				default: // pool cheio agora: roda ao vivo mesmo, sem bloquear a fila
+				}
 			}
 			e.runTask(t)
 		}
@@ -566,13 +599,13 @@ func (e *Engine) instructions(root string) string {
 func (e *Engine) runTask(t tasks.Task) {
 	ctx, cancel := context.WithCancel(context.Background())
 	e.mu.Lock()
-	e.cancel, e.working = cancel, true
+	e.cancels[t.ID] = runningTask{project: t.Project, cancel: cancel}
 	ws, client, cfg := e.ws, e.client, e.cfg
 	e.mu.Unlock()
 	defer func() {
 		cancel()
 		e.mu.Lock()
-		e.cancel, e.working = nil, false
+		delete(e.cancels, t.ID)
 		e.mu.Unlock()
 		e.ui.Emit("status", e.Status())
 	}()
@@ -593,6 +626,72 @@ func (e *Engine) runTask(t tasks.Task) {
 	e.mu.Lock()
 	client, cfg = e.client, e.cfg // ensureAI pode ter trocado o endereço
 	e.mu.Unlock()
+	res, ok := e.runSession(ctx, t, ws, client, cfg, upd)
+	if !ok {
+		return
+	}
+	e.finishTask(t, res, cfg, t.Project, upd)
+}
+
+// runTaskIsolated roda a tarefa num worktree (cópia isolada em git) do
+// projeto, para poder trabalhar ao mesmo tempo que outras tarefas sem pisar
+// no que elas estão editando. No fim, as mudanças são remontadas em cima da
+// pasta real do projeto (finishTask), exatamente como se tivesse rodado nela.
+// Só é chamada para o agente embutido (t.Engine == ""); os agentes externos
+// continuam na pasta real, com a foto/restauração de sempre.
+func (e *Engine) runTaskIsolated(t tasks.Task) {
+	ctx, cancel := context.WithCancel(context.Background())
+	e.mu.Lock()
+	e.cancels[t.ID] = runningTask{project: t.Project, cancel: cancel}
+	client, cfg := e.client, e.cfg
+	e.mu.Unlock()
+	defer func() {
+		cancel()
+		e.mu.Lock()
+		delete(e.cancels, t.ID)
+		e.mu.Unlock()
+		e.ui.Emit("status", e.Status())
+	}()
+	upd := func(fn func(*tasks.Task)) {
+		if nt, ok := e.Tasks.Update(t.ID, fn); ok {
+			e.ui.Emit("task", nt)
+		}
+	}
+	upd(func(x *tasks.Task) { x.Status = tasks.Running })
+	e.ui.Emit("status", e.Status())
+
+	dir, cleanup, err := gitx.Worktree(t.Project)
+	if err != nil {
+		upd(func(x *tasks.Task) { x.Status, x.Summary = tasks.Failed, "não consegui isolar uma cópia para rodar em paralelo: " + err.Error() })
+		return
+	}
+	defer cleanup()
+	ws, err := workspace.New(dir, cfg.AllowedDirs, nil, nil) // sem "ask": pastas fora do worktree são recusadas, não perguntadas
+	if err != nil {
+		upd(func(x *tasks.Task) { x.Status, x.Summary = tasks.Failed, err.Error() })
+		return
+	}
+
+	if err := e.ensureAI(); err != nil {
+		upd(func(x *tasks.Task) { x.Status, x.Summary = tasks.Failed, err.Error() })
+		return
+	}
+	e.mu.Lock()
+	client, cfg = e.client, e.cfg
+	e.mu.Unlock()
+	res, ok := e.runSession(ctx, t, ws, client, cfg, upd)
+	if !ok {
+		return
+	}
+	e.finishTask(t, res, cfg, t.Project, upd)
+}
+
+// runSession monta a sessão do agente (embutido ou externo) e roda a tarefa em
+// ws — que pode ser a pasta real do projeto (tarefa ao vivo na tela) ou um
+// worktree isolado (tarefa em paralelo). ok=false quer dizer que já tratou o
+// erro (upd + status) e quem chamou deve só retornar, sem chamar finishTask.
+func (e *Engine) runSession(ctx context.Context, t tasks.Task, ws *workspace.Workspace, client *ai.Client,
+	cfg config.Config, upd func(func(*tasks.Task))) (agent.Result, bool) {
 	ov := agent.NewOverlay(ws)
 	var chatTools func(context.Context, []ai.Message, []ai.Tool) (ai.ToolCall, bool, string, error)
 	if !cfg.NoNativeTools {
@@ -635,24 +734,29 @@ func (e *Engine) runTask(t tasks.Task) {
 			}
 		},
 	}
-	var res agent.Result
 	if t.Engine != "" {
-		ag, ok := agents.Find(t.Engine)
-		if !ok {
+		ag, found := agents.Find(t.Engine)
+		if !found {
 			upd(func(x *tasks.Task) {
 				x.Status, x.Summary = tasks.Failed, "o agente "+t.Engine+" não está instalado neste computador (veja Ajustes → Motor)"
 			})
-			return
+			return agent.Result{}, false
 		}
 		goal := goalOf(t)
 		if rules := e.assistant(t.Assistant).Instructions(); rules != "" {
 			goal = rules + "\n" + goal
 		}
-		res = e.runExternal(ctx, ag, ws, goal, sess.ReadOnly, sess.OnEvent)
-	} else {
-		res = sess.Run(ctx, goalOf(t))
+		return e.runExternal(ctx, ag, ws, goal, sess.ReadOnly, sess.OnEvent), true
 	}
+	return sess.Run(ctx, goalOf(t)), true
+}
 
+// finishTask trata o resultado de uma sessão (do agente embutido ou externo),
+// seja ela a tarefa ao vivo na tela ou uma rodando num worktree isolado. root
+// é a pasta REAL do projeto (não o worktree) — os caminhos das mudanças (que
+// vêm relativos a onde a sessão rodou) são remontados em cima dela, para
+// aplicar/commitar sempre no projeto de verdade.
+func (e *Engine) finishTask(t tasks.Task, res agent.Result, cfg config.Config, root string, upd func(func(*tasks.Task))) {
 	gatesText := "não executados"
 	if res.GatesGreen != nil {
 		gatesText = map[bool]string{true: "verdes", false: "com falhas"}[*res.GatesGreen]
@@ -661,7 +765,7 @@ func (e *Engine) runTask(t tasks.Task) {
 	var edits []checkpoint.Edit
 	for _, c := range res.Changes {
 		files = append(files, c.Rel)
-		edits = append(edits, checkpoint.Edit{Path: c.Path, Content: c.Content, Delete: c.Deleted})
+		edits = append(edits, checkpoint.Edit{Path: filepath.Join(root, filepath.FromSlash(c.Rel)), Content: c.Content, Delete: c.Deleted})
 	}
 	switch {
 	case res.Status == "cancelled":
@@ -738,7 +842,7 @@ func (e *Engine) ApplyTask(id string) error {
 // autoCommit grava no git só os arquivos da tarefa (se o projeto usa git e a
 // opção está ligada). Devolve o hash curto ou "".
 func (e *Engine) autoCommit(t tasks.Task, edits []checkpoint.Edit) string {
-	root := e.Project()
+	root := t.Project // não e.Project(): pode ter mudado de projeto na tela desde que a tarefa rodou
 	if root == "" || !e.Config().AutoCommit || !gitx.IsRepo(root) {
 		return ""
 	}
@@ -870,12 +974,19 @@ func (e *Engine) ClearFinished() int {
 	return n
 }
 
-// Cancel para a tarefa em andamento.
+// Cancel para a(s) tarefa(s) em andamento do projeto aberto na tela (tarefas
+// em worktree de outro projeto, deixado para trás, continuam até terminar).
 func (e *Engine) Cancel() {
+	project := e.Project()
 	e.mu.Lock()
-	c := e.cancel
+	var cancels []context.CancelFunc
+	for _, r := range e.cancels {
+		if r.project == project {
+			cancels = append(cancels, r.cancel)
+		}
+	}
 	e.mu.Unlock()
-	if c != nil {
+	for _, c := range cancels {
 		c()
 	}
 }
@@ -910,6 +1021,21 @@ func (e *Engine) RunGates() []gates.Result {
 
 func (e *Engine) Close() {
 	e.closeOnce.Do(func() { close(e.stop) })
-	e.Cancel()
+	e.cancelAll()
+	e.parallelWG.Wait()
 	e.MCP.CloseAll()
+}
+
+// cancelAll para toda tarefa em andamento, de qualquer projeto (usado ao
+// fechar o motor; Cancel(), o botão "Parar" da tela, só mexe no projeto aberto).
+func (e *Engine) cancelAll() {
+	e.mu.Lock()
+	var cancels []context.CancelFunc
+	for _, r := range e.cancels {
+		cancels = append(cancels, r.cancel)
+	}
+	e.mu.Unlock()
+	for _, c := range cancels {
+		c()
+	}
 }

@@ -263,8 +263,10 @@ const ok = (msg) => console.log(`✓ ${++n}. ${msg}`);
   // Nível Sugerir: Aplicar e Descartar
   await page.click("#settingsbtn");
   await page.click("[data-tab=auto]");
+  await page.fill("input[name=max_parallel]", "3");
   await page.check("input[name=level][value=sugerir]");
   await page.click("#settingsform button[type=submit]");
+  if ((await page.evaluate(() => window.go.main.App.State())).config.max_parallel !== 3) throw new Error("tarefas ao mesmo tempo não salvou");
   const sub = "adicione uma função Sub em calc.go";
   await send(sub);
   await status(sub, "para revisar");
