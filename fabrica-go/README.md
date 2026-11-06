@@ -48,7 +48,7 @@ servem: **Parar** (trabalhando), **Aplicar/Descartar** (esperando revisão),
 **Desfazer** (aplicada) e **✕** para apagar. As tarefas antigas ficam em
 **Tarefas**, com **Limpar encerradas**. Enquanto o modelo gera, o cartão mostra
 "gerando… N tokens". Clique no nome de um arquivo alterado para ver o conteúdo;
-📂 ao lado do projeto abre a pasta no Explorador. Mudanças esperando revisão
+**Mostrar no Explorador**, no menu do projeto, abre a pasta. Mudanças esperando revisão
 continuam lá mesmo se você fechar o programa.
 
 **Projetos:** clique no nome do projeto no topo para ver os recentes, abrir outra
@@ -58,9 +58,10 @@ arquivos `.zip` dentro do projeto: `pacote.zip` lista o conteúdo e
 `pacote.zip!pasta/arquivo.py` lê um arquivo de dentro. O **✕** ao lado de um projeto tira ele da lista e apaga
 as tarefas dele (os arquivos no disco ficam intactos).
 
-**Ajustes:** endereço da IA, nível de autonomia (**Automático**, o padrão, ou
-**Sugerir**), modo "até os testes passarem", correção automática, AGENTS.md ao
-abrir projeto novo, limite de passos, pastas permitidas e ReVa.
+**Ajustes** (em abas): **IA** (provedor, endereço, modelo), **Autonomia** (Automático ou
+Sugerir, modo "até os testes passarem", correção automática, AGENTS.md, commit, limite de
+passos, pastas permitidas), **Skills e plugins** e **Ferramentas** (agentes de terminal,
+robô de tela, ReVa).
 
 ### Pastas fora do projeto
 
@@ -84,6 +85,26 @@ junto com os outros, a cada mudança:
 
 Se faltar a ferramenta, o agente pede para rodar o `pip install`/`npm i` (você aprova).
 
+### Assistente e "quem faz" (botão ao lado da caixa de texto)
+
+Um botão só, à esquerda da caixa de texto, escolhe:
+
+- **Assistente** — o jeito de trabalhar (como os assistentes do AionUi e os subagentes do
+  Claude Code): 🛠 Programador (padrão), 🔍 Revisor, 🧪 Testador, 🗺 Planejador (divide pedidos
+  grandes num `PLANO.md` e faz uma etapa por vez — escreva "prosseguir" para a próxima),
+  📝 Documentador e 🛡 Segurança. Para criar o seu, ponha um `.md` em
+  `%APPDATA%\Fabrica\assistentes\` ou em `.claude/agents/` do projeto (cabeçalho com `name`,
+  `description`, `icon` e `skills`; o texto abaixo são as regras). Plugins com `agents/` também
+  trazem assistentes.
+- **Quem faz** — o agente do Fábrica (com o modelo dos Ajustes) ou um agente de terminal já
+  instalado: **Claude Code**, **Codex**, **Gemini CLI**, **Qwen Code**, **OpenCode** ou **Aider**
+  (o Fábrica acha sozinho; a lista fica em Ajustes → Ferramentas). O agente trabalha no
+  projeto, o Fábrica compara os arquivos antes e depois e as mudanças seguem o caminho de
+  sempre: testes, revisão no nível Sugerir, aplicar com cópia de segurança e **desfazer** (até
+  arquivo apagado volta). Cada agente usa a própria conta/assinatura.
+
+Digite **/** na caixa de texto para ver os comandos e skills (setas e Tab completam).
+
 ### Skills e plugins
 
 No padrão aberto **SKILL.md** (o mesmo do Claude Code, Codex, OpenHands e AionUi): cada skill é
@@ -96,9 +117,12 @@ instruções de uma skill quando ela combina com o pedido; você também pode ch
 - **Instalar:** Ajustes → Skills e plugins → cole um link do GitHub (ex.:
   `https://github.com/anthropics/skills`), escolha um `.zip` ou uma pasta → **Instalar**.
   Cada skill pode ser ligada/desligada; as instaladas podem ser removidas (✕).
-- **Plugins:** pasta com `plugin.json` (ou `.claude-plugin/plugin.json`), `skills/` e, se
-  quiser, ferramentas MCP (`mcpServers` ou `.mcp.json`). Plugin que roda programas só é
-  instalado com a sua permissão.
+- **Plugins (formato do Claude Code):** pasta com `plugin.json` (ou `.claude-plugin/plugin.json`),
+  `skills/`, `commands/*.md` (viram **/comandos**, com `$ARGUMENTS`), `agents/*.md` (viram
+  assistentes) e ferramentas MCP (`mcpServers` ou `.mcp.json`). Repositórios com
+  `.claude-plugin/marketplace.json` instalam todos os plugins de uma vez. Plugin que roda
+  programas só é instalado com a sua permissão.
+- **Comandos soltos:** `.claude/commands/*.md` no projeto ou `%APPDATA%\Fabrica\comandos\`.
 
 ### Robô de tela (Playwright)
 
@@ -174,6 +198,9 @@ O GitHub Actions (`fabrica-go.yml`) roda os testes, o robô da tela e publica `F
 | `internal/intent` | Pedidos em português → ações |
 | `internal/mcpx` | Servidores MCP (ReVa) com o SDK oficial de Go |
 | `internal/workspace` | Projeto e pastas permitidas |
+| `internal/agents` | Agentes de terminal (Claude Code, Codex, Gemini CLI…) como motor das tarefas |
+| `internal/snapshot` | Foto dos arquivos antes/depois de um agente externo |
+| `internal/skills` | Skills, plugins, assistentes e /comandos (formato do Claude Code) |
 | `internal/engine` | Junta tudo; usado pela janela e pelo terminal |
 
 Ainda não feito nesta versão (estava no Fábrica Python): editor de código embutido,

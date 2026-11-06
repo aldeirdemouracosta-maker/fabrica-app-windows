@@ -36,7 +36,9 @@ const ok = (msg) => console.log(`✓ ${++n}. ${msg}`);
   // Ajustes: endereço da IA, testar conexão, desligar modo verde, salvar
   await page.click("#settingsbtn");
   await page.fill("input[name=base_url]", process.env.FAKE_AI || "http://127.0.0.1:18080/v1");
+  await page.click("[data-tab=auto]");
   await page.uncheck("input[name=green_mode]");
+  await page.click("[data-tab=ia]");
   await page.click("#checkai");
   await page.locator("#checkres", { hasText: "IA conectada: qwen2.5-coder:7b" }).waitFor();
   // lista de modelos: auto (escolhe o de código, não o de decompilação) + manual
@@ -71,6 +73,7 @@ const ok = (msg) => console.log(`✓ ${++n}. ${msg}`);
 
   // Skills: lista com as embutidas, desligar, instalar de pasta, chamar com /nome e remover
   await page.click("#settingsbtn");
+  await page.click("[data-tab=skills]");
   await page.locator("#skilllist .skill", { hasText: "/revisar-codigo" }).waitFor();
   await page.locator('#skilllist input[data-skill="refatorar"]').uncheck();
   await page.waitForTimeout(300);
@@ -87,12 +90,15 @@ const ok = (msg) => console.log(`✓ ${++n}. ${msg}`);
   // Robô de tela: liga, sem mostrar navegador, confere que salvou; depois desliga
   const navCfg = async () => (await page.evaluate(() => window.go.main.App.State())).config.mcp.find((m) => m.name === "Navegador");
   await page.click("#settingsbtn");
+  await page.click("[data-tab=ferr]");
+  await page.locator("#agentlist .skill", { hasText: "Claude Code" }).waitFor();
   await page.check("input[name=nav_enabled]");
   await page.uncheck("input[name=nav_show]");
   await page.click("#settingsform button[type=submit]");
   let nc = await navCfg();
   if (!nc.enabled || !nc.args.includes("--headless") || !nc.args.some((a) => a.startsWith("@playwright/mcp@"))) throw new Error("robô de tela não salvou: " + JSON.stringify(nc));
   await page.click("#settingsbtn");
+  await page.click("[data-tab=ferr]");
   if (!(await page.isChecked("input[name=nav_enabled]")) || (await page.isChecked("input[name=nav_show]"))) throw new Error("Ajustes não mostram o que foi salvo");
   await page.uncheck("input[name=nav_enabled]");
   await page.check("input[name=nav_show]");
@@ -106,6 +112,24 @@ const ok = (msg) => console.log(`✓ ${++n}. ${msg}`);
   await page.click("#openother");
   await page.locator("#projname", { hasText: path.basename(proj) }).waitFor();
   ok("Abrir outra pasta… abre o projeto");
+
+  // Botão do compositor: escolher o assistente; menu de /comandos com Tab
+  await page.click("#who");
+  await page.locator("#whomenu [data-assistant=testador]").click();
+  await page.locator("#whoname", { hasText: "Testador" }).waitFor();
+  if ((await page.evaluate(() => window.go.main.App.State())).config.assistant !== "testador") throw new Error("assistente não salvou");
+  await page.click("#who");
+  await page.locator("#whomenu [data-engine='']").waitFor();
+  await shot("assistente");
+  await page.locator("#whomenu [data-assistant=programador]").click();
+  await page.locator("#whoname", { hasText: "Programador" }).waitFor();
+  await page.fill("#input", "/revis");
+  await page.dispatchEvent("#input", "input");
+  await page.locator("#slashmenu .menu-item", { hasText: "/revisar-codigo" }).waitFor();
+  await page.press("#input", "Tab");
+  if ((await page.inputValue("#input")) !== "/revisar-codigo ") throw new Error("Tab não completou o comando");
+  await page.fill("#input", "");
+  ok("Assistente no botão da caixa de texto e menu de /comandos");
 
   // Projeto novo: a IA escreve o AGENTS.md sozinha
   await status("AGENTS.md", "aplicada");
@@ -142,7 +166,7 @@ const ok = (msg) => console.log(`✓ ${++n}. ${msg}`);
 
   // Passos e mudanças
   await card(goal).locator(".steps > summary").click();
-  await card(goal).locator(".steps .step", { hasText: "edit_file" }).waitFor();
+  await card(goal).locator(".steps .step", { hasText: "Editou" }).waitFor();
   await card(goal).locator(".diff summary").click();
   await card(goal).locator(".diff .add", { hasText: "// Add soma" }).waitFor();
   ok("'passos' e 'mudanças' abrem");
@@ -158,6 +182,7 @@ const ok = (msg) => console.log(`✓ ${++n}. ${msg}`);
   await status("/minha-skill confira o projeto", "sem mudanças");
   await card("/minha-skill confira o projeto").locator("button.del").click();
   await page.click("#settingsbtn");
+  await page.click("[data-tab=skills]");
   await page.locator("#skilllist .skill", { hasText: "/minha-skill" }).locator("button").click();
   await page.locator("#skillres", { hasText: "Removido" }).waitFor();
   await page.click("[data-close=settings]");
@@ -169,8 +194,8 @@ const ok = (msg) => console.log(`✓ ${++n}. ${msg}`);
   await status(inst, "sem mudanças");
   if (!dialogs.some((d) => d.includes("echo instalado-ok"))) throw new Error("não pediu aprovação do comando");
   await card(inst).locator(".steps > summary").click();
-  await card(inst).locator(".steps .step", { hasText: "run_command" }).waitFor();
-  await card(inst).locator(".steps .step", { hasText: "run_command" }).locator("summary").click();
+  await card(inst).locator(".steps .step", { hasText: "Executou comando" }).waitFor();
+  await card(inst).locator(".steps .step", { hasText: "Executou comando" }).locator("summary").click();
   await card(inst).locator(".cmdbox", { hasText: "echo instalado-ok" }).waitFor();
   await card(inst).locator(".step pre", { hasText: "instalado-ok" }).waitFor();
   await shot("etapas");
@@ -183,6 +208,7 @@ const ok = (msg) => console.log(`✓ ${++n}. ${msg}`);
 
   // Nível Sugerir: Aplicar e Descartar
   await page.click("#settingsbtn");
+  await page.click("[data-tab=auto]");
   await page.check("input[name=level][value=sugerir]");
   await page.click("#settingsform button[type=submit]");
   const sub = "adicione uma função Sub em calc.go";

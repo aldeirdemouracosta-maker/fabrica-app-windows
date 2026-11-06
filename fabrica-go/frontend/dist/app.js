@@ -43,7 +43,6 @@ function renderStatus(s) {
   const name = s.project ? s.project.split(/[\\/]/).filter(Boolean).pop() : "Abrir projeto…";
   $("#projname").textContent = name;
   $("#project").title = s.project || "Abrir projeto";
-  $("#openfolder").hidden = !s.project;
   $("#working").hidden = !s.working;
   const w = $("#warning");
   w.hidden = !s.warning;
@@ -89,13 +88,14 @@ function colorDiff(pre, diff) {
 function fillCard(c, t) {
   c._task = t;
   $(".goal", c).textContent = t.goal;
+  const via = [t.assistant && t.assistant !== "programador" ? t.assistant : "", agentName(t.engine)].filter(Boolean).join(" · ");
+  $(".via", c).textContent = via;
   const chip = $(".chip-status", c);
   chip.textContent = t.status;
   chip.className = "chip-status " + slug(t.status);
   $(".del", c).hidden = t.status === "trabalhando";
   let summary = t.summary || "";
-  if (t.status === "aplicada") summary = `${summary}\n✓ ${t.files.length} arquivo(s) alterado(s) • testes ${t.gates}` +
-    (t.commit ? ` • commit ${t.commit}` : "");
+  if (t.status === "aplicada") summary = `${summary}\n✓ aplicada • testes ${t.gates}` + (t.commit ? ` • commit ${t.commit}` : "");
   summary = summary.trim();
   $(".summary", c).textContent = summary;
   const files = $(".files", c);
@@ -149,7 +149,7 @@ function stepBlock(s) {
   const sum = el("summary");
   sum.append(el("span", "mark " + (s.ok ? "ok" : "bad"), s.ok ? "✓" : "✖"),
     el("span", "", `${s.n}. ${ACTION_NAMES[s.action] || s.action}`),
-    el("span", "target", s.target || ""), el("code", "", s.action));
+    el("span", "target", s.target || ""));
   d.append(sum);
   const body = el("div", "stepbody");
   if (s.thought) body.append(el("div", "thought", "💭 " + s.thought));
@@ -251,6 +251,7 @@ async function submit(text) {
 }
 
 function resetFeed() {
+  loadChoices();
   for (const c of cards.values()) c.remove();
   cards.clear();
   for (const m of feed.querySelectorAll(".msg")) m.remove();
@@ -287,7 +288,7 @@ async function toggleProjMenu() {
     row.append(open, del);
     list.append(row);
   }
-  $("#closeproj").hidden = !st.status.project;
+  $("#closeproj").hidden = $("#openfolder").hidden = !st.status.project;
   menu.hidden = false;
 }
 
@@ -393,6 +394,7 @@ async function installSkills() {
 
 async function openSettings() {
   const f = $("#settingsform"), c = config;
+  showTab("ia");
   if (!providers.length) providers = await api().Providers();
   f.provider.textContent = "";
   for (const p of providers) { const o = el("option", "", p.name); o.value = p.id; f.provider.append(o); }
@@ -426,7 +428,27 @@ async function openSettings() {
       `${m.name}: ${m.connected ? `conectado (${m.tools} ferramentas)` : m.error || "desligado"}`).join("\n");
   });
   $("#checkres").textContent = "";
+  loadAgents();
   $("#settings").hidden = false;
+}
+
+function showTab(name) {
+  for (const b of document.querySelectorAll(".tabs button")) b.classList.toggle("on", b.dataset.tab === name);
+  for (const s of document.querySelectorAll("section.tab")) s.hidden = s.dataset.tab !== name;
+}
+
+async function loadAgents() {
+  const r = await api().Choices();
+  const box = $("#agentlist");
+  box.textContent = "";
+  for (const a of r.agents || []) {
+    const d = el("div", "skill");
+    const info = el("div", "info");
+    info.append(el("b", "", a.name), el("span", "src", a.found ? "instalado" : "não instalado"),
+      el("span", "desc", a.found ? a.path : "Para instalar: " + a.install));
+    d.append(info);
+    box.append(d);
+  }
 }
 
 async function saveSettings(ev) {
@@ -479,7 +501,7 @@ function bind() {
   document.addEventListener("click", (e) => {
     if (!e.target.closest("#projmenu") && !e.target.closest("#project")) $("#projmenu").hidden = true;
   });
-  $("#openfolder").onclick = () => api().OpenFolder();
+  $("#openfolder").onclick = () => { $("#projmenu").hidden = true; api().OpenFolder(); };
   $("#tasksbtn").onclick = () => { $("#drawer").hidden = !$("#drawer").hidden; renderDrawer(); };
   $("#clearbtn").onclick = async () => {
     const n = await api().ClearFinished();
@@ -488,6 +510,14 @@ function bind() {
     refresh();
   };
   $("#settingsbtn").onclick = openSettings;
+  for (const b of document.querySelectorAll(".tabs button")) b.onclick = () => showTab(b.dataset.tab);
+  $("#who").onclick = toggleWho;
+  input.addEventListener("input", slashMenu);
+  input.addEventListener("keydown", slashKeys, true);
+  document.addEventListener("click", (e) => {
+    if (!e.target.closest("#whomenu") && !e.target.closest("#who")) $("#whomenu").hidden = true;
+    if (!e.target.closest("#slashmenu")) $("#slashmenu").hidden = true;
+  });
   $("#settingsform").onsubmit = saveSettings;
   $("#checkai").onclick = async () => {
     const f = $("#settingsform");
@@ -503,7 +533,9 @@ function bind() {
     if (r.ok) loadModels(f.base_url.value.trim(), f.model.value || "auto");
   };
   for (const b of document.querySelectorAll("[data-close]")) b.onclick = () => { $("#" + b.dataset.close).hidden = true; };
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape") { $("#settings").hidden = true; $("#drawer").hidden = true; $("#viewer").hidden = true; $("#projmenu").hidden = true; } });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") for (const id of ["settings", "drawer", "viewer", "projmenu", "whomenu", "slashmenu"]) $("#" + id).hidden = true;
+  });
 
   const on = window.runtime.EventsOn;
   on("task", upsertTask);
@@ -527,6 +559,7 @@ function bind() {
       live.textContent = `passo ${event.n}${act} · ~${event.text} tokens` + (event.thought ? `\n💭 ${event.thought}` : "");
     }
     else if (event.kind === "gates") live.textContent = "rodando os testes…";
+    else if (event.kind === "live") live.textContent = event.text;
     else if (event.kind === "step" && event.step) {
       const s = event.step;
       live.textContent = `${s.ok ? "✓" : "✖"} ${s.action} ${s.target || ""}`;
@@ -544,8 +577,92 @@ function bind() {
   });
 }
 
+// ---------- assistente e quem faz (um botão só, ao lado da caixa de texto) ----------
+
+let choices = { assistants: [], agents: [], commands: [] };
+const agentName = (id) => (id ? ((choices.agents || []).find((a) => a.id === id)?.name || id) : "");
+
+async function loadChoices() {
+  choices = await api().Choices();
+  const a = (choices.assistants || []).find((x) => x.id === choices.assistant) || (choices.assistants || [])[0];
+  $("#whoicon").textContent = a ? a.icon : "🛠";
+  $("#whoname").textContent = (a ? a.name : "Programador") + (choices.engine ? " · " + agentName(choices.engine) : "");
+}
+
+async function toggleWho() {
+  const m = $("#whomenu");
+  if (!m.hidden) { m.hidden = true; return; }
+  await loadChoices();
+  m.textContent = "";
+  const pick = async (assistant, engine) => {
+    const err = await api().Choose(assistant, engine);
+    if (err) say("notice error", err);
+    m.hidden = true;
+    loadChoices();
+  };
+  m.append(el("div", "menu-title", "Assistente"));
+  for (const a of choices.assistants || []) {
+    const b = button("", "menu-item" + (a.id === (choices.assistant || "programador") ? " current" : ""), () => pick(a.id, choices.engine || ""));
+    b.append(el("span", "", `${a.icon} ${a.name}`), el("small", "", a.description || ""));
+    b.dataset.assistant = a.id;
+    m.append(b);
+  }
+  m.append(el("div", "menu-title", "Quem faz"));
+  const eng = [{ id: "", name: "Fábrica (modelo dos Ajustes)", found: true }, ...(choices.agents || []).filter((a) => a.found)];
+  for (const a of eng) {
+    const b = button(a.name, "menu-item" + (a.id === (choices.engine || "") ? " current" : ""), () => pick(choices.assistant || "", a.id));
+    b.dataset.engine = a.id;
+    m.append(b);
+  }
+  if (eng.length === 1) m.append(el("p", "muted menu-note", "Claude Code, Codex e outros aparecem aqui quando estão instalados (veja Ajustes → Ferramentas)."));
+  m.hidden = false;
+}
+
+// ---------- menu de /comandos ----------
+
+let slashSel = 0;
+function slashItems() {
+  const v = input.value;
+  if (!v.startsWith("/") || v.includes(" ")) return [];
+  const q = v.slice(1).toLowerCase();
+  return (choices.commands || []).filter((c) => c.name.toLowerCase().includes(q)).slice(0, 8);
+}
+
+function slashMenu() {
+  const m = $("#slashmenu"), items = slashItems();
+  m.textContent = "";
+  m.hidden = !items.length;
+  slashSel = Math.min(slashSel, Math.max(items.length - 1, 0));
+  items.forEach((c, i) => {
+    const b = button("", "menu-item" + (i === slashSel ? " current" : ""), () => slashPick(c));
+    b.append(el("span", "", "/" + c.name + (c.hint ? " " + c.hint : "")), el("small", "", c.description || ""));
+    m.append(b);
+  });
+}
+
+function slashPick(c) {
+  input.value = "/" + c.name + " ";
+  $("#slashmenu").hidden = true;
+  input.focus();
+}
+
+function slashKeys(e) {
+  if ($("#slashmenu").hidden) return;
+  const items = slashItems();
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    e.preventDefault();
+    slashSel = (slashSel + (e.key === "ArrowDown" ? 1 : items.length - 1)) % items.length;
+    slashMenu();
+  } else if ((e.key === "Tab" || e.key === "Enter") && items[slashSel]) {
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    slashPick(items[slashSel]);
+  }
+}
+
 window.addEventListener("DOMContentLoaded", async () => {
   bind();
+  loadChoices();
   await refresh();
   checkAI();
   input.focus();

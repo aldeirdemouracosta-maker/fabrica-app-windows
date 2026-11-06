@@ -101,6 +101,7 @@ type Change struct {
 	Rel     string  `json:"rel"`
 	Old     *string `json:"-"`
 	Content string  `json:"-"`
+	Deleted bool    `json:"deleted,omitempty"` // apagado (só agentes externos apagam)
 }
 
 func (o *Overlay) Changes() []Change {

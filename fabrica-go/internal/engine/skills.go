@@ -103,12 +103,34 @@ func (e *Engine) RemoveSkill(name string) error {
 	return nil
 }
 
-// skillCommand: "/nome-da-skill pedido" vira uma tarefa que segue a skill.
+// Assistants: os assistentes disponíveis (embutidos, do usuário, de plugins e do projeto).
+func (e *Engine) Assistants() []skills.Assistant {
+	return skills.Assistants(e.Project(), e.dataDir, disabledSet(e.Config()))
+}
+
+// Commands: os comandos de barra (formato commands/*.md do Claude Code).
+func (e *Engine) Commands() []skills.Command {
+	return skills.Commands(e.Project(), e.dataDir, disabledSet(e.Config()))
+}
+
+// assistant devolve o assistente escolhido (ou o padrão).
+func (e *Engine) assistant(id string) skills.Assistant {
+	return skills.FindAssistant(e.Assistants(), id)
+}
+
+// skillCommand: "/nome pedido" vira uma tarefa que segue o comando ou a skill.
 func (e *Engine) skillCommand(text string) (handled bool, err error) {
 	if !strings.HasPrefix(text, "/") {
 		return false, nil
 	}
 	name, rest, _ := strings.Cut(strings.TrimPrefix(text, "/"), " ")
+	if c, ok := skills.FindCommand(e.Commands(), name); ok {
+		if e.Project() == "" {
+			return true, config.ErrNoProject
+		}
+		e.AddTask(text, false, c.Expand(rest))
+		return true, nil
+	}
 	sk, ok := skills.Find(e.activeSkills(), name)
 	if !ok {
 		return false, nil

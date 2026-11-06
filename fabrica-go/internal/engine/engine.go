@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"fabrica/internal/agent"
+	"fabrica/internal/agents"
 	"fabrica/internal/ai"
 	"fabrica/internal/checkpoint"
 	"fabrica/internal/config"
@@ -89,6 +90,20 @@ func (e *Engine) Config() config.Config {
 }
 
 // SaveConfig grava as opções e reconecta IA e MCP.
+// Choose troca o assistente e quem faz as tarefas, sem reconectar as ferramentas.
+func (e *Engine) Choose(assistant, engineID string) error {
+	if engineID != "" {
+		if _, ok := agents.Find(engineID); !ok {
+			return errors.New("esse agente não está instalado neste computador")
+		}
+	}
+	e.mu.Lock()
+	e.cfg.Assistant, e.cfg.Engine = assistant, engineID
+	cfg := e.cfg
+	e.mu.Unlock()
+	return e.store.Save(cfg)
+}
+
 func (e *Engine) SaveConfig(c config.Config) error {
 	c = config.Normalize(c)
 	if err := e.store.Save(c); err != nil {
@@ -416,9 +431,13 @@ func (e *Engine) chatSystem() string {
 // AddTask coloca um objetivo na fila (title é o que aparece na lista).
 func (e *Engine) AddTask(title string, green bool, goal string) tasks.Task {
 	t := e.Tasks.Add(e.Project(), title, green)
-	if goal != title {
-		e.Tasks.Update(t.ID, func(x *tasks.Task) { x.Log = append(x.Log, "OBJETIVO: "+goal) })
-	}
+	cfg := e.Config()
+	e.Tasks.Update(t.ID, func(x *tasks.Task) {
+		if goal != title {
+			x.Log = append(x.Log, "OBJETIVO: "+goal)
+		}
+		x.Engine, x.Assistant = cfg.Engine, cfg.Assistant
+	})
 	nt, _ := e.Tasks.Get(t.ID)
 	e.ui.Emit("task", nt)
 	e.kick()
@@ -490,9 +509,11 @@ func (e *Engine) runTask(t tasks.Task) {
 	upd(func(x *tasks.Task) { x.Status = tasks.Running })
 	e.ui.Emit("status", e.Status())
 
-	if err := e.ensureAI(); err != nil {
-		upd(func(x *tasks.Task) { x.Status, x.Summary = tasks.Failed, err.Error() })
-		return
+	if t.Engine == "" { // os agentes externos usam a IA deles
+		if err := e.ensureAI(); err != nil {
+			upd(func(x *tasks.Task) { x.Status, x.Summary = tasks.Failed, err.Error() })
+			return
+		}
 	}
 	e.mu.Lock()
 	client, cfg = e.client, e.cfg // ensureAI pode ter trocado o endereço
@@ -509,7 +530,7 @@ func (e *Engine) runTask(t tasks.Task) {
 		Green:        t.Green,
 		MaxSteps:     cfg.MaxSteps,
 		CtxTokens:    cfg.ContextSize,
-		Instructions: e.instructions(ws.Root),
+		Instructions: e.instructions(ws.Root) + e.assistant(t.Assistant).Instructions(),
 		Skills:       e.activeSkills(),
 		ReadOnly:     strings.HasPrefix(goalOf(t), AnalyzePrefix),
 		OnEvent: func(ev agent.Event) {
@@ -534,7 +555,23 @@ func (e *Engine) runTask(t tasks.Task) {
 			}
 		},
 	}
-	res := sess.Run(ctx, goalOf(t))
+	var res agent.Result
+	if t.Engine != "" {
+		ag, ok := agents.Find(t.Engine)
+		if !ok {
+			upd(func(x *tasks.Task) {
+				x.Status, x.Summary = tasks.Failed, "o agente "+t.Engine+" não está instalado neste computador (veja Ajustes → Motor)"
+			})
+			return
+		}
+		goal := goalOf(t)
+		if rules := e.assistant(t.Assistant).Instructions(); rules != "" {
+			goal = rules + "\n" + goal
+		}
+		res = e.runExternal(ctx, ag, ws, goal, sess.ReadOnly, sess.OnEvent)
+	} else {
+		res = sess.Run(ctx, goalOf(t))
+	}
 
 	gatesText := "não executados"
 	if res.GatesGreen != nil {
@@ -544,7 +581,7 @@ func (e *Engine) runTask(t tasks.Task) {
 	var edits []checkpoint.Edit
 	for _, c := range res.Changes {
 		files = append(files, c.Rel)
-		edits = append(edits, checkpoint.Edit{Path: c.Path, Content: c.Content})
+		edits = append(edits, checkpoint.Edit{Path: c.Path, Content: c.Content, Delete: c.Deleted})
 	}
 	switch {
 	case res.Status == "cancelled":

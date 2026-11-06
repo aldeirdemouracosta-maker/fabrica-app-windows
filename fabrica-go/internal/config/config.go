@@ -49,6 +49,12 @@ type Config struct {
 	// Disabled: skills (pelo nome) e plugins ("plugin:<nome>") desligados.
 	Disabled []string `json:"disabled,omitempty"`
 
+	// Engine: quem faz as tarefas. "" = o agente do Fábrica (com o modelo acima);
+	// "claude", "codex", "gemini"… = um agente de terminal instalado no computador.
+	Engine string `json:"engine,omitempty"`
+	// Assistant: o assistente escolhido (regras e skills que entram em cada tarefa).
+	Assistant string `json:"assistant,omitempty"`
+
 	// ProjectsDir: onde os ZIPs importados viram projetos ("" = Documentos\Fabrica\Projetos).
 	ProjectsDir string   `json:"projects_dir,omitempty"`
 	LastProject string   `json:"last_project,omitempty"`

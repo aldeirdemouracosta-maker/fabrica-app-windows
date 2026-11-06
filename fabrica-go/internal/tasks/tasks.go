@@ -48,6 +48,8 @@ type Task struct {
 	Gates      string    `json:"gates"`
 	Log        []string  `json:"log"`
 	Steps      []Step    `json:"steps,omitempty"`
+	Engine     string    `json:"engine,omitempty"`    // agente externo que fez a tarefa ("" = Fábrica)
+	Assistant  string    `json:"assistant,omitempty"` // assistente usado
 	Created    time.Time `json:"created"`
 	Updated    time.Time `json:"updated"`
 }

@@ -126,6 +126,31 @@ func (a *API) InstallSkills(src string) map[string]any {
 func (a *API) RemoveSkill(name string) string         { return errText(a.E.RemoveSkill(name)) }
 func (a *API) SetEnabled(name string, on bool) string { return errText(a.E.SetEnabled(name, on)) }
 
+// Choices: o que aparece no botão do compositor — assistentes, quem faz a
+// tarefa (o Fábrica ou um agente de terminal instalado) e os /comandos.
+func (a *API) Choices() map[string]any {
+	cfg := a.E.Config()
+	var cmds []map[string]string
+	for _, c := range a.E.Commands() {
+		cmds = append(cmds, map[string]string{"name": c.Name, "description": c.Description, "hint": c.Hint})
+	}
+	sk, _ := a.E.Skills()
+	for _, s := range sk {
+		if s.Enabled {
+			cmds = append(cmds, map[string]string{"name": s.Name, "description": s.Description})
+		}
+	}
+	return map[string]any{
+		"assistants": a.E.Assistants(), "agents": a.E.Agents(), "commands": cmds,
+		"assistant": cfg.Assistant, "engine": cfg.Engine,
+	}
+}
+
+// Choose troca o assistente e quem faz as tarefas ("" = o Fábrica).
+func (a *API) Choose(assistant, engine string) string {
+	return errText(a.E.Choose(assistant, engine))
+}
+
 // PickZipPath só escolhe um .zip e devolve o caminho (para instalar skills).
 func (a *API) PickZipPath() string {
 	if a.PickZip == nil {

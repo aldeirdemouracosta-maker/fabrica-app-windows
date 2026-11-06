@@ -11,18 +11,18 @@
   <button id="project" class="project" title="Projetos">
     <span class="dot" id="aidot"></span><span id="projname">Abrir projeto…</span>
   </button>
-  <button id="openfolder" class="ghost small" title="Abrir a pasta do projeto no Explorador" hidden>📂</button>
   <span id="working" class="working" hidden>trabalhando…</span>
   <div class="spacer"></div>
-  <button id="tasksbtn" class="ghost" title="Tarefas anteriores">Tarefas <span id="taskcount" class="count" hidden></span></button>
+  <button id="tasksbtn" class="ghost" title="Tarefas anteriores">Tarefas<span id="taskcount" class="count" hidden></span></button>
   <button id="settingsbtn" class="ghost" title="Ajustes">Ajustes</button>
 </header>
 
 <div id="projmenu" class="menu" hidden>
   <div class="menu-title">Projetos recentes</div>
   <div id="recent"></div>
-  <button id="openother" class="menu-item">📁 Abrir outra pasta…</button>
-  <button id="importzip" class="menu-item">🗜 Importar projeto .zip…</button>
+  <button id="openother" class="menu-item">Abrir outra pasta…</button>
+  <button id="importzip" class="menu-item">Importar projeto .zip…</button>
+  <button id="openfolder" class="menu-item">Mostrar no Explorador</button>
   <button id="closeproj" class="menu-item">Fechar projeto</button>
   <p class="muted menu-note">✕ tira o projeto da lista e apaga as tarefas dele. Os arquivos no disco não são apagados.</p>
 </div>
@@ -34,18 +34,18 @@
     <h1>O que vamos fazer?</h1>
     <p>Escreva como falaria com uma pessoa. A IA lê o projeto, faz a mudança, roda os testes e aplica sozinha. Se não gostar, é só escrever <b>desfaz</b>.</p>
     <div class="chips">
-      <button class="chip">adicione testes para as funções principais</button>
-      <button class="chip">corrija os testes</button>
-      <button class="chip">crie testes de tela para os botões</button>
       <button class="chip">o que este projeto faz?</button>
-      <button class="chip">teste todos os botões do site em http://localhost:3000</button>
-      <button class="chip">decompile a função main do binário (Ghidra)</button>
+      <button class="chip">quais pendências ele tem?</button>
+      <button class="chip">adicione testes para as funções principais</button>
     </div>
   </section>
 </main>
 
 <footer class="composer">
-  <textarea id="input" rows="1" placeholder="Peça algo… (Enter envia, Shift+Enter quebra linha)"></textarea>
+  <div id="slashmenu" class="slashmenu" hidden></div>
+  <div id="whomenu" class="whomenu" hidden></div>
+  <button id="who" class="who" type="button" title="Assistente e quem faz as tarefas"><span id="whoicon">🛠</span><span id="whoname">Programador</span></button>
+  <textarea id="input" rows="1" placeholder="Peça algo… ( / para comandos · Enter envia )"></textarea>
   <button id="send" class="primary">Enviar</button>
 </footer>
 
@@ -62,7 +62,13 @@
   <form id="settingsform" class="panel">
     <div class="drawer-head"><h2>Ajustes</h2><button type="button" class="ghost small close" data-close="settings">✕</button></div>
 
-    <h3>IA</h3>
+    <nav class="tabs">
+      <button type="button" data-tab="ia" class="on">IA</button>
+      <button type="button" data-tab="auto">Autonomia</button>
+      <button type="button" data-tab="skills">Skills e plugins</button>
+      <button type="button" data-tab="ferr">Ferramentas</button>
+    </nav>
+    <section class="tab" data-tab="ia">
     <label>Provedor <select name="provider"></select></label>
     <div id="cloudbox" hidden>
       <label>Chave de API <input name="api_key" type="password" autocomplete="off" placeholder="cole aqui a chave do provedor"></label>
@@ -77,7 +83,8 @@
     <p class="muted" id="modelhint">Abra o servidor de IA e clique em Testar conexão para ver seus modelos.</p>
     <div class="row"><button type="button" id="checkai" class="ghost small">Testar conexão</button><span id="checkres" class="muted"></span></div>
 
-    <h3>Autonomia</h3>
+    </section>
+    <section class="tab" data-tab="auto" hidden>
     <label class="radio"><input type="radio" name="level" value="automatico"> <b>Automático</b> — aplica sozinho quando os testes passam (desfazer volta atrás)</label>
     <label class="radio"><input type="radio" name="level" value="sugerir"> <b>Sugerir</b> — mostra a mudança e espera você aprovar</label>
     <label class="check"><input type="checkbox" name="green_mode"> Trabalhar até os testes passarem</label>
@@ -90,8 +97,9 @@
     <p class="muted">A IA pergunta uma vez antes de usar outra pasta. Permitidas:</p>
     <div id="dirs" class="dirs"></div>
 
-    <h3>Skills e plugins</h3>
-    <p class="muted">Skills ensinam a IA a fazer uma tarefa do seu jeito (padrão SKILL.md, o mesmo do Claude Code, Codex e AionUi). A IA lê uma skill quando ela combina com o pedido; você também pode chamar com <b>/nome pedido</b>. Plugins juntam skills e ferramentas.</p>
+    </section>
+    <section class="tab" data-tab="skills" hidden>
+    <p class="muted">Skills ensinam a IA a fazer uma tarefa do seu jeito; chame com <b>/nome</b>. Plugins (formato do Claude Code) trazem skills, /comandos, assistentes e ferramentas.</p>
     <div id="skilllist" class="skilllist"></div>
     <div class="row install">
       <input id="skillsrc" placeholder="link do GitHub (ex.: https://github.com/anthropics/skills), .zip ou pasta">
@@ -100,17 +108,23 @@
     </div>
     <div id="skillres" class="muted skillres"></div>
 
+    </section>
+    <section class="tab" data-tab="ferr" hidden>
+    <h3>Agentes de terminal</h3>
+    <p class="muted">Se você já usa Claude Code, Codex, Gemini CLI, Qwen Code, OpenCode ou Aider, o Fábrica pode mandar a tarefa para eles (escolha no botão ao lado da caixa de texto). As mudanças voltam para o Fábrica: testes, revisão e desfazer funcionam igual.</p>
+    <div id="agentlist" class="skilllist"></div>
     <h3>Robô de tela (Playwright)</h3>
-    <p class="muted">Deixa a IA abrir seu site ou app web no navegador, clicar nos botões, preencher campos e conferir a tela. Ex.: "teste todos os botões do site em http://localhost:3000". Precisa do <b>Node.js</b> instalado (nodejs.org); na primeira vez baixa o robô.</p>
+    <p class="muted">A IA abre seu site no navegador, clica e confere a tela (ex.: "teste os botões do site em http://localhost:3000"). Precisa do Node.js.</p>
     <label class="check"><input type="checkbox" name="nav_enabled"> Ativar robô de tela</label>
     <label class="check"><input type="checkbox" name="nav_show"> Mostrar o navegador enquanto o robô testa</label>
 
     <h3>Ghidra (ReVa)</h3>
-    <p class="muted">No Ghidra 12+, instale o ReVa, abra um projeto e mude a porta do ReVa para 8090 (Edit → Tool Options → ReVa), porque o llama-server usa a 8080.</p>
+    <p class="muted">Ghidra 12+ com o ReVa na porta 8090 (Edit → Tool Options → ReVa).</p>
     <label class="check"><input type="checkbox" name="reva_enabled"> Conectar ao ReVa</label>
     <label>Endereço do ReVa <input name="reva_url" placeholder="http://localhost:8090/mcp/message"></label>
     <div id="mcpstatus" class="muted"></div>
 
+    </section>
     <div class="row end"><button type="submit" class="primary">Salvar</button></div>
   </form>
 </div>
@@ -127,6 +141,7 @@
     <div class="task-head">
       <span class="chip-status"></span>
       <span class="goal"></span>
+      <span class="via muted"></span>
       <button class="del ghost small" title="Apagar tarefa">✕</button>
     </div>
     <div class="live muted"></div>

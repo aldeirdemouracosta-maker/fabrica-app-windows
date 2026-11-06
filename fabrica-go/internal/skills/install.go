@@ -2,6 +2,7 @@ package skills
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -85,12 +86,27 @@ func installFrom(root, dataDir string) (Installed, error) {
 		res.Plugins = append(res.Plugins, p.Name)
 		return res, nil
 	}
-	// senão, cada pasta com SKILL.md vira uma skill do usuário
-	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+	// catálogo de plugins do Claude Code (.claude-plugin/marketplace.json)
+	marketDirs, err := installMarketplace(root, dataDir, &res)
+	if err != nil {
+		return res, err
+	}
+	// senão, cada pasta de plugin vira um plugin e cada pasta com SKILL.md, uma skill
+	err = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil || !d.IsDir() {
 			return nil
 		}
+		if marketDirs[p] {
+			return filepath.SkipDir
+		}
 		if strings.HasPrefix(d.Name(), ".") && p != root && d.Name() != ".agents" && d.Name() != ".claude" {
+			return filepath.SkipDir
+		}
+		if pl, err := readPlugin(p); err == nil && p != root {
+			if err := replaceDir(p, filepath.Join(PluginsDir(dataDir), safeDirName(pl.Name))); err != nil {
+				return err
+			}
+			res.Plugins = append(res.Plugins, pl.Name)
 			return filepath.SkipDir
 		}
 		b, err := os.ReadFile(filepath.Join(p, "SKILL.md"))
@@ -110,10 +126,55 @@ func installFrom(root, dataDir string) (Installed, error) {
 	if err != nil {
 		return res, err
 	}
-	if len(res.Skills) == 0 {
+	if len(res.Skills) == 0 && len(res.Plugins) == 0 {
 		return res, errors.New("não achei nenhuma skill (pasta com SKILL.md) nem plugin (plugin.json)")
 	}
 	return res, nil
+}
+
+// installMarketplace instala os plugins listados em .claude-plugin/marketplace.json
+// que estão no próprio repositório ("source": "./plugins/nome"). Plugin sem
+// plugin.json ganha um, com o nome e a descrição do catálogo.
+func installMarketplace(root, dataDir string, res *Installed) (map[string]bool, error) {
+	done := map[string]bool{}
+	b, err := os.ReadFile(filepath.Join(root, ".claude-plugin", "marketplace.json"))
+	if err != nil {
+		return done, nil
+	}
+	var mk struct {
+		Plugins []struct {
+			Name        string          `json:"name"`
+			Description string          `json:"description"`
+			Source      json.RawMessage `json:"source"`
+		} `json:"plugins"`
+	}
+	if json.Unmarshal(b, &mk) != nil {
+		return done, nil
+	}
+	for _, pl := range mk.Plugins {
+		var src string
+		if json.Unmarshal(pl.Source, &src) != nil || !strings.HasPrefix(src, "./") || pl.Name == "" {
+			continue // plugins de outros repositórios ficam de fora
+		}
+		dir := filepath.Join(root, filepath.FromSlash(strings.TrimPrefix(src, "./")))
+		if rel, err := filepath.Rel(root, dir); err != nil || strings.HasPrefix(rel, "..") {
+			continue
+		}
+		if st, err := os.Stat(dir); err != nil || !st.IsDir() {
+			continue
+		}
+		dest := filepath.Join(PluginsDir(dataDir), safeDirName(pl.Name))
+		if err := replaceDir(dir, dest); err != nil {
+			return done, err
+		}
+		if _, err := readPlugin(dest); err != nil {
+			meta, _ := json.Marshal(map[string]string{"name": pl.Name, "description": pl.Description})
+			_ = os.WriteFile(filepath.Join(dest, "plugin.json"), meta, 0o644)
+		}
+		res.Plugins = append(res.Plugins, pl.Name)
+		done[dir] = true
+	}
+	return done, nil
 }
 
 func safeDirName(s string) string {

@@ -120,3 +120,17 @@ pre { background: #070c10; border: 1px solid var(--line); border-radius: 8px; pa
 .skillres { margin: 0 16px; font-size: 12px; white-space: pre-wrap; }
 [hidden] { display: none !important; }
 .chip-status.analise { color: var(--accent); }
+.via { font-size: 11px; white-space: nowrap; }
+.via:empty { display: none; }
+.composer { position: relative; align-items: flex-end; }
+.who { background: var(--panel2); border: 1px solid var(--line); border-radius: var(--radius); padding: 9px 10px; display: flex; gap: 6px; align-items: center; max-width: 220px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 13px; }
+.who:hover { border-color: var(--accent); }
+#whoname { overflow: hidden; text-overflow: ellipsis; }
+.whomenu, .slashmenu { position: absolute; bottom: calc(100% + 6px); left: max(16px, calc((100% - 820px) / 2)); width: min(380px, calc(100% - 32px)); max-height: 60vh; overflow-y: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 8px; z-index: 15; box-shadow: 0 -10px 30px #000a; }
+.whomenu .menu-item small, .slashmenu .menu-item small { display: block; color: var(--muted); font-size: 11px; }
+.menu-item.current { color: var(--accent); background: var(--panel2); }
+.tabs { display: flex; gap: 4px; padding: 10px 16px 0; border-bottom: 1px solid var(--line); overflow-x: auto; }
+.tabs button { background: transparent; border: 0; border-bottom: 2px solid transparent; border-radius: 0; padding: 6px 10px; color: var(--muted); white-space: nowrap; }
+.tabs button.on { color: var(--text); border-bottom-color: var(--accent); }
+section.tab { padding-top: 8px; }
+@media (max-width: 560px) { #whoname { display: none; } }

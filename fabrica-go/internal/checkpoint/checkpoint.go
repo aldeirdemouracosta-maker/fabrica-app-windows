@@ -26,6 +26,7 @@ type Manifest struct {
 type Edit struct {
 	Path    string // absoluto
 	Content string
+	Delete  bool `json:",omitempty"` // apagar o arquivo
 }
 
 type Store struct{ dir string }
@@ -56,6 +57,15 @@ func (s *Store) Apply(label string, edits []Edit) (string, error) {
 		return "", err
 	}
 	for i, e := range edits {
+		if e.Delete {
+			if err := os.Remove(e.Path); err != nil && !os.IsNotExist(err) {
+				partial := m
+				partial.Files = m.Files[:i+1]
+				_ = restore(base, partial)
+				return "", fmt.Errorf("falha ao apagar %s: %w", e.Path, err)
+			}
+			continue
+		}
 		err := os.MkdirAll(filepath.Dir(e.Path), 0o755)
 		if err == nil {
 			err = os.WriteFile(e.Path, []byte(e.Content), 0o644)

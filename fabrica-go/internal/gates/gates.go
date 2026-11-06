@@ -125,6 +125,7 @@ func Detect(root string) []Gate {
 type Pending struct {
 	Rel     string
 	Content string
+	Delete  bool // o arquivo foi apagado
 }
 
 // Run copia o projeto para uma pasta temporária, aplica as edições e roda os gates.
@@ -144,6 +145,10 @@ func Run(ctx context.Context, root string, pending []Pending, timeout time.Durat
 	for _, p := range pending {
 		dst := filepath.Join(tmp, filepath.FromSlash(p.Rel))
 		if !strings.HasPrefix(dst, tmp) {
+			continue
+		}
+		if p.Delete {
+			_ = os.Remove(dst)
 			continue
 		}
 		_ = os.MkdirAll(filepath.Dir(dst), 0o755)

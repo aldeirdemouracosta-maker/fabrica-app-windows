@@ -665,3 +665,38 @@ func TestAnalyzeQuestionReadsButDoesNotEdit(t *testing.T) {
 		t.Fatal("o modelo não soube que era só análise")
 	}
 }
+
+func TestAssistantRulesAndProjectCommand(t *testing.T) {
+	e, f, _, proj := setup(t, []map[string]any{{"thought": "ok", "action": "finish", "summary": "feito"}})
+	os.MkdirAll(filepath.Join(proj, ".claude", "commands"), 0o755)
+	os.WriteFile(filepath.Join(proj, ".claude", "commands", "explique.md"), []byte("---\ndescription: Explica um arquivo\n---\nExplique o arquivo $ARGUMENTS para um iniciante.\n"), 0o644)
+	cfg := e.Config()
+	cfg.Assistant = "testador"
+	e.SaveConfig(cfg)
+	if _, ok := skillsHas(e, "explique"); !ok {
+		t.Fatal("comando do projeto não aparece")
+	}
+	kind, err := e.Send("/explique calc.go")
+	if kind != "skill" || err != nil {
+		t.Fatalf("kind=%s err=%v", kind, err)
+	}
+	tk := waitTask(t, e, func(t tasks.Task) bool { return t.Status != tasks.Queued && t.Status != tasks.Running })
+	if tk.Assistant != "testador" {
+		t.Fatalf("assistente=%q", tk.Assistant)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	p := strings.Join(f.prompts, "\n")
+	if !strings.Contains(p, "Explique o arquivo calc.go para um iniciante") || !strings.Contains(p, "ASSISTENTE: Testador") {
+		t.Fatal("o pedido não levou o comando expandido e as regras do assistente")
+	}
+}
+
+func skillsHas(e *Engine, name string) (string, bool) {
+	for _, c := range e.Commands() {
+		if c.Name == name {
+			return c.Description, true
+		}
+	}
+	return "", false
+}

@@ -40,6 +40,8 @@ type Plugin struct {
 	Dir         string             `json:"dir"`
 	MCP         []config.MCPServer `json:"mcp"`
 	Skills      int                `json:"skills"`
+	Commands    int                `json:"commands"`
+	Agents      int                `json:"agents"`
 	Enabled     bool               `json:"enabled"`
 }
 
@@ -47,15 +49,30 @@ var nameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
 
 // Parse lê o cabeçalho (entre ---) e devolve nome, descrição e corpo.
 func Parse(text string) (name, desc, body string, err error) {
+	head, body, err := frontmatter(text)
+	if err != nil {
+		return "", "", "", err
+	}
+	name, desc = head["name"], head["description"]
+	if name == "" || desc == "" {
+		return "", "", "", errors.New("SKILL.md precisa de name e description")
+	}
+	return name, desc, body, nil
+}
+
+// frontmatter lê o cabeçalho YAML simples (chave: valor, e valores em várias
+// linhas com > ou |) entre --- e devolve as chaves e o corpo.
+func frontmatter(text string) (map[string]string, string, error) {
 	text = strings.TrimPrefix(strings.ReplaceAll(text, "\r\n", "\n"), "\ufeff")
 	if !strings.HasPrefix(text, "---\n") {
-		return "", "", "", errors.New("SKILL.md sem cabeçalho (---)")
+		return nil, "", errors.New("arquivo sem cabeçalho (---)")
 	}
 	end := strings.Index(text[4:], "\n---")
 	if end < 0 {
-		return "", "", "", errors.New("cabeçalho do SKILL.md não fecha (---)")
+		return nil, "", errors.New("cabeçalho não fecha (---)")
 	}
 	head, body := text[4:4+end], strings.TrimSpace(text[4+end+4:])
+	out := map[string]string{}
 	lines := strings.Split(head, "\n")
 	for i := 0; i < len(lines); i++ {
 		k, v, ok := strings.Cut(lines[i], ":")
@@ -71,18 +88,9 @@ func Parse(text string) (name, desc, body string, err error) {
 			}
 			v = strings.TrimSpace(strings.Join(parts, " "))
 		}
-		v = strings.Trim(v, `"'`)
-		switch strings.TrimSpace(k) {
-		case "name":
-			name = v
-		case "description":
-			desc = v
-		}
+		out[strings.TrimSpace(k)] = strings.Trim(v, `"'`)
 	}
-	if name == "" || desc == "" {
-		return "", "", "", errors.New("SKILL.md precisa de name e description")
-	}
-	return name, desc, body, nil
+	return out, body, nil
 }
 
 func loadDir(dir, source string, removable bool) []Skill {
@@ -197,6 +205,8 @@ func readPlugin(dir string) (Plugin, error) {
 	}
 	sort.Slice(p.MCP, func(i, j int) bool { return p.MCP[i].Name < p.MCP[j].Name })
 	p.Skills = len(loadDir(filepath.Join(dir, "skills"), "", false))
+	p.Commands = len(loadCommands(filepath.Join(dir, "commands"), ""))
+	p.Agents = len(loadAssistants(filepath.Join(dir, "agents"), ""))
 	return p, nil
 }
 
