@@ -161,3 +161,16 @@ func TestSharedSkillsDirAndSymlinkedSkillBothWork(t *testing.T) {
 		t.Fatalf("o projeto deveria ganhar da compartilhada: %+v", sk2)
 	}
 }
+
+func TestNewBuiltinSkillsLoad(t *testing.T) {
+	all := All("", t.TempDir(), nil)
+	for _, name := range []string{"fontes-oficiais", "arquitetura"} {
+		sk, ok := Find(all, name)
+		if !ok {
+			t.Fatalf("faltou a skill embutida %s", name)
+		}
+		if sk.Source != "embutida" || sk.Description == "" || !strings.Contains(sk.Body(), "#") {
+			t.Fatalf("%s: %+v", name, sk)
+		}
+	}
+}

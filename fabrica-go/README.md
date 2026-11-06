@@ -122,7 +122,7 @@ uma pasta com `SKILL.md` (nome, descrição e instruções). A IA vê só a list
 instruções de uma skill quando ela combina com o pedido; você também pode chamar direto:
 `/revisar-codigo veja o login`.
 
-- **Embutidas:** revisar-codigo, escrever-testes, auditar-seguranca, refatorar, criar-skill.
+- **Embutidas:** revisar-codigo, escrever-testes, auditar-seguranca, refatorar, criar-skill, fontes-oficiais, arquitetura.
 - **Do projeto:** `.agents/skills/` ou `.claude/skills/` (valem só naquele projeto).
 - **Compartilhadas entre agentes:** skills instaladas por ferramentas como o [skills.sh](https://skills.sh)
   em `~/.agents/skills/` (o mesmo lugar que o Claude Code, Codex, Cursor etc. usam, com
