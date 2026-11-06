@@ -123,6 +123,16 @@ const ok = (msg) => console.log(`✓ ${++n}. ${msg}`);
   await shot("assistente");
   await page.locator("#whomenu [data-assistant=programador]").click();
   await page.locator("#whoname", { hasText: "Programador" }).waitFor();
+  // Painel de arquivos: lista, abre um arquivo e mostra o diff pendente
+  await page.click("#filesbtn");
+  await page.locator("#filetree .ftrow", { hasText: "calc.go" }).waitFor();
+  await page.locator("#filetree .ftrow", { hasText: "calc.go" }).click();
+  await page.locator("#fileviewname", { hasText: "calc.go" }).waitFor();
+  await page.locator("#fileviewtext", { hasText: "func Add" }).waitFor();
+  await shot("painel-arquivos");
+  await page.click("[data-close=filepanel]");
+  ok("Painel de arquivos: lista e mostra o conteúdo/diff de um arquivo");
+
   // Agendamentos: criar com intervalo, listar e remover
   await page.click("#settingsbtn");
   await page.click("[data-tab=agenda]");

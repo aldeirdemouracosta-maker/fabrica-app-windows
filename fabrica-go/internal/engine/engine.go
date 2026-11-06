@@ -787,6 +787,17 @@ func (e *Engine) DeleteTask(id string) error {
 }
 
 // ReadFile devolve o conteúdo de um arquivo do projeto (ou de pasta permitida) para a tela.
+// ProjectFiles lista os arquivos do projeto (até 2000), para o painel lateral.
+func (e *Engine) ProjectFiles() ([]string, bool) {
+	e.mu.Lock()
+	ws := e.ws
+	e.mu.Unlock()
+	if ws == nil {
+		return nil, false
+	}
+	return ws.ListFiles(ws.Root, 2000)
+}
+
 func (e *Engine) ReadFile(rel string) (string, error) {
 	e.mu.Lock()
 	ws := e.ws

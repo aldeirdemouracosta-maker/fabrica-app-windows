@@ -44,6 +44,8 @@ function renderStatus(s) {
   $("#projname").textContent = name;
   $("#project").title = s.project || "Abrir projeto";
   $("#working").hidden = !s.working;
+  $("#filesbtn").hidden = !s.project;
+  if (!s.project) $("#filepanel").hidden = true;
   const w = $("#warning");
   w.hidden = !s.warning;
   w.textContent = s.warning ? "⚠ " + s.warning : "";
@@ -228,6 +230,56 @@ async function viewFile(rel) {
   $("#viewer").hidden = false;
 }
 
+// diff pendente de um arquivo: o pedaço dele dentro do diff de uma tarefa
+// "para revisar" ou "aplicada" mais recente que o tenha mudado.
+function fileDiffChunk(rel) {
+  const t = tasks.find((x) => (x.files || []).includes(rel) && (x.status === "para revisar" || x.status === "aplicada") && x.diff);
+  if (!t) return null;
+  const parts = t.diff.split(/(?=^--- a\/)/m);
+  const chunk = parts.find((p) => p.startsWith(`--- a/${rel}
+`) || p.startsWith(`--- a/${rel}
+`));
+  return chunk ? { task: t, chunk } : null;
+}
+
+// ---------- painel de arquivos ----------
+
+async function loadFileTree() {
+  const r = await api().ProjectFiles();
+  const box = $("#filetree");
+  box.textContent = "";
+  $("#fileview").hidden = true;
+  const files = r.files || [];
+  if (!files.length) { box.append(el("div", "muted", "Nenhum arquivo.")); return; }
+  let lastDir = null;
+  for (const f of files) {
+    const dir = f.includes("/") ? f.slice(0, f.lastIndexOf("/")) : "";
+    if (dir !== lastDir) { box.append(el("div", "ftdir", dir || "/")); lastDir = dir; }
+    const name = f.includes("/") ? f.slice(f.lastIndexOf("/") + 1) : f;
+    box.append(button(name, "ftrow", () => openFileInPanel(f)));
+  }
+  if (r.truncated) box.append(el("div", "muted", "… lista cortada em 2000 arquivos"));
+}
+
+async function openFileInPanel(rel) {
+  $("#fileviewname").textContent = rel;
+  const pane = $("#fileview"), pre = $("#fileviewtext");
+  pane.hidden = false;
+  const pending = fileDiffChunk(rel);
+  if (pending) {
+    colorDiff(pre, pending.chunk);
+  } else {
+    const r = await api().ReadFile(rel);
+    pre.textContent = r.error ? "✖ " + r.error : r.text;
+  }
+}
+
+async function toggleFilePanel() {
+  const p = $("#filepanel");
+  p.hidden = !p.hidden;
+  if (!p.hidden) loadFileTree();
+}
+
 // ---------- enviar ----------
 
 async function submit(text) {
@@ -252,6 +304,7 @@ async function submit(text) {
 
 function resetFeed() {
   loadChoices();
+  $("#filepanel").hidden = true;
   for (const c of cards.values()) c.remove();
   cards.clear();
   for (const m of feed.querySelectorAll(".msg")) m.remove();
@@ -548,6 +601,8 @@ function bind() {
   });
   $("#openfolder").onclick = () => { $("#projmenu").hidden = true; api().OpenFolder(); };
   $("#tasksbtn").onclick = () => { $("#drawer").hidden = !$("#drawer").hidden; renderDrawer(); };
+  $("#filesbtn").onclick = toggleFilePanel;
+  $("#filebackbtn").onclick = () => { $("#fileview").hidden = true; };
   $("#clearbtn").onclick = async () => {
     const n = await api().ClearFinished();
     for (const [id, c] of cards) if (!["na fila", "trabalhando", "para revisar", "falhou"].includes(c._task?.status)) { c.remove(); cards.delete(id); }
@@ -581,7 +636,7 @@ function bind() {
   };
   for (const b of document.querySelectorAll("[data-close]")) b.onclick = () => { $("#" + b.dataset.close).hidden = true; };
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") for (const id of ["settings", "drawer", "viewer", "projmenu", "whomenu", "slashmenu"]) $("#" + id).hidden = true;
+    if (e.key === "Escape") for (const id of ["settings", "drawer", "viewer", "projmenu", "whomenu", "slashmenu", "filepanel"]) $("#" + id).hidden = true;
   });
 
   const on = window.runtime.EventsOn;

@@ -13,6 +13,7 @@
   </button>
   <span id="working" class="working" hidden>trabalhando…</span>
   <div class="spacer"></div>
+  <button id="filesbtn" class="ghost" title="Arquivos do projeto" hidden>Arquivos</button>
   <button id="tasksbtn" class="ghost" title="Tarefas anteriores">Tarefas<span id="taskcount" class="count" hidden></span></button>
   <button id="settingsbtn" class="ghost" title="Ajustes">Ajustes</button>
 </header>
@@ -29,6 +30,15 @@
 
 <div id="warning" class="warning" hidden></div>
 
+<div class="body">
+<aside id="filepanel" class="filepanel" hidden>
+  <div class="drawer-head"><h2>Arquivos</h2><button type="button" class="ghost small close" data-close="filepanel">✕</button></div>
+  <div id="filetree" class="filetree"></div>
+  <div id="fileview" class="fileview" hidden>
+    <div class="drawer-head"><button type="button" id="filebackbtn" class="ghost small">← lista</button><span id="fileviewname"></span></div>
+    <pre id="fileviewtext"></pre>
+  </div>
+</aside>
 <main id="feed" class="feed">
   <section id="welcome" class="welcome">
     <h1>O que vamos fazer?</h1>
@@ -40,6 +50,7 @@
     </div>
   </section>
 </main>
+</div>
 
 <footer class="composer">
   <div id="slashmenu" class="slashmenu" hidden></div>

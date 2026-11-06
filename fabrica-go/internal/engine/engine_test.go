@@ -728,3 +728,22 @@ func TestScheduledTaskSkippedWhenProjectClosed(t *testing.T) {
 		t.Fatal("não deveria disparar com o projeto fechado")
 	}
 }
+
+func TestProjectFilesListsProjectTree(t *testing.T) {
+	e, _, _, proj := setup(t, nil)
+	os.WriteFile(filepath.Join(proj, "util.go"), []byte("package calc\n"), 0o644)
+	files, truncated := e.ProjectFiles()
+	if truncated {
+		t.Fatal("não deveria estar cortado")
+	}
+	joined := strings.Join(files, ",")
+	for _, want := range []string{"calc.go", "calc_test.go", "go.mod", "util.go"} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("faltou %s em %v", want, files)
+		}
+	}
+	e.CloseProject()
+	if files, ok := e.ProjectFiles(); files != nil || ok {
+		t.Fatalf("sem projeto deveria vir vazio: %v %v", files, ok)
+	}
+}

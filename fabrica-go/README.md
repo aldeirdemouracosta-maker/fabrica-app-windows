@@ -43,6 +43,10 @@ funcionam: a tarefa recebe a conversa recente e o resultado das últimas tarefas
 modelo repetir uma ação, o Fábrica avisa e ele muda de estratégia; se mesmo assim travar
 ou bater no limite de passos, o cartão diz o que foi feito até ali.
 
+**Arquivos (botão no topo):** painel lateral com a árvore do projeto. Clique num
+arquivo para ver o conteúdo; se ele tiver mudança pendente ou recém-aplicada, mostra
+o diff colorido em vez do conteúdo inteiro.
+
 Cada tarefa é um cartão com o andamento ao vivo. Os botões aparecem só quando
 servem: **Parar** (trabalhando), **Aplicar/Descartar** (esperando revisão),
 **Desfazer** (aplicada) e **✕** para apagar. As tarefas antigas ficam em

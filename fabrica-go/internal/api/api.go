@@ -80,6 +80,12 @@ func (a *API) Cancel()                           { a.E.Cancel() }
 func (a *API) RunGates() []gates.Result          { return a.E.RunGates() }
 func (a *API) SaveConfig(c config.Config) string { return errText(a.E.SaveConfig(c)) }
 
+// ProjectFiles: a lista de arquivos do projeto, para o painel lateral.
+func (a *API) ProjectFiles() map[string]any {
+	files, truncated := a.E.ProjectFiles()
+	return map[string]any{"files": files, "truncated": truncated}
+}
+
 // ReadFile mostra um arquivo do projeto: {"text": ..., "error": ...}.
 func (a *API) ReadFile(rel string) map[string]string {
 	text, err := a.E.ReadFile(rel)
