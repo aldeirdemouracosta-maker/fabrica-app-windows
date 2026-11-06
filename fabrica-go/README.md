@@ -124,6 +124,9 @@ instruções de uma skill quando ela combina com o pedido; você também pode ch
 
 - **Embutidas:** revisar-codigo, escrever-testes, auditar-seguranca, refatorar, criar-skill.
 - **Do projeto:** `.agents/skills/` ou `.claude/skills/` (valem só naquele projeto).
+- **Compartilhadas entre agentes:** skills instaladas por ferramentas como o [skills.sh](https://skills.sh)
+  em `~/.agents/skills/` (o mesmo lugar que o Claude Code, Codex, Cursor etc. usam, com
+  symlink) aparecem no Fábrica sozinhas — não precisa reinstalar.
 - **Instalar:** Ajustes → Skills e plugins → cole um link do GitHub (ex.:
   `https://github.com/anthropics/skills`), escolha um `.zip` ou uma pasta → **Instalar**.
   Cada skill pode ser ligada/desligada; as instaladas podem ser removidas (✕).

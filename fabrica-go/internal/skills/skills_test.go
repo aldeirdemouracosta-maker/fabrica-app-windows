@@ -118,3 +118,46 @@ func TestInstallFromGitHub(t *testing.T) {
 	}
 	t.Logf("%d skills: %v", len(res.Skills), res.Skills)
 }
+
+func TestSharedSkillsDirAndSymlinkedSkillBothWork(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home) // os.UserHomeDir no Windows
+	if SharedDir() != filepath.Join(home, ".agents", "skills") {
+		t.Fatalf("SharedDir() = %q", SharedDir())
+	}
+
+	canonical := t.TempDir() // simula a pasta real de outro agente
+	write(t, filepath.Join(canonical, "reverse-engineer-anything", "SKILL.md"),
+		"---\nname: reverse-engineer-anything\ndescription: investiga um binário e documenta o que ele faz\n---\ncorpo\n")
+	shared := SharedDir()
+	if err := os.MkdirAll(shared, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(canonical, "reverse-engineer-anything"), filepath.Join(shared, "reverse-engineer-anything")); err != nil {
+		t.Skipf("link simbólico indisponível neste ambiente: %v", err)
+	}
+
+	data := t.TempDir()
+	list := All("", data, nil)
+	sk, ok := Find(list, "reverse-engineer-anything")
+	if !ok {
+		t.Fatalf("não achou a skill symlinkada em %v", list)
+	}
+	if sk.Source != "compartilhada" {
+		t.Fatalf("origem errada: %q", sk.Source)
+	}
+	if !strings.Contains(sk.Body(), "corpo") {
+		t.Fatalf("corpo não leu pelo link: %q", sk.Body())
+	}
+
+	// a skill do projeto, com o mesmo nome, ganha da compartilhada
+	proj := t.TempDir()
+	write(t, filepath.Join(proj, ".agents", "skills", "reverse-engineer-anything", "SKILL.md"),
+		"---\nname: reverse-engineer-anything\ndescription: versão do projeto\n---\nx\n")
+	withProj := All(proj, data, nil)
+	sk2, _ := Find(withProj, "reverse-engineer-anything")
+	if sk2.Source != "projeto" {
+		t.Fatalf("o projeto deveria ganhar da compartilhada: %+v", sk2)
+	}
+}

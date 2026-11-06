@@ -100,7 +100,7 @@ func loadDir(dir, source string, removable bool) []Skill {
 		return nil
 	}
 	for _, e := range entries {
-		if !e.IsDir() {
+		if !isDirOrSymlinkToDir(dir, e) {
 			continue
 		}
 		b, err := os.ReadFile(filepath.Join(dir, e.Name(), "SKILL.md"))
@@ -115,6 +115,20 @@ func loadDir(dir, source string, removable bool) []Skill {
 			Dir: filepath.Join(dir, e.Name()), Removable: removable, body: body})
 	}
 	return out
+}
+
+// isDirOrSymlinkToDir: os.ReadDir não segue links, então uma pasta de skill
+// symlinkada (comum em instaladores cross-agent, como o skills.sh) apareceria
+// como "não é pasta" sem isto.
+func isDirOrSymlinkToDir(dir string, e os.DirEntry) bool {
+	if e.IsDir() {
+		return true
+	}
+	if e.Type()&fs.ModeSymlink == 0 {
+		return false
+	}
+	st, err := os.Stat(filepath.Join(dir, e.Name()))
+	return err == nil && st.IsDir()
 }
 
 func loadBuiltin() []Skill {
@@ -210,14 +224,29 @@ func readPlugin(dir string) (Plugin, error) {
 	return p, nil
 }
 
-// All junta as skills na ordem de prioridade: projeto > usuário > plugins > embutidas
-// (o mesmo nome mais acima esconde os de baixo). disabled usa o nome da skill.
+// SharedDir: a pasta compartilhada entre agentes (~/.agents/skills), usada por
+// instaladores como o skills.sh — o mesmo skill symlinkado em Claude Code, Codex,
+// Cursor etc. acaba disponível no Fábrica também, sem precisar reinstalar.
+func SharedDir() string {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(home, ".agents", "skills")
+}
+
+// All junta as skills na ordem de prioridade: projeto > compartilhada (~/.agents/skills,
+// de instaladores como o skills.sh) > usuário > plugins > embutidas (o mesmo nome mais
+// acima esconde os de baixo). disabled usa o nome da skill.
 func All(projectRoot, dataDir string, disabled map[string]bool) []Skill {
 	var groups [][]Skill
 	if projectRoot != "" {
 		for _, d := range []string{filepath.Join(".agents", "skills"), filepath.Join(".claude", "skills")} {
 			groups = append(groups, loadDir(filepath.Join(projectRoot, d), "projeto", false))
 		}
+	}
+	if shared := SharedDir(); shared != "" {
+		groups = append(groups, loadDir(shared, "compartilhada", false))
 	}
 	groups = append(groups, loadDir(SkillsDir(dataDir), "usuário", true))
 	for _, p := range Plugins(dataDir, disabled) {
