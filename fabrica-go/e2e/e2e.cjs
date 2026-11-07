@@ -237,10 +237,8 @@ const ok = (msg) => console.log(`✓ ${++n}. ${msg}`);
   await page.locator("#convmenu:not([hidden]) .convrow.current button", { hasText: "✕" }).waitFor();
   await page.locator("#convlist .convrow.current button", { hasText: "✕" }).click();
   await page.locator("#convbtn", { hasText: "Conversa 1" }).waitFor();
-  await page.click("#tasksbtn");
-  await page.locator("#tasklist .task", { hasText: goal }).waitFor();
-  await page.click("[data-close=drawer]");
-  ok("Conversas: criar, trocar isola as tarefas, renomear e apagar volta para a anterior");
+  await card(goal).waitFor(); // a tarefa reaparece NO FEED, não só na gaveta — "as conversas não podem sumir"
+  ok("Conversas: criar, trocar isola as tarefas, renomear e apagar volta para a anterior (e o feed não some)");
 
   // Comando com aprovação
   const inst = "instale as dependências do projeto";

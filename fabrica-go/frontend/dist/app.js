@@ -36,7 +36,19 @@ async function refresh() {
   tasks = st.tasks || [];
   renderStatus(st.status);
   renderDrawer();
+  // tarefas que já existiam (de antes de abrir a tela, ou de trocar de
+  // conversa/projeto) e ainda não têm cartão: cria agora, na ordem em que
+  // aconteceram, para a conversa não parecer vazia quando não está.
+  const missing = tasks.filter((t) => !cards.has(t.id)).sort((a, b) => new Date(a.created) - new Date(b.created));
+  for (const t of missing) {
+    $("#welcome").hidden = true;
+    const c = makeCard(t);
+    cards.set(t.id, c);
+    feed.append(c);
+  }
+  if (missing.length) scrollEnd();
   for (const t of tasks) if (cards.has(t.id)) fillCard(cards.get(t.id), t);
+  if (!tasks.length && !feed.querySelector(".msg")) $("#welcome").hidden = false;
 }
 
 function renderStatus(s) {
