@@ -337,10 +337,12 @@ ANEXO (${att.name}, ${fmtSize(att.size)}):
 \`\`\`
 ${att.text}
 \`\`\``;
-  const motivo = att.tooBig ? "grande demais para incluir o conteúdo" : "arquivo binário";
+  if (att.tooBig) return `
+
+ANEXO: ${att.path} (${fmtSize(att.size)}, grande demais para incluir aqui — leia com read_file em partes se estiver dentro do projeto).`;
   return `
 
-ANEXO: ${att.path} (${fmtSize(att.size)}, ${motivo} — leia com read_file se estiver dentro do projeto).`;
+ANEXO: ${att.path} (${fmtSize(att.size)}, arquivo binário — o conteúdo não pode ser lido nem analisado, nenhuma ferramenta mostra o que tem dentro; use só o nome, o tamanho e o caminho).`;
 }
 
 async function submit(text) {
