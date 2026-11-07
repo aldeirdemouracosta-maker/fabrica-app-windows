@@ -122,7 +122,15 @@ pre { background: #070c10; border: 1px solid var(--line); border-radius: 8px; pa
 .chip-status.analise { color: var(--accent); }
 .via { font-size: 11px; white-space: nowrap; }
 .via:empty { display: none; }
-.composer { position: relative; align-items: flex-end; }
+.composer { position: relative; flex-direction: column; align-items: stretch; }
+.composer-row { display: flex; gap: 8px; align-items: flex-end; }
+.attach { align-self: flex-end; padding: 9px 10px; }
+.attachchip { display: flex; align-items: center; gap: 8px; background: var(--panel2); border: 1px solid var(--line);
+  border-radius: 8px; padding: 6px 10px; margin-bottom: 8px; font-size: 12px; max-width: fit-content; }
+.attachchip .name { font-family: Consolas, "Cascadia Mono", monospace; }
+.attachchip .size { color: var(--muted); }
+.attachchip button { background: transparent; border: 0; color: var(--muted); padding: 0 2px; font-size: 13px; }
+.attachchip button:hover { color: var(--bad); }
 .who { background: var(--panel2); border: 1px solid var(--line); border-radius: var(--radius); padding: 9px 10px; display: flex; gap: 6px; align-items: center; max-width: 220px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 13px; }
 .who:hover { border-color: var(--accent); }
 #whoname { overflow: hidden; text-overflow: ellipsis; }

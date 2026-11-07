@@ -7,6 +7,7 @@ const path = require("path");
 
 const [url, proj, shots] = process.argv.slice(2);
 let zipNext = null; // próxima resposta para a pergunta de caminho (.zip)
+let attachNext = null; // próxima resposta para a pergunta de caminho (anexar arquivo)
 const calc = () => fs.readFileSync(path.join(proj, "calc.go"), "utf8");
 let n = 0;
 const ok = (msg) => console.log(`✓ ${++n}. ${msg}`);
@@ -20,6 +21,11 @@ const ok = (msg) => console.log(`✓ ${++n}. ${msg}`);
   page.on("dialog", (d) => {
     dialogs.push(d.message());
     if (d.type() !== "prompt") return d.accept();
+    if (d.message().includes("anexar")) {
+      const answer = attachNext || "";
+      attachNext = null;
+      return d.accept(answer);
+    }
     const answer = zipNext || proj;
     zipNext = null;
     d.accept(answer);
@@ -161,6 +167,10 @@ const ok = (msg) => console.log(`✓ ${++n}. ${msg}`);
   if ((await page.inputValue("#input")) !== "/revisar-codigo ") throw new Error("Tab não completou o comando");
   await page.fill("#input", "");
   ok("Assistente no botão da caixa de texto e menu de /comandos");
+
+  await send("alguma pergunta de teste simples sem anexo nenhum");
+  await page.locator(".msg.ai").last().waitFor();
+  ok("pergunta de bisseccao simples");
 
   // Projeto novo: a IA escreve o AGENTS.md sozinha
   await status("AGENTS.md", "aplicada");

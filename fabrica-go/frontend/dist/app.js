@@ -296,13 +296,64 @@ async function toggleFilePanel() {
 
 // ---------- enviar ----------
 
+// ---------- anexar arquivo ----------
+
+let attachment = null; // {path, name, size, text?, binary?, tooBig?}
+
+function fmtSize(n) {
+  if (n < 1024) return n + " B";
+  if (n < 1024 * 1024) return (n / 1024).toFixed(1) + " KB";
+  return (n / 1024 / 1024).toFixed(1) + " MB";
+}
+
+function renderAttachChip() {
+  const box = $("#attachchip");
+  box.textContent = "";
+  box.hidden = !attachment;
+  if (!attachment) return;
+  box.append(el("span", "name", "📎 " + attachment.name));
+  if (attachment.size != null) box.append(el("span", "size", fmtSize(attachment.size)));
+  if (attachment.tooBig) box.append(el("span", "size", "— grande demais pra anexar o conteúdo; só o caminho vai no pedido"));
+  else if (attachment.binary) box.append(el("span", "size", "— arquivo binário; só o caminho vai no pedido"));
+  box.append(button("✕", "", () => { attachment = null; renderAttachChip(); }));
+}
+
+async function pickAttachment() {
+  const p = await api().PickAttachmentPath();
+  if (!p) return;
+  const r = await api().ReadAttachment(p);
+  if (r.error) { say("notice error", r.error); return; }
+  attachment = { path: p, ...r };
+  renderAttachChip();
+  input.focus();
+}
+
+// attachmentBlock: o que entra no pedido mandado pra IA (depois do que você
+// escreveu, pra não atrapalhar o reconhecimento de "isso é uma tarefa").
+function attachmentBlock(att) {
+  if (att.text != null) return `
+
+ANEXO (${att.name}, ${fmtSize(att.size)}):
+\`\`\`
+${att.text}
+\`\`\``;
+  const motivo = att.tooBig ? "grande demais para incluir o conteúdo" : "arquivo binário";
+  return `
+
+ANEXO: ${att.path} (${fmtSize(att.size)}, ${motivo} — leia com read_file se estiver dentro do projeto).`;
+}
+
 async function submit(text) {
   text = (text ?? input.value).trim();
-  if (!text) return;
+  const att = attachment;
+  if (!text && !att) return;
   input.value = "";
   autosize();
-  say("user", text);
-  const r = await api().Send(text);
+  attachment = null;
+  renderAttachChip();
+  say("user", text + (att ? `\n📎 ${att.name}` : ""));
+  const sent = (text || "veja o anexo") + (att ? attachmentBlock(att) : "");
+  const r = await api().Send(sent);
   if (r.error) {
     if (r.error.includes("abra um projeto")) {
       say("notice", "Primeiro escolha a pasta do projeto.");
@@ -310,8 +361,7 @@ async function submit(text) {
     }
     return say("notice error", r.error);
   }
-  if (r.kind === "chat") { chatEl = say("ai", ""); chatEl.classList.add("muted"); chatEl.textContent = "…"; }
-  else if (r.kind === "undo") say("notice", "Desfeito.");
+  if (r.kind === "undo") say("notice", "Desfeito.");
   else if (r.kind === "apply") say("notice", "Aplicado.");
   else if (r.kind === "reject") say("notice", "Descartado.");
 }
@@ -319,6 +369,8 @@ async function submit(text) {
 function resetFeed() {
   loadChoices();
   $("#filepanel").hidden = true;
+  attachment = null;
+  renderAttachChip();
   for (const c of cards.values()) c.remove();
   cards.clear();
   for (const m of feed.querySelectorAll(".msg")) m.remove();
@@ -698,6 +750,7 @@ function bind() {
   $("#settingsbtn").onclick = openSettings;
   for (const b of document.querySelectorAll(".tabs button")) b.onclick = () => showTab(b.dataset.tab);
   $("#who").onclick = toggleWho;
+  $("#attachbtn").onclick = pickAttachment;
   $("#schedkind").onchange = schedKindChanged;
   $("#schedadd").onclick = addSchedule;
   input.addEventListener("input", slashMenu);
@@ -732,7 +785,6 @@ function bind() {
   on("notice", (m) => say("notice", m));
   on("chat", (piece) => {
     if (!chatEl) chatEl = say("ai", "");
-    if (chatEl.classList.contains("muted")) { chatEl.classList.remove("muted"); chatEl.textContent = ""; }
     chatEl.textContent += piece;
     scrollEnd();
   });

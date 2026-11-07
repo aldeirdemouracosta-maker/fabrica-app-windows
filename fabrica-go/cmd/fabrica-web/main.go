@@ -33,6 +33,7 @@ const bridgeJS = `(() => {
     .then((r) => r.ok ? r.json() : r.text().then((t) => { throw new Error(t); }));
   window.go = { main: { App: new Proxy({}, { get: (_, name) => (...args) => {
     if (name === "PickZipPath") return Promise.resolve(window.prompt("Arquivo .zip (caminho completo):") || "");
+    if (name === "PickAttachmentPath") return Promise.resolve(window.prompt("Arquivo para anexar (caminho completo):") || "");
     if (name === "OpenURL") { window.open(args[0], "_blank"); return Promise.resolve(null); }
     if (name === "ImportZip") {
       const p = window.prompt("Arquivo .zip (caminho completo):");

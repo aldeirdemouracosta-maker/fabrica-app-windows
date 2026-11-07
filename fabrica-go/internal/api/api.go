@@ -3,7 +3,10 @@
 package api
 
 import (
+	"bytes"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"time"
@@ -17,9 +20,10 @@ import (
 )
 
 type API struct {
-	E       *engine.Engine
-	PickDir func() string // diálogo "escolher pasta"
-	PickZip func() string // diálogo "escolher arquivo .zip"
+	E          *engine.Engine
+	PickDir    func() string // diálogo "escolher pasta"
+	PickZip    func() string // diálogo "escolher arquivo .zip"
+	PickAttach func() string // diálogo "escolher um arquivo para anexar" (qualquer tipo)
 	// OpenURLFn abre um link no navegador do sistema.
 	OpenURLFn func(url string)
 }
@@ -198,6 +202,44 @@ func (a *API) PickZipPath() string {
 		return ""
 	}
 	return a.PickZip()
+}
+
+// PickAttachmentPath abre o diálogo "escolher arquivo" (qualquer tipo).
+func (a *API) PickAttachmentPath() string {
+	if a.PickAttach == nil {
+		return ""
+	}
+	return a.PickAttach()
+}
+
+// maxAttach: até aqui o conteúdo do arquivo entra inteiro no pedido; acima
+// disso, só o caminho e o tamanho (o agente lê sozinho se o arquivo estiver
+// dentro do projeto; fora dele, precisaria de permissão, como qualquer pasta externa).
+const maxAttach = 150_000 // ~150 KB: cabe com folga até em modelos locais pequenos
+
+// ReadAttachment lê um arquivo anexado pelo caminho (de fora ou de dentro do
+// projeto) e devolve {"name","text","binary","tooBig","size","error"} para a
+// tela montar o pedido com o conteúdo junto.
+func (a *API) ReadAttachment(path string) map[string]any {
+	st, err := os.Stat(path)
+	if err != nil {
+		return map[string]any{"error": "não encontrei o arquivo: " + err.Error()}
+	}
+	if st.IsDir() {
+		return map[string]any{"error": "isso é uma pasta, não um arquivo"}
+	}
+	name := filepath.Base(path)
+	if st.Size() > maxAttach {
+		return map[string]any{"name": name, "size": st.Size(), "tooBig": true}
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return map[string]any{"error": "não consegui ler o arquivo: " + err.Error()}
+	}
+	if bytes.IndexByte(b, 0) >= 0 { // tem byte nulo: não é texto
+		return map[string]any{"name": name, "size": st.Size(), "binary": true}
+	}
+	return map[string]any{"name": name, "size": st.Size(), "text": string(b)}
 }
 
 // Schedules: os agendamentos do projeto aberto.
