@@ -20,7 +20,9 @@ button.small { padding: 3px 9px; font-size: 12px; }
 .project:hover { background: var(--panel2); }
 .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); display: inline-block; }
 .dot.ok { background: var(--ok); } .dot.bad { background: var(--bad); }
-.working { color: var(--accent); font-size: 12px; animation: pulse 1.4s infinite; }
+.working { color: var(--accent); font-size: 12px; display: flex; align-items: center; gap: 6px; }
+.working #workcanvas { display: block; }
+.working #workmsg { animation: pulse 1.4s infinite; }
 @keyframes pulse { 50% { opacity: .45; } }
 .spacer { flex: 1; }
 .ada { width: 32px; height: 32px; border-radius: 50%; object-fit: cover; border: 1px solid var(--line); }

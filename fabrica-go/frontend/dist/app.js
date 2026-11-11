@@ -51,11 +51,51 @@ async function refresh() {
   if (!tasks.length && !feed.querySelector(".msg")) $("#welcome").hidden = false;
 }
 
+// ---------- "trabalhando…": chuva de matrix + frase engraçada trocando ----------
+
+const workPhrases = [
+  "trabalhando…", "convencendo os elétrons a cooperar…", "discutindo com o compilador…",
+  "fingindo que é fácil…", "procurando o ponto e vírgula perdido…", "pensando bem forte…",
+  "consultando os ancestrais do código…", "negociando com o bit mais teimoso…",
+  "evitando mais um erro de digitação…", "cutucando a IA com uma vara…",
+];
+let working = false, workTimer = null, phraseTimer = null;
+
+function matrixTick(ctx, w, h) {
+  ctx.fillStyle = "rgba(0,0,0,.25)";
+  ctx.fillRect(0, 0, w, h);
+  ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue("--accent") || "#0f0";
+  ctx.font = "12px monospace";
+  for (let i = 0; i < 3; i++) {
+    const x = Math.floor(Math.random() * (w / 8)) * 8;
+    const y = Math.floor(Math.random() * (h / 10)) * 10 + 10;
+    ctx.fillText(String.fromCharCode(0x30a0 + Math.floor(Math.random() * 96)), x, y);
+  }
+}
+
+function setWorking(on) {
+  if (on === working) return;
+  working = on;
+  const cv = $("#workcanvas"), msg = $("#workmsg");
+  if (on) {
+    const ctx = cv.getContext("2d");
+    ctx.fillStyle = "#000"; ctx.fillRect(0, 0, cv.width, cv.height);
+    workTimer = setInterval(() => matrixTick(ctx, cv.width, cv.height), 120);
+    msg.textContent = workPhrases[0];
+    let i = 0;
+    phraseTimer = setInterval(() => { i = (i + 1) % workPhrases.length; msg.textContent = workPhrases[i]; }, 2600);
+  } else {
+    clearInterval(workTimer); clearInterval(phraseTimer);
+    workTimer = phraseTimer = null;
+  }
+}
+
 function renderStatus(s) {
   const name = s.project ? s.project.split(/[\\/]/).filter(Boolean).pop() : "Abrir projeto…";
   $("#projname").textContent = name;
   $("#project").title = s.project || "Abrir projeto";
   $("#working").hidden = !s.working;
+  setWorking(!!s.working);
   $("#filesbtn").hidden = !s.project;
   if (!s.project) $("#filepanel").hidden = true;
   $("#convbtn").hidden = !s.project;
