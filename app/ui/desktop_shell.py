@@ -124,6 +124,7 @@ def config_menu(w):
         ("Políticas e orçamento de IA", w.open_ai_policies),
         ("Privacidade", w.open_privacy_mode), ("Privacidade do projeto", w.open_project_privacy),
         ("Auditoria de IA", w.open_ai_audit),
+        ("REA para Jogos", w.open_games_rea),
         ("Terminal / agentes com login", w.open_terminal),
     ]:
         add_action(menu, text, callback)
@@ -160,6 +161,7 @@ def sidebar(w):
         ("Conclusão", "SP_DialogApplyButton"), ("Agente IA", "SP_ComputerIcon"),
         ("Visual Lab", "SP_FileDialogContentsView"), ("Execução Segura", "SP_DriveHDIcon"),
         ("Alterações", "SP_FileDialogInfoView"), ("Editor de Código", "SP_FileDialogDetailedView"),
+        ("REA para Jogos", "SP_DriveHDIcon"),
         ("Gates e Testes", "SP_DialogYesButton"), ("Sistema", "desktop"),
         ("Configuração", "settings"),
     ]
