@@ -517,6 +517,7 @@ def test_config_menu_routes_every_action(window, monkeypatch):
         "IA / APIs":"open_ai_settings", "Modelos por tarefa":"open_task_routing",
         "Políticas e orçamento de IA":"open_ai_policies", "Privacidade":"open_privacy_mode",
         "Privacidade do projeto":"open_project_privacy", "Auditoria de IA":"open_ai_audit",
+        "REA para Jogos":"open_games_rea",
         "Terminal / agentes com login":"open_terminal",
         "Hardware IA":"open_hardware_intelligence", "Benchmark IA":"open_inference_benchmark",
         "Sistema":"open_system_diagnostics", "Validar Windows":"run_windows_validation",
