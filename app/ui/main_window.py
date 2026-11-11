@@ -154,6 +154,8 @@ class MainWindow(DesktopActions, QMainWindow):
                 self.open_project()
         elif section == "Agente IA":
             self.focus_assistant()
+        elif section == "REA para Jogos":
+            self.open_games_rea()
         else:
             targets = {"Início": self.terminal, "Conclusão": self.gates_log,
                        "Visual Lab": self.visual_view, "Execução Segura": self.gates_log,
