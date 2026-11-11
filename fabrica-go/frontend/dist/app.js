@@ -519,6 +519,15 @@ async function loadModels(baseURL, current) {
   $("#modelhint").textContent = (r.models || []).length
     ? `${r.models.length} modelo(s) no servidor. "auto" escolhe um de código; ou escolha um você mesmo.`
     : "Abra o servidor de IA e clique em Testar conexão para ver seus modelos.";
+  const chips = $("#modelchips");
+  chips.textContent = "";
+  chips.hidden = !(r.models || []).length;
+  for (const m of r.models || []) {
+    const b = el("button", "chip", m);
+    b.type = "button";
+    b.onclick = () => { sel.value = m; };
+    chips.append(b);
+  }
 }
 
 // Troca de provedor: preenche o endereço e mostra a chave quando é nuvem.
