@@ -883,7 +883,8 @@ func (e *Engine) UndoTask(id string) error {
 	}
 	reverted := false
 	if t.Commit != "" { // com git: desfaz com um commit de reversão (o histórico fica)
-		if err := gitx.Revert(e.Project(), t.Commit); err == nil {
+		// t.Project, não e.Project(): a tela pode estar em outro projeto agora
+		if err := gitx.Revert(t.Project, t.Commit); err == nil {
 			reverted = true
 		} else {
 			e.ui.Emit("notice", "git revert não deu certo ("+err.Error()+"); voltando os arquivos pela cópia de segurança.")

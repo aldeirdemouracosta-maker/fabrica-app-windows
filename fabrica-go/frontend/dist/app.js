@@ -290,9 +290,7 @@ function fileDiffChunk(rel) {
   const t = tasks.find((x) => (x.files || []).includes(rel) && (x.status === "para revisar" || x.status === "aplicada") && x.diff);
   if (!t) return null;
   const parts = t.diff.split(/(?=^--- a\/)/m);
-  const chunk = parts.find((p) => p.startsWith(`--- a/${rel}
-`) || p.startsWith(`--- a/${rel}
-`));
+  const chunk = parts.find((p) => p.startsWith(`--- a/${rel}\n`));
   return chunk ? { task: t, chunk } : null;
 }
 
