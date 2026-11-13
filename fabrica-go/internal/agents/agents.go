@@ -156,8 +156,10 @@ func command(ctx context.Context, path string, args []string) (*exec.Cmd, error)
 	return cmd, nil
 }
 
-// shimScript acha o script .js num atalho do npm: "%dp0%\node_modules\pacote\cli.js".
-var shimScript = regexp.MustCompile(`(?i)"%~?dp0%?\\([^"%]+\.(?:js|mjs|cjs))"`)
+// shimScript acha o script .js num atalho do npm/pnpm/yarn, aceitando as
+// variações do prefixo do diretório ("%dp0%\", "%~dp0%\", "%~dp0\") e o
+// separador (\ ou /): "%dp0%\node_modules\pacote\cli.js", "%~dp0/.../index.js".
+var shimScript = regexp.MustCompile(`(?i)"(?:%~?dp0%?[\\/])?([^"%]+\.(?:js|mjs|cjs))"`)
 
 func resolveShim(path string) (node, script string, err error) {
 	b, err := os.ReadFile(path)

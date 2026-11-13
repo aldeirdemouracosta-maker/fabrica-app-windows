@@ -34,6 +34,17 @@ func TestResolveNpmShimWithoutCmdExe(t *testing.T) {
 	if _, err := command(t.Context(), shim, nil); err == nil {
 		t.Fatal("atalho desconhecido deveria ser recusado")
 	}
+
+	// variante com separador "/" e sem o "%" final do dp0 (pnpm e geradores novos)
+	os.WriteFile(shim, []byte("@IF EXIST \"%~dp0\\node.exe\" (\r\n"+
+		`  "%~dp0\node.exe"  "%~dp0/node_modules/@openai/codex/bin/codex.js" %*`+"\r\n)\r\n"), 0o644)
+	cmd, err = command(t.Context(), shim, []string{"exec"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cmd.Args[1] != script {
+		t.Fatalf("variante com /: script=%q, esperado %q", cmd.Args[1], script)
+	}
 }
 
 func TestClaudeStreamJSON(t *testing.T) {
