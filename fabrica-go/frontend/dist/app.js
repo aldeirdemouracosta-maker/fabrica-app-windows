@@ -359,6 +359,17 @@ function renderAttachChip() {
 async function pickAttachment() {
   const p = await api().PickAttachmentPath();
   if (!p) return;
+  // .zip não dá para "ler" como anexo (é binário); o normal é querer abri-lo
+  // como projeto. Pergunta antes, pra não cair no erro de "projeto grande demais".
+  if (/\.zip$/i.test(p) && confirm("Isso é um arquivo .zip.\n\nQuer importar como projeto? (descompacta numa pasta e abre pra IA analisar)\n\nOK = importar como projeto · Cancelar = anexar assim mesmo")) {
+    const err = await api().OpenProject(p);
+    if (err) return say("notice error", err);
+    resetFeed();
+    await refresh();
+    const st = await api().State();
+    if (st.status.project) say("notice", "Projeto importado: " + st.status.project + ". Agora peça, por exemplo, \"analise o projeto\".");
+    return;
+  }
   const r = await api().ReadAttachment(p);
   if (r.error) { say("notice error", r.error); return; }
   attachment = { path: p, ...r };
