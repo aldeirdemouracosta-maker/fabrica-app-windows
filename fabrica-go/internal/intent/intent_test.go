@@ -32,6 +32,11 @@ func TestDetect(t *testing.T) {
 		"o que este projeto faz?":                       Chat,
 		"oi":                                            Chat,
 		"adicione?":                                     Chat,
+		"o que o caixa/app.py faz?":                     Analyze, // cita arquivo → lê
+		"para que serve o main.go?":                     Analyze,
+		"tem bug no dinheiro.py?":                        Analyze,
+		"pode adicionar um log no app.py?":              Chat,    // pergunta que pede mudança não vira análise
+		"qual a versão 3.5 do modelo?":                  Chat,    // número não é arquivo
 	}
 	for in, want := range cases {
 		if got := Detect(in).Kind; got != want {

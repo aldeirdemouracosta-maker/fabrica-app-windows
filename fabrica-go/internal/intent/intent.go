@@ -67,6 +67,14 @@ var analyzeRe = regexp.MustCompile(`\b(pendenc\w*|o que (ainda )?falta|falta (al
 // changeRe: o pedido também manda mudar algo ("analise e corrija…") — aí é tarefa normal.
 var changeRe = regexp.MustCompile(`\b(corrij\w*|corrig\w*|consert\w*|arrum\w*|torn\w*|adicion\w*|implement\w*|resolv\w*|melhor\w*|refator\w*|cri[ea]\w*|faca|faz)\b`)
 
+// fileRefRe: cita um arquivo de código/texto ("caixa/app.py", "main.go"). Uma
+// pergunta que nomeia um arquivo precisa lê-lo, então vira análise, não conversa.
+var fileRefRe = regexp.MustCompile(`(?i)[\w./\\-]*\w\.(go|py|js|jsx|ts|tsx|mjs|cjs|java|kt|c|cc|cpp|h|hpp|rb|rs|php|cs|swift|html?|css|scss|json|ya?ml|toml|ini|cfg|md|txt|sh|sql|vue|svelte|lua|dart|pl)\b`)
+
+// changeVerbRe: verbos que pedem MUDAR o código, sem o ambíguo "faz/faça"
+// (em "o que X faz?" o "faz" é "does", não um pedido de mudança).
+var changeVerbRe = regexp.MustCompile(`\b(corrij\w*|corrig\w*|consert\w*|arrum\w*|adicion\w*|implement\w*|resolv\w*|melhor\w*|refator\w*|remov\w*|apag\w*|alter\w*|mud\w*|troqu\w*|renomei\w*|escrev\w*|cri[ea]\w*)\b`)
+
 var continueVerbs = []string{"prossig", "prosseg", "continu", "siga", "segu", "manda", "vai", "bora", "execut", "faca", "faz"}
 
 type Intent struct {
@@ -88,6 +96,12 @@ func Detect(text string) Intent {
 		return Intent{Analyze, raw}
 	}
 	if strings.HasSuffix(p, "?") {
+		// "o que o caixa/app.py faz?": pergunta sobre um arquivo específico →
+		// precisa ler o arquivo (a conversa não lê), então vira análise. Mas
+		// "pode adicionar X no app.py?" pede mudança: deixa seguir para conversa.
+		if fileRefRe.MatchString(p) && !changeVerbRe.MatchString(p) {
+			return Intent{Analyze, raw}
+		}
 		return Intent{Chat, raw}
 	}
 	for _, r := range rules {
