@@ -48,7 +48,8 @@ var Known = []Agent{
 		Args:    []string{"--approval-mode", "auto_edit", "-p", "{prompt}"},
 		Install: "npm install -g @google/gemini-cli"},
 	{ID: "qwen", Name: "Qwen Code", Bin: "qwen",
-		Args:    []string{"--approval-mode", "auto_edit", "-p", "{prompt}"},
+		// o Qwen Code usa "auto-edit" (com hífen); "auto_edit" é recusado
+		Args:    []string{"--approval-mode", "auto-edit", "-p", "{prompt}"},
 		Install: "npm install -g @qwen-code/qwen-code"},
 	{ID: "opencode", Name: "OpenCode", Bin: "opencode",
 		Args:    []string{"run", "{prompt}"},
