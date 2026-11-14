@@ -145,11 +145,20 @@ func Run(ctx context.Context, a Agent, dir, prompt string, onEvent func(Event)) 
 // lê o atalho e chama o node com o script dele.
 func command(ctx context.Context, path string, args []string) (*exec.Cmd, error) {
 	if low := strings.ToLower(path); strings.HasSuffix(low, ".cmd") || strings.HasSuffix(low, ".bat") {
-		node, script, err := resolveShim(path)
-		if err != nil {
-			return nil, err
+		if node, script, err := resolveShim(path); err == nil {
+			// caminho rápido: chama o node com o script do atalho (preserva o texto todo)
+			path, args = node, append([]string{script}, args...)
+		} else {
+			// não deu pra ler o atalho (formato fora do padrão): roda o .cmd direto.
+			// O Go (>=1.21.4) escapa & | > " com segurança para .cmd/.bat, mas não
+			// aceita quebra de linha no argumento; achatamos para uma linha só (o
+			// agente recebe o pedido mesmo assim). Melhor rodar do que abortar.
+			flat := make([]string, len(args))
+			for i, a := range args {
+				flat[i] = strings.ReplaceAll(strings.ReplaceAll(a, "\r", " "), "\n", " ")
+			}
+			args = flat
 		}
-		path, args = node, append([]string{script}, args...)
 	}
 	cmd := exec.CommandContext(ctx, path, args...)
 	hideConsole(cmd)

@@ -30,9 +30,15 @@ func TestResolveNpmShimWithoutCmdExe(t *testing.T) {
 			t.Fatal("não pode passar pelo cmd.exe")
 		}
 	}
+	// atalho em formato não reconhecido: em vez de abortar, roda o .cmd direto
+	// (plano B), achatando quebras de linha nos argumentos.
 	os.WriteFile(shim, []byte("@echo off\r\nalgo-estranho %*\r\n"), 0o644)
-	if _, err := command(t.Context(), shim, nil); err == nil {
-		t.Fatal("atalho desconhecido deveria ser recusado")
+	cmd, err = command(t.Context(), shim, []string{"linha1\nlinha2"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cmd.Path != shim || cmd.Args[1] != "linha1 linha2" {
+		t.Fatalf("plano B: path=%q args=%q", cmd.Path, cmd.Args)
 	}
 
 	// variante com separador "/" e sem o "%" final do dp0 (pnpm e geradores novos)
@@ -44,6 +50,24 @@ func TestResolveNpmShimWithoutCmdExe(t *testing.T) {
 	}
 	if cmd.Args[1] != script {
 		t.Fatalf("variante com /: script=%q, esperado %q", cmd.Args[1], script)
+	}
+
+	// formato real do @qwen-code/qwen-code (cli-entry.js), para travar o caso que
+	// o usuário relatou
+	qdir := t.TempDir()
+	qscript := filepath.Join(qdir, "node_modules", "@qwen-code", "qwen-code", "cli-entry.js")
+	os.MkdirAll(filepath.Dir(qscript), 0o755)
+	os.WriteFile(qscript, []byte("//"), 0o644)
+	os.WriteFile(filepath.Join(qdir, "node.exe"), []byte(""), 0o755)
+	qshim := filepath.Join(qdir, "qwen.cmd")
+	os.WriteFile(qshim, []byte("@ECHO off\r\nGOTO start\r\n:find_dp0\r\nSET dp0=%~dp0\r\nEXIT /b\r\n:start\r\n"+
+		`endLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & set PATHEXT=%PATHEXT:;.JS;=;% & "%_prog%"  "%dp0%\node_modules\@qwen-code\qwen-code\cli-entry.js" %*`+"\r\n"), 0o644)
+	cmd, err = command(t.Context(), qshim, []string{"exec"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cmd.Args[1] != qscript {
+		t.Fatalf("qwen: script=%q, esperado %q", cmd.Args[1], qscript)
 	}
 }
 
