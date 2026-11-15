@@ -189,3 +189,35 @@ func TestActionToolsCoverAllActions(t *testing.T) {
 		}
 	}
 }
+
+func TestSensitiveFile(t *testing.T) {
+	sens := []string{".env", ".env.local", "prod/.env.production", "deploy/id_rsa", "x/credentials.json", "cert.pem", "a.key"}
+	for _, p := range sens {
+		if !sensitiveFile(p) {
+			t.Errorf("%q deveria ser bloqueado", p)
+		}
+	}
+	ok := []string{".env.example", "main.go", "app/config.go", "readme.md", "keyboard.go"}
+	for _, p := range ok {
+		if sensitiveFile(p) {
+			t.Errorf("%q NÃO deveria ser bloqueado", p)
+		}
+	}
+}
+
+func TestDestructiveCommand(t *testing.T) {
+	bad := []string{"rm -rf /", "rm -rf ~", "sudo rm -fr /*", "rm -rf --no-preserve-root /", "mkfs.ext4 /dev/sda1",
+		"dd if=/dev/zero of=/dev/sda", "git push --force origin main", "git push -f", "git reset --hard HEAD~3"}
+	for _, c := range bad {
+		if destructiveCommand(c) == "" {
+			t.Errorf("%q deveria ser bloqueado", c)
+		}
+	}
+	ok := []string{"rm -rf build", "rm -rf ./dist", "go test ./...", "git push origin main", "git commit -m x",
+		"rm -f main.o", "npm run build", "rm -rf node_modules"}
+	for _, c := range ok {
+		if b := destructiveCommand(c); b != "" {
+			t.Errorf("%q NÃO deveria ser bloqueado (veio: %s)", c, b)
+		}
+	}
+}

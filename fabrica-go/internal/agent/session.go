@@ -399,6 +399,52 @@ func (s *Session) runGates(ctx context.Context) (string, bool) {
 	return gates.Summary(rs), ok
 }
 
+// sensitiveFile: arquivos de segredo que o agente não deve editar/sobrescrever.
+func sensitiveFile(path string) bool {
+	b := strings.ToLower(filepath.Base(path))
+	if b == ".env.example" || b == ".env.sample" || b == ".env.template" {
+		return false // modelos de exemplo são seguros
+	}
+	if b == ".env" || strings.HasPrefix(b, ".env.") {
+		return true
+	}
+	switch b {
+	case "id_rsa", "id_dsa", "id_ecdsa", "id_ed25519", "credentials.json", ".npmrc", ".pypirc", ".netrc", ".htpasswd":
+		return true
+	}
+	return strings.HasSuffix(b, ".pem") || strings.HasSuffix(b, ".key") || strings.HasSuffix(b, ".pfx") || strings.HasSuffix(b, ".p12")
+}
+
+// destructiveRm: "rm -rf" (em qualquer ordem de flags) numa raiz perigosa
+// (/, ~, $HOME, *, ..), não num caminho específico do projeto.
+var destructiveRm = regexp.MustCompile(`(?i)\brm\s+-[a-z]*[rf][a-z]*\s+(-[a-z]+\s+)*(/\*?|~|\$home|\*|\.\.)(\s|$|;|&)`)
+
+// destructiveCommand: comandos claramente catastróficos (fora do escopo normal
+// de uma tarefa). O usuário revisa e desfaz mudanças de arquivo; isto é só para
+// barrar o que destrói o sistema ou escapa do projeto.
+func destructiveCommand(cmd string) string {
+	c := strings.ToLower(cmd)
+	switch {
+	case strings.Contains(c, "--no-preserve-root"):
+		return "rm --no-preserve-root"
+	case destructiveRm.MatchString(c):
+		return "rm -rf numa raiz do sistema"
+	case strings.Contains(c, "mkfs"):
+		return "mkfs (formata disco)"
+	case regexp.MustCompile(`\bdd\b.*of=/dev/`).MatchString(c):
+		return "dd gravando em /dev/"
+	case strings.Contains(c, "> /dev/sd") || strings.Contains(c, ">/dev/sd"):
+		return "escrita direta em disco (/dev/sd*)"
+	case regexp.MustCompile(`:\s*\(\s*\)\s*\{\s*:\s*\|\s*:`).MatchString(c):
+		return "fork bomb"
+	case regexp.MustCompile(`\bgit\s+push\b.*(--force|\s-f(\s|$))`).MatchString(c):
+		return "git push --force"
+	case regexp.MustCompile(`\bgit\s+reset\s+--hard\b`).MatchString(c):
+		return "git reset --hard"
+	}
+	return ""
+}
+
 func (s *Session) execute(ctx context.Context, a Action) (string, bool) {
 	ws := s.Overlay.WS
 	switch a.Action {
@@ -407,6 +453,9 @@ func (s *Session) execute(ctx context.Context, a Action) (string, bool) {
 	case "run_command":
 		if s.ReadOnly && !isReadOnly(a.Command) {
 			return "ERRO: " + readOnlyMsg, false
+		}
+		if bad := destructiveCommand(a.Command); bad != "" {
+			return "ERRO: comando bloqueado por segurança (" + bad + "). Se precisa mesmo disso, o usuário deve rodar à mão.", false
 		}
 		return s.runCommand(ctx, a.Command)
 	case "use_skill":
@@ -477,6 +526,9 @@ func (s *Session) execute(ctx context.Context, a Action) (string, bool) {
 	case "write_file", "edit_file":
 		if s.ReadOnly {
 			return "ERRO: " + readOnlyMsg, false
+		}
+		if sensitiveFile(abs) {
+			return "ERRO: não edito arquivos de segredo (" + ws.Rel(abs) + "). Se for necessário, o usuário mesmo altera.", false
 		}
 	}
 	switch a.Action {
