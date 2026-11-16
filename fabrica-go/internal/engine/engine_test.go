@@ -457,6 +457,29 @@ func TestRemoveProjectClearsTasksAndStopsReopening(t *testing.T) {
 	}
 }
 
+func TestQueuedTaskForOtherProjectWaitsNotCancelled(t *testing.T) {
+	e, _, _, projA := setup(t, addSub)
+	// abre um segundo projeto (vira o ativo na tela)
+	projB := t.TempDir()
+	os.WriteFile(filepath.Join(projB, "x.txt"), []byte("b"), 0o644)
+	if err := e.OpenProject(projB); err != nil {
+		t.Fatal(err)
+	}
+	// enfileira uma tarefa para o projeto A, que não está aberto
+	tk := e.AddTaskFor(projA, e.Conv.Default(projA), "adicione uma função Sub em calc.go", false, "adicione uma função Sub em calc.go")
+	// não pode ser cancelada ("projeto trocado"): tem que esperar na fila
+	time.Sleep(400 * time.Millisecond)
+	got, _ := e.Tasks.Get(tk.ID)
+	if got.Status != tasks.Queued {
+		t.Fatalf("tarefa de outro projeto deveria esperar na fila, veio: %s (%s)", got.Status, got.Summary)
+	}
+	// ao reabrir o projeto A, ela roda e aplica
+	if err := e.OpenProject(projA); err != nil {
+		t.Fatal(err)
+	}
+	waitTask(t, e, func(x tasks.Task) bool { return x.ID == tk.ID && x.Status == tasks.Applied })
+}
+
 func TestCloseProject(t *testing.T) {
 	e, _, _, proj := setup(t, nil)
 	e.CloseProject()

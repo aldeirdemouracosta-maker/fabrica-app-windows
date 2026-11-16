@@ -552,13 +552,15 @@ func (e *Engine) worker() {
 			project := e.Project()
 			cfg := e.Config()
 			parallelOK := cfg.MaxParallel > 1 && gitx.IsRepo(project)
-			t, ok := e.Tasks.ClaimNext(nil)
-			if !ok || project == "" {
+			if project == "" {
 				break
 			}
-			if t.Project != project {
-				e.Tasks.Update(t.ID, func(x *tasks.Task) { x.Status = tasks.Cancelled; x.Summary = "projeto trocado" })
-				continue
+			// só roda tarefas do projeto aberto; as de outros projetos (ex.: um
+			// agendamento que disparou com outro projeto na tela) ficam na fila
+			// esperando você abrir aquele projeto de novo, em vez de serem canceladas.
+			t, ok := e.Tasks.ClaimNext(func(x tasks.Task) bool { return x.Project == project })
+			if !ok {
+				break
 			}
 			if parallelOK && t.Engine == "" {
 				select {
