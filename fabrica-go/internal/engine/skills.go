@@ -3,9 +3,11 @@ package engine
 import (
 	"context"
 	"fmt"
+	"runtime"
 	"strings"
 
 	"fabrica/internal/config"
+	"fabrica/internal/deskwin"
 	"fabrica/internal/skills"
 )
 
@@ -44,6 +46,33 @@ func (e *Engine) mcpServers(cfg config.Config) []config.MCPServer {
 		}
 	}
 	return out
+}
+
+// ensureDesktopWin materializa o robô de tela de programas Windows (.exe) e o
+// registra na config, desligado (como o Navegador). Só no Windows — o pywinauto
+// não opera em outros sistemas.
+func (e *Engine) ensureDesktopWin() {
+	if runtime.GOOS != "windows" {
+		return
+	}
+	path, err := deskwin.Materialize(e.MCP.WorkDir)
+	if err != nil {
+		return
+	}
+	e.mu.Lock()
+	has := false
+	for _, s := range e.cfg.MCP {
+		if s.Name == deskwin.Name {
+			has = true
+			break
+		}
+	}
+	if !has {
+		e.cfg.MCP = append(e.cfg.MCP, deskwin.Server(path))
+	}
+	cfg := e.cfg
+	e.mu.Unlock()
+	_ = e.store.Save(cfg)
 }
 
 // SetEnabled liga/desliga uma skill (pelo nome) ou um plugin ("plugin:<nome>").

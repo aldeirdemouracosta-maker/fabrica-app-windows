@@ -542,6 +542,11 @@ function nav(cfg) {
   return cfg.mcp.find((m) => m.name === "Navegador");
 }
 
+function deskwin(cfg) {
+  cfg.mcp = cfg.mcp || [];
+  return cfg.mcp.find((m) => m.name === "DesktopWin");
+}
+
 // Preenche a lista de modelos: "auto" + os modelos do servidor (escolha manual).
 let providers = [];
 const isLocal = (id) => !id || id === "local";
@@ -654,6 +659,9 @@ async function openSettings() {
   const n = nav(c);
   f.nav_enabled.checked = !!(n && n.enabled);
   f.nav_show.checked = !(n && (n.args || []).includes("--headless"));
+  const dw = deskwin(c);
+  f.desktop_enabled.checked = !!(dw && dw.enabled);
+  f.desktop_enabled.closest("label").hidden = !dw; // só aparece no Windows (onde o servidor existe)
   const dirs = $("#dirs"); dirs.textContent = "";
   (c.allowed_dirs || []).forEach((d, i) => {
     const row = el("div", "dir"); row.append(el("span", "", d));
@@ -756,6 +764,8 @@ async function saveSettings(ev) {
     n.args = (n.args || []).filter((a) => a !== "--headless");
     if (!f.nav_show.checked) n.args.push("--headless");
   }
+  const dw = deskwin(c);
+  if (dw) dw.enabled = f.desktop_enabled.checked;
   const err = await api().SaveConfig(c);
   if (err) return say("notice error", err);
   $("#settings").hidden = true;

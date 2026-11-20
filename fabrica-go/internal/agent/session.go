@@ -724,9 +724,13 @@ var reWords = []string{"ghidra", "reva", "binari", "decompil", "desmont", "assem
 var webWords = []string{"site", "pagina", "página", "navegador", "botao", "botão", "botoes", "botões", "clique",
 	"clicar", "tela", "http", "localhost", "web", "formulario", "formulário", "login", "playwright", "interface"}
 
+// deskWords ativam o robô de tela de programas Windows (.exe, janelas).
+var deskWords = []string{".exe", "janela", "programa", "aplicativo", "aplicação", "desktop", "pywinauto",
+	"botao", "botão", "menu", "campo", "clique", "clicar", "tela", "formulario", "formulário", "janelas"}
+
 // serverWords: palavras que ligam as ferramentas de cada servidor. Servidores
 // que não estão aqui entram sempre.
-var serverWords = map[string][]string{"ReVa": reWords, "Navegador": webWords}
+var serverWords = map[string][]string{"ReVa": reWords, "Navegador": webWords, "DesktopWin": deskWords}
 
 func (s *Session) mcpTools(goal string) []mcpx.Tool {
 	if s.MCP == nil {

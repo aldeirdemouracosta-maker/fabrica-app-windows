@@ -82,6 +82,7 @@ func New(dataDir string, ui UI) *Engine {
 		parallelSem: make(chan struct{}, 6), // teto do config.Normalize
 		wake: make(chan struct{}, 1), stop: make(chan struct{})}
 	e.MCP.WorkDir = filepath.Join(dataDir, "mcp")
+	e.ensureDesktopWin()
 	e.client = e.newClient()
 	go e.worker()
 	go e.scheduler()
