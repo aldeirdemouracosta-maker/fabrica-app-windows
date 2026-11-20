@@ -103,6 +103,19 @@ function renderStatus(s) {
   const w = $("#warning");
   w.hidden = !s.warning;
   w.textContent = s.warning ? "⚠ " + s.warning : "";
+  // pílula de IA + barra de status
+  const model = config && config.model && config.model !== "auto" ? config.model : (s.ai ? "auto" : "—");
+  $("#iamodel").textContent = model;
+  $("#st-proj").textContent = s.project ? name : "nenhum";
+  $("#st-ai").textContent = s.ai ? "ativa" : "—";
+  $("#st-mode").textContent = (config && config.level === "sugerir") ? "Modo: Sugerir" : "Modo: Automático";
+}
+
+function startClock() {
+  const t = $("#st-time");
+  const tick = () => { t.textContent = new Date().toLocaleTimeString(); };
+  tick();
+  setInterval(tick, 1000);
 }
 
 async function checkAI() {
@@ -972,6 +985,7 @@ function slashKeys(e) {
 
 window.addEventListener("DOMContentLoaded", async () => {
   bind();
+  startClock();
   loadChoices();
   await refresh();
   checkAI();
