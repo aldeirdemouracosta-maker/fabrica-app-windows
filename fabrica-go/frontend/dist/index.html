@@ -192,9 +192,9 @@
     <label class="check"><input type="checkbox" name="nav_enabled"> Ativar robô de tela</label>
     <label class="check"><input type="checkbox" name="nav_show"> Mostrar o navegador enquanto o robô testa</label>
 
-    <h3>Robô de desktop Windows (pywinauto)</h3>
-    <p class="muted">A IA abre um programa de janela (.exe), lê os controles, clica e digita (ex.: "teste os botões do meu programa C:\\app.exe"). Só no Windows; precisa de Python com <b>pywinauto</b> (<code>pip install pywinauto</code>).</p>
-    <label class="check"><input type="checkbox" name="desktop_enabled"> Ativar robô de desktop Windows</label>
+    <h3>Robô de desktop (programas de janela)</h3>
+    <p class="muted">A IA abre um programa de janela, lê os controles, clica e digita (ex.: "teste os botões do meu programa"). Precisa de Python: no <b>Windows</b>, <code>pip install pywinauto</code>; no <b>Linux</b>, <code>pip install dogtail</code> e acessibilidade ligada (<code>gsettings set org.gnome.desktop.interface toolkit-accessibility true</code>).</p>
+    <label class="check"><input type="checkbox" name="desktop_enabled"> Ativar robô de desktop</label>
 
     <h3>Ghidra (ReVa)</h3>
     <p class="muted">Ghidra 12+ com o ReVa na porta 8090 (Edit → Tool Options → ReVa).</p>

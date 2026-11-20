@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"fabrica/internal/config"
+	"fabrica/internal/desklinux"
 	"fabrica/internal/deskwin"
 	"fabrica/internal/skills"
 )
@@ -48,27 +49,38 @@ func (e *Engine) mcpServers(cfg config.Config) []config.MCPServer {
 	return out
 }
 
-// ensureDesktopWin materializa o robô de tela de programas Windows (.exe) e o
-// registra na config, desligado (como o Navegador). Só no Windows — o pywinauto
-// não opera em outros sistemas.
-func (e *Engine) ensureDesktopWin() {
-	if runtime.GOOS != "windows" {
-		return
-	}
-	path, err := deskwin.Materialize(e.MCP.WorkDir)
-	if err != nil {
+// ensureDesktopRobot materializa o robô de tela de programas de janela do
+// sistema atual (Windows: pywinauto; Linux: dogtail/AT-SPI) e o registra na
+// config, desligado (como o Navegador). Cada robô só opera no seu sistema.
+func (e *Engine) ensureDesktopRobot() {
+	var name string
+	var server config.MCPServer
+	switch runtime.GOOS {
+	case "windows":
+		path, err := deskwin.Materialize(e.MCP.WorkDir)
+		if err != nil {
+			return
+		}
+		name, server = deskwin.Name, deskwin.Server(path)
+	case "linux":
+		path, err := desklinux.Materialize(e.MCP.WorkDir)
+		if err != nil {
+			return
+		}
+		name, server = desklinux.Name, desklinux.Server(path)
+	default:
 		return
 	}
 	e.mu.Lock()
 	has := false
 	for _, s := range e.cfg.MCP {
-		if s.Name == deskwin.Name {
+		if s.Name == name {
 			has = true
 			break
 		}
 	}
 	if !has {
-		e.cfg.MCP = append(e.cfg.MCP, deskwin.Server(path))
+		e.cfg.MCP = append(e.cfg.MCP, server)
 	}
 	cfg := e.cfg
 	e.mu.Unlock()

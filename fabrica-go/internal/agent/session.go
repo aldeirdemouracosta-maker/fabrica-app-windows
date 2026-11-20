@@ -730,7 +730,7 @@ var deskWords = []string{".exe", "janela", "programa", "aplicativo", "aplicaçã
 
 // serverWords: palavras que ligam as ferramentas de cada servidor. Servidores
 // que não estão aqui entram sempre.
-var serverWords = map[string][]string{"ReVa": reWords, "Navegador": webWords, "DesktopWin": deskWords}
+var serverWords = map[string][]string{"ReVa": reWords, "Navegador": webWords, "DesktopWin": deskWords, "DesktopLinux": deskWords}
 
 func (s *Session) mcpTools(goal string) []mcpx.Tool {
 	if s.MCP == nil {

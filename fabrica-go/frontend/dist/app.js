@@ -557,7 +557,8 @@ function nav(cfg) {
 
 function deskwin(cfg) {
   cfg.mcp = cfg.mcp || [];
-  return cfg.mcp.find((m) => m.name === "DesktopWin");
+  // o robô de desktop do sistema atual: DesktopWin (Windows) ou DesktopLinux
+  return cfg.mcp.find((m) => m.name === "DesktopWin" || m.name === "DesktopLinux");
 }
 
 // Preenche a lista de modelos: "auto" + os modelos do servidor (escolha manual).
