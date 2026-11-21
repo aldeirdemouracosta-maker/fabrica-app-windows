@@ -8,55 +8,59 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<div class="app">
+<div class="shell">
 
-  <header class="topbar">
-    <div class="brand">
-      <span class="logo">◆</span>
-      <div class="brandtext"><b>FÁBRICA · APP</b><small>Local AI Software Engineering</small></div>
-    </div>
-    <div class="iapill"><span class="dot" id="aidot"></span> IA LOCAL <span id="iamodel" class="muted"></span></div>
+  <header class="top">
+    <div class="brand"><span class="brand-icon">◇</span><div><strong>FÁBRICA · APP</strong><small>Local AI Software Engineering</small></div></div>
+    <span class="connection" id="connection"><i></i> Verificando IA local…</span>
     <div class="spacer"></div>
     <button id="settingsbtn" class="ghost">⚙ Config</button>
   </header>
 
-  <nav class="sidebar">
-    <button id="project" class="nav" title="Projetos"><span class="ni">📁</span><span class="nl" id="projname">Abrir projeto…</span></button>
-    <button id="convbtn" class="nav" title="Conversas deste projeto" hidden><span class="ni">💬</span><span class="nl">Conversa 1</span></button>
-    <button id="tasksbtn" class="nav" title="Tarefas"><span class="ni">✔</span><span class="nl">Tarefas</span><span id="taskcount" class="count" hidden></span></button>
-    <button id="filesbtn" class="nav" title="Arquivos do projeto" hidden><span class="ni">🗂</span><span class="nl">Arquivos</span></button>
-  </nav>
+  <aside class="sidebar">
+    <button id="project" class="nav" title="Projetos">▣ <span class="nl" id="projname">Abrir projeto…</span></button>
+    <button id="convbtn" class="nav" title="Conversas deste projeto" hidden>💬 <span class="nl">Conversa 1</span></button>
+    <button id="tasksbtn" class="nav" title="Tarefas">✓ <span class="nl">Tarefas</span><span id="taskcount" class="count" hidden></span></button>
+    <button id="filesbtn" class="nav" title="Arquivos do projeto" hidden>🗂 <span class="nl">Arquivos</span></button>
+    <div class="side-bottom">LOCAL • PRIVADO<br><span>Sem telemetria</span></div>
+  </aside>
 
-  <main class="main">
+  <main class="workspace">
+    <div class="project-bar"><span>📁 <b id="st-proj">meu-projeto</b></span><span class="muted" id="st-mode">Modo: Automático</span></div>
     <div id="warning" class="warning" hidden></div>
-    <div class="assistant-head">
-      <img src="img/ada.jpg" class="ada" alt="Ada">
-      <div class="who-ada"><b>Assistente IA</b><small><span class="online">● Online</span> · Ada</small></div>
+    <section id="welcome" class="intro">
+      <div class="code-logo">&lt;/&gt;</div>
+      <h1>O que vamos fazer?</h1>
+      <p>Escreva como falaria com uma pessoa, na coluna da Ada. A IA lê o projeto, faz a mudança, roda os testes e aplica sozinha. Se não gostar, é só escrever <b>desfaz</b>.</p>
+    </section>
+
+    <aside id="filepanel" class="filepanel" hidden>
+      <div class="drawer-head"><h2>Arquivos</h2><button type="button" class="ghost small close" data-close="filepanel">✕</button></div>
+      <div id="filetree" class="filetree"></div>
+      <div id="fileview" class="fileview" hidden>
+        <div class="drawer-head"><button type="button" id="filebackbtn" class="ghost small">← lista</button><span id="fileviewname"></span></div>
+        <pre id="fileviewtext"></pre>
+      </div>
+    </aside>
+
+    <main id="feed" class="worklist"></main>
+
+    <div class="bottom-panels">
+      <section class="mini-panel"><h3>PROJETO</h3><div class="metric">GO <span>leve • local</span></div><p id="mp-proj">Nenhum projeto aberto.</p></section>
+      <section class="mini-panel"><h3>IA LOCAL</h3><div id="mp-ai" class="state">Verificando…</div><p>Compatível com a API OpenAI (llama.cpp, LM Studio, Ollama).</p></section>
+      <section class="mini-panel"><h3>SEGURANÇA</h3><div class="state green">✓ Leitura protegida</div><p>Desfazer por tarefa; segredos mascarados; sem comandos destrutivos.</p></section>
+    </div>
+  </main>
+
+  <aside class="assistant">
+    <div class="assistant-head">ASSISTENTE IA <span id="ada-presence">● Online</span>
       <span id="working" class="working" hidden><canvas id="workcanvas" width="40" height="18"></canvas><span id="workmsg">trabalhando…</span></span>
     </div>
+    <div class="portrait"><img src="img/ada.jpg" alt="Ada" class="portrait-img"></div>
+    <h2>Ada <span class="verified">◆</span></h2>
+    <p class="ada-label">Sua assistente local de código</p>
 
-    <div class="body">
-      <aside id="filepanel" class="filepanel" hidden>
-        <div class="drawer-head"><h2>Arquivos</h2><button type="button" class="ghost small close" data-close="filepanel">✕</button></div>
-        <div id="filetree" class="filetree"></div>
-        <div id="fileview" class="fileview" hidden>
-          <div class="drawer-head"><button type="button" id="filebackbtn" class="ghost small">← lista</button><span id="fileviewname"></span></div>
-          <pre id="fileviewtext"></pre>
-        </div>
-      </aside>
-      <section id="feed" class="feed">
-        <section id="welcome" class="welcome">
-          <div class="welcome-logo">&lt;/&gt;</div>
-          <h1>O que vamos fazer?</h1>
-          <p>Escreva como falaria com uma pessoa. A IA lê o projeto, faz a mudança, roda os testes e aplica sozinha. Se não gostar, é só escrever <b>desfaz</b>.</p>
-          <div class="chips">
-            <button class="chip">analise o projeto</button>
-            <button class="chip">quais pendências ele tem?</button>
-            <button class="chip">corrija os erros</button>
-          </div>
-        </section>
-      </section>
-    </div>
+    <div class="conversation" id="chatbox" aria-live="polite"><div class="greet">Olá! Sou a Ada. Posso analisar seu projeto, corrigir erros, escrever código e rodar os testes. Por onde começamos?</div></div>
 
     <footer class="composer">
       <div id="slashmenu" class="slashmenu" hidden></div>
@@ -65,17 +69,23 @@
       <div class="composer-row">
         <button id="who" class="who" type="button" title="Assistente e quem faz as tarefas"><span id="whoicon">🛠</span><span id="whoname">Programador</span></button>
         <button id="attachbtn" class="ghost small attach" type="button" title="Anexar um arquivo">📎</button>
-        <textarea id="input" rows="1" placeholder="Peça algo… ( / para comandos · Enter envia )"></textarea>
-        <button id="send" class="primary">Enviar</button>
+        <textarea id="input" rows="2" placeholder="Peça algo… ( / p/ comandos · Enter envia )"></textarea>
+        <button id="send" class="primary">➤</button>
       </div>
     </footer>
-  </main>
 
-  <footer class="statusbar">
-    <span>Projeto: <b id="st-proj">—</b></span>
-    <span>IA: <b id="st-ai">—</b></span>
-    <span id="st-mode">—</span>
-    <div class="spacer"></div>
+    <div class="quick-title">ATALHOS DA ADA</div>
+    <button class="quick" data-prompt="analise o projeto">◇ Analisar projeto</button>
+    <button class="quick" data-prompt="quais pendências ele tem?">✓ Ver pendências</button>
+    <button class="quick" data-prompt="corrija os erros">▣ Corrigir erros</button>
+    <button class="quick" data-prompt="roda os testes">✦ Rodar os testes</button>
+  </aside>
+
+  <footer class="footer">
+    <span>Projeto: <b id="footer-project">—</b></span>
+    <span>Segurança: <em>Leitura</em></span>
+    <span>IA: <b id="footer-ai">Verificando</b></span>
+    <span id="footer-mode">Modo: Desenvolvimento</span>
     <span id="st-time"></span>
   </footer>
 

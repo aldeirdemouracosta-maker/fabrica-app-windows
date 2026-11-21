@@ -4,7 +4,7 @@
 
 const api = () => window.go.main.App;
 const $ = (s, el = document) => el.querySelector(s);
-const feed = $("#feed"), input = $("#input");
+const feed = $("#feed"), input = $("#input"), chatbox = $("#chatbox");
 
 const cards = new Map();      // id -> cartão no feed (tarefas desta sessão)
 let tasks = [];               // última lista (para a gaveta)
@@ -19,12 +19,13 @@ function el(tag, cls, text) {
 }
 
 function scrollEnd() { feed.scrollTop = feed.scrollHeight; }
+function scrollChat() { chatbox.scrollTop = chatbox.scrollHeight; }
 
+// a conversa (balões) vai na coluna da Ada; as tarefas vão na área central.
 function say(cls, text) {
-  if (!cls.startsWith("notice")) $("#welcome").hidden = true; // avisos não escondem a tela inicial
   const m = el("div", "msg " + cls, text);
-  feed.append(m);
-  scrollEnd();
+  chatbox.append(m);
+  scrollChat();
   return m;
 }
 
@@ -103,12 +104,13 @@ function renderStatus(s) {
   const w = $("#warning");
   w.hidden = !s.warning;
   w.textContent = s.warning ? "⚠ " + s.warning : "";
-  // pílula de IA + barra de status
-  const model = config && config.model && config.model !== "auto" ? config.model : (s.ai ? "auto" : "—");
-  $("#iamodel").textContent = model;
-  $("#st-proj").textContent = s.project ? name : "nenhum";
-  $("#st-ai").textContent = s.ai ? "ativa" : "—";
-  $("#st-mode").textContent = (config && config.level === "sugerir") ? "Modo: Sugerir" : "Modo: Automático";
+  // barra de projeto, painéis e rodapé
+  const mode = (config && config.level === "sugerir") ? "Modo: Sugerir" : "Modo: Automático";
+  $("#st-proj").textContent = s.project ? name : "nenhum projeto";
+  $("#st-mode").textContent = mode;
+  $("#footer-mode").textContent = mode;
+  $("#footer-project").textContent = s.project ? name : "—";
+  $("#mp-proj").textContent = s.project ? ("Aberto: " + name) : "Nenhum projeto aberto.";
 }
 
 function startClock() {
@@ -120,9 +122,17 @@ function startClock() {
 
 async function checkAI() {
   const r = await api().CheckAI();
-  const d = $("#aidot");
-  d.className = "dot " + (r.ok ? "ok" : "bad");
-  d.title = r.message;
+  const model = config && config.model && config.model !== "auto" ? config.model : "auto";
+  const c = $("#connection");
+  c.classList.toggle("online", !!r.ok);
+  c.classList.toggle("off", !r.ok);
+  c.innerHTML = "<i></i> " + (r.ok ? "IA LOCAL ATIVA · " + model : "IA LOCAL DESCONECTADA");
+  c.title = r.message || "";
+  $("#ada-presence").textContent = r.ok ? "● Online" : "○ Offline";
+  $("#ada-presence").style.color = r.ok ? "var(--ok)" : "var(--muted)";
+  $("#mp-ai").textContent = r.ok ? "✓ " + model : "○ Aguardando servidor";
+  $("#mp-ai").classList.toggle("green", !!r.ok);
+  $("#footer-ai").textContent = r.ok ? "ativa" : "offline";
   return r;
 }
 
@@ -437,7 +447,7 @@ function resetFeed() {
   renderAttachChip();
   for (const c of cards.values()) c.remove();
   cards.clear();
-  for (const m of feed.querySelectorAll(".msg")) m.remove();
+  for (const m of chatbox.querySelectorAll(".msg")) m.remove(); // mantém a saudação da Ada
   $("#welcome").hidden = false;
 }
 
@@ -794,6 +804,7 @@ function bind() {
   input.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); submit(); } });
   input.addEventListener("input", autosize);
   for (const c of document.querySelectorAll(".chip")) c.onclick = () => submit(c.textContent);
+  for (const q of document.querySelectorAll(".quick")) q.onclick = () => { input.value = q.dataset.prompt; input.focus(); autosize(); };
   $("#project").onclick = toggleProjMenu;
   $("#convbtn").onclick = toggleConvMenu;
   $("#newconv").onclick = async () => {
@@ -870,7 +881,7 @@ function bind() {
   on("chat", (piece) => {
     if (!chatEl) chatEl = say("ai", "");
     chatEl.textContent += piece;
-    scrollEnd();
+    scrollChat();
   });
   on("chat_done", (r) => { if (r && r.error) { (chatEl || say("ai", "")).textContent = "✖ " + r.error; chatEl?.classList.add("error"); } chatEl = null; });
   on("step", ({ task, event }) => {
