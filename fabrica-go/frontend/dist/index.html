@@ -212,6 +212,11 @@
     <label>Endereço do ReVa <input name="reva_url" placeholder="http://localhost:8090/mcp/message"></label>
     <div id="mcpstatus" class="muted"></div>
 
+    <h3>Ambiente da máquina</h3>
+    <p class="muted">Veja o que está instalado para o Fábrica usar (IA local, robô de desktop, Playwright, navegador). Nada é instalado — só verifica.</p>
+    <div class="row"><button type="button" id="envcheckbtn" class="ghost small">🔍 Checar ambiente</button></div>
+    <div id="envreport" class="envreport"></div>
+
     </section>
     <div class="row end"><button type="submit" class="primary">Salvar</button></div>
   </form>

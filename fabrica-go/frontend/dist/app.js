@@ -136,6 +136,43 @@ async function checkAI() {
   return r;
 }
 
+// ---------- checar ambiente da máquina ----------
+
+async function runEnvCheck() {
+  const box = $("#envreport");
+  const btn = $("#envcheckbtn");
+  box.innerHTML = "<p class='muted'>Verificando…</p>";
+  btn.disabled = true;
+  try {
+    const r = await api().CheckEnvironment();
+    btn.disabled = false;
+    const groups = {};
+    for (const it of r.items || []) (groups[it.group] = groups[it.group] || []).push(it);
+    let html = "<p class='muted'>Sistema: <b>" + (r.os || "?") + "/" + (r.arch || "?") + "</b></p>";
+    for (const g of Object.keys(groups)) {
+      html += "<div class='envgroup'><h4>" + esc(g) + "</h4>";
+      for (const it of groups[g]) {
+        const icon = it.found ? "✅" : (it.optional ? "⚪" : "❌");
+        const det = it.found ? esc(it.detail || "ok")
+          : esc(it.detail || "não encontrado") + (it.hint ? " — <code>" + esc(it.hint) + "</code>" : "");
+        html += "<div class='envitem'><span class='envicon'>" + icon + "</span>"
+          + "<span class='envname'>" + esc(it.name) + "</span>"
+          + "<span class='envdet'>" + det + "</span></div>";
+      }
+      html += "</div>";
+    }
+    box.innerHTML = html;
+  } catch (e) {
+    btn.disabled = false;
+    box.innerHTML = "<p class='muted'>Falha ao checar: " + esc(String(e && e.message || e)) + "</p>";
+  }
+}
+
+function esc(s) {
+  return String(s == null ? "" : s).replace(/[&<>"]/g, (c) =>
+    ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+}
+
 // ---------- cartões de tarefa ----------
 
 const slug = (s) => (s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/\s+/g, "-");
@@ -672,6 +709,7 @@ async function openSettings() {
   $("#skillinstall").onclick = installSkills;
   $("#skillsrc").onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); installSkills(); } };
   $("#skillzip").onclick = async () => { const p = await api().PickZipPath(); if (p) $("#skillsrc").value = p; };
+  $("#envcheckbtn").onclick = runEnvCheck;
   f.level.value = c.level;
   f.green_mode.checked = c.green_mode; f.auto_fix_gates.checked = c.auto_fix_gates;
   f.on_open_init.checked = c.on_open_init; f.max_steps.value = c.max_steps;

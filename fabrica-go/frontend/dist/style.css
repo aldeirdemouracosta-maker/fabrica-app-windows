@@ -213,3 +213,13 @@ section.tab { padding-top: 8px; }
   .assistant { border-left: 0; border-top: 1px solid var(--line2); }
   body, html { overflow: auto; }
 }
+
+/* Relatório de ambiente (Ajustes → Checar ambiente) */
+.envreport { margin-top: 8px; }
+.envgroup { margin: 10px 0; }
+.envgroup h4 { margin: 0 0 4px; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.envitem { display: grid; grid-template-columns: 20px 150px 1fr; gap: 6px; align-items: baseline; padding: 3px 0; font-size: 13px; }
+.envitem .envname { font-weight: 600; }
+.envitem .envdet { color: var(--muted); word-break: break-word; }
+.envitem code { font-size: 12px; }
+@media (max-width: 520px) { .envitem { grid-template-columns: 20px 1fr; } .envitem .envdet { grid-column: 2; } }

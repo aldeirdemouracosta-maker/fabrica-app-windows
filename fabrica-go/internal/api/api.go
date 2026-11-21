@@ -14,6 +14,7 @@ import (
 	"fabrica/internal/config"
 	"fabrica/internal/convo"
 	"fabrica/internal/engine"
+	"fabrica/internal/envcheck"
 	"fabrica/internal/gates"
 	"fabrica/internal/schedule"
 	"fabrica/internal/tasks"
@@ -116,6 +117,10 @@ func (a *API) ClearFinished() int                { return a.E.ClearFinished() }
 func (a *API) Cancel()                           { a.E.Cancel() }
 func (a *API) RunGates() []gates.Result          { return a.E.RunGates() }
 func (a *API) SaveConfig(c config.Config) string { return errText(a.E.SaveConfig(c)) }
+
+// CheckEnvironment olha o que está instalado na máquina (IA local, robô de
+// desktop, Playwright, navegador, agentes externos) e devolve pronto para a tela.
+func (a *API) CheckEnvironment() envcheck.Report { return envcheck.Run() }
 
 // ProjectFiles: a lista de arquivos do projeto, para o painel lateral.
 func (a *API) ProjectFiles() map[string]any {

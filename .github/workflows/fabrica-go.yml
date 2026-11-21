@@ -91,6 +91,7 @@ jobs:
       - uses: actions/setup-go@v5
         with: { go-version-file: fabrica-go/go.mod, cache-dependency-path: fabrica-go/go.sum }
       - run: go build -ldflags "-s -w" -o dist/fabrica-web ./cmd/fabrica-web
+      - run: cp setup-linux.sh dist/setup-linux.sh
       - name: Script de iniciar + LEIA-ME
         run: |
           cat > dist/iniciar-fabrica.sh <<'SH'
@@ -123,9 +124,12 @@ jobs:
           É a mesma interface do Fabrica.exe do Windows, com a Ada.
           Roda 100% local — nada sai da sua máquina.
 
-          Robô de desktop Linux (opcional, para testar programas de janela):
-            pip install dogtail
-          e ative "Robô de desktop" nos Ajustes.
+          Deixar a máquina pronta (robô de desktop, Playwright, navegador):
+            bash setup-linux.sh          (instala o que falta)
+            bash setup-linux.sh --check  (só mostra o que tem/falta)
+          Depois, no app: Config -> "Checar ambiente" para conferir.
+          O robô de desktop (programas de janela) usa dogtail/AT-SPI;
+          ative "Robô de desktop" nos Ajustes.
           TXT
       - uses: actions/upload-artifact@v4
         continue-on-error: true  # cota de armazenamento da conta pode estar cheia
