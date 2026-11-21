@@ -134,3 +134,24 @@ jobs:
       - uses: actions/upload-artifact@v4
         continue-on-error: true  # cota de armazenamento da conta pode estar cheia
         with: { retention-days: 3, name: Fabrica-Linux-grafico, path: fabrica-go/dist/* }
+
+  # Janela NATIVA de Linux (Wails/GTK+WebKit), como o Fabrica.exe é no Windows.
+  # Compila em ubuntu-22.04 (glibc mais antiga = roda em mais distros) e
+  # empacota em .tar.gz (sempre) e .AppImage (um arquivo só, clicável).
+  linux-gui-native:
+    runs-on: ubuntu-22.04
+    needs: test
+    defaults: { run: { working-directory: fabrica-go } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version-file: fabrica-go/go.mod, cache-dependency-path: fabrica-go/go.sum }
+      - name: Dependências GTK3 + WebKit2GTK 4.1
+        run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev
+      - name: Build da janela nativa (Wails)
+        run: CGO_ENABLED=1 go build -tags desktop,production,webkit2_41 -ldflags "-s -w" -o build/fabrica .
+      - name: Empacotar (.tar.gz garantido + .AppImage best-effort)
+        run: bash build-appimage-linux.sh build/fabrica dist
+      - uses: actions/upload-artifact@v4
+        continue-on-error: true  # cota de armazenamento da conta pode estar cheia
+        with: { retention-days: 3, name: Fabrica-Linux-nativo, path: fabrica-go/dist/* }
