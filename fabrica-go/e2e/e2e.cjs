@@ -62,6 +62,7 @@ const ok = (msg) => console.log(`✓ ${++n}. ${msg}`);
   await page.click("#settingsbtn");
   await page.check("input[name=native_tools]");
   await page.click("#settingsform button[type=submit]");
+  await page.locator("#settings").waitFor({ state: "hidden" }); // o salvar é assíncrono
   if ((await page.evaluate(() => window.go.main.App.State())).config.no_native_tools) throw new Error("religar não salvou");
   ok("Ajustes: Testar conexão, lista de modelos (auto e manual) e Salvar");
 
