@@ -123,6 +123,12 @@ func (m *Manager) dial(ctx context.Context, s config.MCPServer) (*conn, error) {
 				cmd.Dir = dir
 			}
 		}
+		if len(s.Env) > 0 {
+			cmd.Env = os.Environ()
+			for k, v := range s.Env {
+				cmd.Env = append(cmd.Env, k+"="+v)
+			}
+		}
 		hideConsole(cmd)
 		t = &mcp.CommandTransport{Command: cmd}
 	default:

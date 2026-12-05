@@ -602,6 +602,11 @@ function nav(cfg) {
   return cfg.mcp.find((m) => m.name === "Navegador");
 }
 
+function visualRobot(cfg) {
+  cfg.mcp = cfg.mcp || [];
+  return cfg.mcp.find((m) => m.name === "Midscene");
+}
+
 function deskwin(cfg) {
   cfg.mcp = cfg.mcp || [];
   // o robô de desktop do sistema atual: DesktopWin (Windows) ou DesktopLinux
@@ -721,6 +726,11 @@ async function openSettings() {
   const n = nav(c);
   f.nav_enabled.checked = !!(n && n.enabled);
   f.nav_show.checked = !(n && (n.args || []).includes("--headless"));
+  const vr = visualRobot(c), vis = c.vision || {};
+  f.visual_enabled.checked = !!(vr && vr.enabled);
+  f.visual_enabled.closest("label").hidden = !vr;
+  f.vision_url.value = vis.base_url || ""; f.vision_model.value = vis.model || "";
+  f.vision_family.value = vis.family || "qwen3-vl"; f.vision_key.value = vis.api_key || "";
   const dw = deskwin(c);
   f.desktop_enabled.checked = !!(dw && dw.enabled);
   f.desktop_enabled.closest("label").hidden = !dw; // só aparece no Windows (onde o servidor existe)
@@ -826,6 +836,10 @@ async function saveSettings(ev) {
     n.args = (n.args || []).filter((a) => a !== "--headless");
     if (!f.nav_show.checked) n.args.push("--headless");
   }
+  const vr = visualRobot(c);
+  if (vr) vr.enabled = f.visual_enabled.checked;
+  c.vision = { base_url: f.vision_url.value.trim(), model: f.vision_model.value.trim(),
+    family: f.vision_family.value, api_key: f.vision_key.value.trim() };
   const dw = deskwin(c);
   if (dw) dw.enabled = f.desktop_enabled.checked;
   const err = await api().SaveConfig(c);

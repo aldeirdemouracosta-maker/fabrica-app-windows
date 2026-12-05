@@ -17,7 +17,42 @@ type MCPServer struct {
 	URL     string   `json:"url,omitempty"`
 	Command string   `json:"command,omitempty"`
 	Args    []string `json:"args,omitempty"`
-	Enabled bool     `json:"enabled"`
+	// Env: variáveis extras só para este servidor (stdio), ex.: MIDSCENE_MODEL_*.
+	Env     map[string]string `json:"env,omitempty"`
+	Enabled bool              `json:"enabled"`
+}
+
+// Vision é o modelo de visão do robô visual (Midscene.js): olha o print da tela
+// e acha o botão pela aparência. Servidor OpenAI-compatível que você hospeda
+// (Qwen-VL, UI-TARS…). Vazio = robô visual sem modelo (ele avisa o que falta).
+type Vision struct {
+	BaseURL string `json:"base_url,omitempty"`
+	Model   string `json:"model,omitempty"`
+	APIKey  string `json:"api_key,omitempty"`
+	Family  string `json:"family,omitempty"` // "qwen3-vl" (padrão), "qwen2.5-vl", "vlm-ui-tars"…
+}
+
+// Env traduz para as variáveis que o Midscene lê.
+func (v Vision) Env() map[string]string {
+	fam := v.Family
+	if fam == "" {
+		fam = "qwen3-vl"
+	}
+	key := v.APIKey
+	if key == "" {
+		key = "local" // servidor local sem chave
+	}
+	env := map[string]string{"MIDSCENE_MODEL_FAMILY": fam, "MIDSCENE_MODEL_API_KEY": key}
+	if v.BaseURL != "" {
+		env["MIDSCENE_MODEL_BASE_URL"] = v.BaseURL
+	}
+	if v.Model != "" {
+		env["MIDSCENE_MODEL_NAME"] = v.Model
+	}
+	// servidor na própria máquina não passa pelo proxy
+	env["NO_PROXY"] = "127.0.0.1,localhost"
+	env["no_proxy"] = "127.0.0.1,localhost"
+	return env
 }
 
 type Config struct {
@@ -54,6 +89,9 @@ type Config struct {
 	AllowedDirs []string `json:"allowed_dirs"`
 
 	MCP []MCPServer `json:"mcp"`
+
+	// Vision: modelo de visão do robô visual (servidor "Midscene" em MCP).
+	Vision Vision `json:"vision,omitempty"`
 
 	// Disabled: skills (pelo nome) e plugins ("plugin:<nome>") desligados.
 	Disabled []string `json:"disabled,omitempty"`

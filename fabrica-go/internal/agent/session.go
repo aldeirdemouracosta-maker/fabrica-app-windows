@@ -728,9 +728,12 @@ var webWords = []string{"site", "pagina", "página", "navegador", "botao", "bot�
 var deskWords = []string{".exe", "janela", "programa", "aplicativo", "aplicação", "desktop", "pywinauto",
 	"botao", "botão", "menu", "campo", "clique", "clicar", "tela", "formulario", "formulário", "janelas"}
 
+// visualWords liga o robô visual quando o pedido fala de olhar a tela.
+var visualWords = []string{"visual", "aparência", "aparencia", "layout", "ícone", "icone", "print", "screenshot", "midscene", "testar a tela", "testa a tela", "olhando a tela"}
+
 // serverWords: palavras que ligam as ferramentas de cada servidor. Servidores
 // que não estão aqui entram sempre.
-var serverWords = map[string][]string{"ReVa": reWords, "Navegador": webWords, "DesktopWin": deskWords, "DesktopLinux": deskWords}
+var serverWords = map[string][]string{"ReVa": reWords, "Navegador": webWords, "DesktopWin": deskWords, "DesktopLinux": deskWords, "Midscene": visualWords}
 
 func (s *Session) mcpTools(goal string) []mcpx.Tool {
 	if s.MCP == nil {

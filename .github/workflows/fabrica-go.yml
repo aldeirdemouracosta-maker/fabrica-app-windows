@@ -52,6 +52,15 @@ jobs:
         run: |
           python3 -m venv /tmp/minivenv && /tmp/minivenv/bin/pip install -q mini-swe-agent==2.4.6
           FABRICA_REAL_MINI=1 FABRICA_MINI_BIN=/tmp/minivenv/bin go test ./internal/engine -run TestRealMiniSWEAgent -count=1 -v
+      # Robô visual: Midscene.js de verdade (versão fixa) + Chrome, contra um
+      # modelo de visão falso. Pesado (~550 MB) e depende do npm: só avisa.
+      - name: Midscene de verdade clicando num botão (robô visual)
+        continue-on-error: true
+        run: |
+          mkdir -p /tmp/ms && cd /tmp/ms && npm install --silent @midscene/cli@1.19.0
+          cd "$GITHUB_WORKSPACE/fabrica-go"
+          exe=$(ls -d ~/.cache/ms-playwright/chromium-*/chrome-linux*/chrome | head -1)
+          FABRICA_REAL_MIDSCENE=1 FABRICA_MIDSCENE_BIN=/tmp/ms/node_modules/.bin PUPPETEER_EXECUTABLE_PATH="$exe" go test ./internal/visual -run TestRealMidscene -count=1 -v
       - uses: actions/upload-artifact@v4
         if: always()
         continue-on-error: true

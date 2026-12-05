@@ -10,6 +10,7 @@ import (
 	"fabrica/internal/desklinux"
 	"fabrica/internal/deskwin"
 	"fabrica/internal/skills"
+	"fabrica/internal/visual"
 )
 
 func disabledSet(cfg config.Config) map[string]bool {
@@ -41,6 +42,11 @@ func (e *Engine) activeSkills() []skills.Skill {
 // mcpServers: os servidores dos Ajustes mais os dos plugins ativos.
 func (e *Engine) mcpServers(cfg config.Config) []config.MCPServer {
 	out := append([]config.MCPServer{}, cfg.MCP...)
+	for i := range out { // o robô visual usa o modelo de visão dos Ajustes
+		if out[i].Name == visual.Name {
+			out[i].Env = cfg.Vision.Env()
+		}
+	}
 	for _, p := range skills.Plugins(e.dataDir, disabledSet(cfg)) {
 		if p.Enabled {
 			out = append(out, p.MCP...)
@@ -53,6 +59,7 @@ func (e *Engine) mcpServers(cfg config.Config) []config.MCPServer {
 // sistema atual (Windows: pywinauto; Linux: dogtail/AT-SPI) e o registra na
 // config, desligado (como o Navegador). Cada robô só opera no seu sistema.
 func (e *Engine) ensureDesktopRobot() {
+	e.ensureVisualRobot()
 	var name string
 	var server config.MCPServer
 	switch runtime.GOOS {
@@ -185,4 +192,27 @@ func (e *Engine) skillCommand(text string) (handled bool, err error) {
 	}
 	e.AddTask(text, false, goal)
 	return true, nil
+}
+
+// ensureVisualRobot materializa o robô visual (Midscene.js) e o registra
+// desligado; o modelo de visão vem de cfg.Vision (ver mcpServers).
+func (e *Engine) ensureVisualRobot() {
+	path, err := visual.Materialize(e.MCP.WorkDir)
+	if err != nil {
+		return
+	}
+	e.mu.Lock()
+	has := false
+	for i, s := range e.cfg.MCP {
+		if s.Name == visual.Name {
+			has = true
+			e.cfg.MCP[i].Args = []string{path} // o caminho muda entre instalações
+		}
+	}
+	if !has {
+		e.cfg.MCP = append(e.cfg.MCP, visual.Server(path))
+	}
+	cfg := e.cfg
+	e.mu.Unlock()
+	_ = e.store.Save(cfg)
 }

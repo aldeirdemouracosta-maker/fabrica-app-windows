@@ -206,6 +206,14 @@
     <p class="muted">A IA abre um programa de janela, lê os controles, clica e digita (ex.: "teste os botões do meu programa"). Precisa de Python: no <b>Windows</b>, <code>pip install pywinauto</code>; no <b>Linux</b>, <code>pip install dogtail</code> e acessibilidade ligada (<code>gsettings set org.gnome.desktop.interface toolkit-accessibility true</code>).</p>
     <label class="check"><input type="checkbox" name="desktop_enabled"> Ativar robô de desktop</label>
 
+    <h3>Robô visual (olha a tela)</h3>
+    <p class="muted">A IA testa o programa pela <b>aparência</b> (Midscene.js + um modelo de visão que você hospeda): acha o botão olhando o print, sem depender do código da página. Precisa do Node.js 20.19+; na 1ª vez baixa o Midscene (~550&nbsp;MB). Use <code>qwen3-vl</code> (recomendado) ou <code>qwen2.5-vl</code>; <code>vlm-ui-tars</code> é o UI-TARS 1.0 — o UI-TARS 1.5 ainda não tem família própria no Midscene.</p>
+    <label class="check"><input type="checkbox" name="visual_enabled"> Ativar robô visual</label>
+    <label>Endereço do modelo de visão <input name="vision_url" placeholder="http://localhost:8000/v1"></label>
+    <label>Nome do modelo <input name="vision_model" placeholder="Qwen3-VL-8B-Instruct"></label>
+    <label>Família <select name="vision_family"><option value="qwen3-vl">qwen3-vl</option><option value="qwen2.5-vl">qwen2.5-vl</option><option value="vlm-ui-tars">vlm-ui-tars (UI-TARS 1.0)</option></select></label>
+    <label>Chave (se o servidor pedir) <input name="vision_key" type="password" autocomplete="off"></label>
+
     <h3>Ghidra (ReVa)</h3>
     <p class="muted">Ghidra 12+ com o ReVa na porta 8090 (Edit → Tool Options → ReVa).</p>
     <label class="check"><input type="checkbox" name="reva_enabled"> Conectar ao ReVa</label>

@@ -173,3 +173,25 @@ func TestMiniSWEAgentFailsClearlyWhenModelServerIsDown(t *testing.T) {
 		t.Fatalf("esperava falha clara; status=%s resumo=%q", tk.Status, tk.Summary)
 	}
 }
+
+// O robô visual (Midscene) recebe o modelo de visão dos Ajustes como variáveis.
+func TestVisualRobotGetsVisionEnv(t *testing.T) {
+	e, _, _, _ := setup(t, nil)
+	cfg := e.Config()
+	cfg.Vision.BaseURL, cfg.Vision.Model = "http://127.0.0.1:8000/v1", "Qwen3-VL-8B"
+	found := false
+	for _, s := range e.mcpServers(cfg) {
+		if s.Name == "Midscene" {
+			found = true
+			if s.Env["MIDSCENE_MODEL_NAME"] != "Qwen3-VL-8B" || s.Env["MIDSCENE_MODEL_BASE_URL"] != "http://127.0.0.1:8000/v1" || s.Env["MIDSCENE_MODEL_FAMILY"] != "qwen3-vl" {
+				t.Fatalf("env: %v", s.Env)
+			}
+			if s.Enabled {
+				t.Fatal("o robô visual deve vir desligado")
+			}
+		}
+	}
+	if !found {
+		t.Fatal("o robô visual não foi registrado")
+	}
+}

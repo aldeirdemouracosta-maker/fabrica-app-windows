@@ -139,6 +139,11 @@ func Run() Report {
 		Detail: cond(okpw, "instalado", "não encontrado"),
 		Hint:   "npm install playwright && npx playwright install --with-deps chromium"})
 
+	_, okms := firstFound("midscene")
+	add(Item{Name: "Midscene (robô visual)", Group: "Robô de tela (web)", Found: okms, Optional: true,
+		Detail: cond(okms, "instalado", "não encontrado (o Fábrica baixa pelo npx na 1ª vez, ~550 MB)"),
+		Hint:   "npm install -g @midscene/cli@1.19.0 (Node.js 20.19+) e um modelo de visão nos Ajustes"})
+
 	// --- Compilar (opcional, só quem builda) ---
 	if v, ok := look("go", "version"); ok {
 		add(Item{Name: "Go", Group: "Compilar (opcional)", Found: true, Detail: v, Optional: true})
