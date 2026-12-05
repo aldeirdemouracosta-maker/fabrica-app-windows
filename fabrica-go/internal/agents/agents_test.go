@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -102,5 +103,44 @@ func TestDetectAndNotInstalled(t *testing.T) {
 	}
 	if _, err := Run(t.Context(), Known[0], t.TempDir(), "x", nil); err == nil {
 		t.Fatal("rodar um agente não instalado deveria dar erro")
+	}
+}
+
+func TestRunSubstitutesVarsAndPassesEnv(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("script de shell")
+	}
+	dir := t.TempDir()
+	rec := filepath.Join(dir, "rec.txt")
+	script := filepath.Join(dir, "ag.sh")
+	os.WriteFile(script, []byte("#!/bin/sh\nfor a in \"$@\"; do echo \"A=$a\" >> \""+rec+"\"; done\necho \"E=$MEU_AMBIENTE\" >> \""+rec+"\"\necho feito\n"), 0o755)
+	a := Agent{ID: "x", Name: "X", Path: script, Found: true,
+		Args: []string{"--url", "{base_url}", "-m", "{model}", "-t", "{prompt}"},
+		Vars: map[string]string{"base_url": "http://h/v1", "model": "openai/m"},
+		Env:  []string{"MEU_AMBIENTE=ola"}}
+	// um pedido que contém "{model}" não pode ser reescrito pelas Vars
+	if _, err := Run(t.Context(), a, dir, "use {model} aqui", nil); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(rec)
+	for _, want := range []string{"A=http://h/v1", "A=openai/m", "A=use {model} aqui", "E=ola"} {
+		if !strings.Contains(string(b), want) {
+			t.Fatalf("faltou %q:\n%s", want, b)
+		}
+	}
+}
+
+func TestMiniSWEAgentIsKnown(t *testing.T) {
+	var found bool
+	for _, a := range Known {
+		if a.ID == "miniswe" {
+			found = true
+			if a.Bin != "mini" || len(a.Env) == 0 || !strings.Contains(strings.Join(a.Args, " "), "{model}") {
+				t.Fatalf("definição incompleta: %+v", a)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("mini-SWE-agent não está em Known")
 	}
 }

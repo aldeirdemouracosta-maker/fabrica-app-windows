@@ -101,3 +101,75 @@ func TestExternalAgentInSuggestModeLeavesDiskUntouched(t *testing.T) {
 		t.Fatal("aplicar não gravou")
 	}
 }
+
+// fakeMini põe no PATH um "mini" de mentira (mini-SWE-agent) que corrige calc.go
+// e grava, fora do projeto, os argumentos e as variáveis que recebeu.
+func fakeMini(t *testing.T) (rec string) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("script de shell")
+	}
+	bin := t.TempDir()
+	rec = filepath.Join(t.TempDir(), "recebido.txt")
+	script := `#!/bin/sh
+for a in "$@"; do printf 'ARG=%s\n' "$a" >> "$FAKE_REC"; done
+printf 'ENV_CONFIGURED=%s\nENV_KEY=%s\nENV_NOPROXY=%s\n' "$MSWEA_CONFIGURED" "$OPENAI_API_KEY" "$NO_PROXY" >> "$FAKE_REC"
+printf '\nfunc Sub(a, b int) int { return a - b }\n' >> calc.go
+echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT
+`
+	os.WriteFile(filepath.Join(bin, "mini"), []byte(script), 0o755)
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("FAKE_REC", rec)
+	return rec
+}
+
+func TestMiniSWEAgentUsesSettingsModel(t *testing.T) {
+	rec := fakeMini(t)
+	e, _, _, proj := setup(t, nil)
+	cfg := e.Config()
+	cfg.Engine, cfg.Model, cfg.BaseURL = "miniswe", "qwen3-coder", "http://127.0.0.1:9/v1"
+	if err := e.SaveConfig(cfg); err != nil {
+		t.Fatal(err)
+	}
+	e.Send("adicione uma função Sub")
+	tk := waitTask(t, e, func(t tasks.Task) bool { return t.Status == tasks.Applied || t.Status == tasks.Failed })
+	if tk.Status != tasks.Applied || tk.Engine != "miniswe" || !strings.Contains(tk.Diff, "+func Sub") {
+		t.Fatalf("status=%s engine=%s resumo=%q diff=%s", tk.Status, tk.Engine, tk.Summary, tk.Diff)
+	}
+	b, _ := os.ReadFile(filepath.Join(proj, "calc.go"))
+	if !strings.Contains(string(b), "func Sub") {
+		t.Fatal("mudança do mini-SWE-agent não foi aplicada")
+	}
+	got, _ := os.ReadFile(rec)
+	for _, want := range []string{
+		"ARG=model.model_kwargs.api_base=http://127.0.0.1:9/v1", // endereço dos Ajustes
+		"ARG=openai/qwen3-coder",                                // modelo dos Ajustes (prefixo do litellm)
+		"ARG=litellm_textbased",                                 // ações em texto: melhor p/ modelo pequeno
+		"ARG=--exit-immediately",
+		"ENV_CONFIGURED=true", // pula o assistente interativo do 1º uso
+		"ENV_KEY=local",       // servidor local sem chave
+		"127.0.0.1",           // NO_PROXY inclui o servidor local
+	} {
+		if !strings.Contains(string(got), want) {
+			t.Fatalf("faltou %q no que o mini recebeu:\n%s", want, got)
+		}
+	}
+	if !strings.Contains(string(got), "adicione uma função Sub") {
+		t.Fatalf("o pedido não chegou ao mini:\n%s", got)
+	}
+}
+
+func TestMiniSWEAgentFailsClearlyWhenModelServerIsDown(t *testing.T) {
+	fakeMini(t)
+	e, _, _, _ := setup(t, nil)
+	cfg := e.Config()
+	cfg.Engine, cfg.Model, cfg.BaseURL = "miniswe", "auto", "http://127.0.0.1:1/v1"
+	if err := e.SaveConfig(cfg); err != nil {
+		t.Fatal(err)
+	}
+	e.Send("corrija o bug")
+	tk := waitTask(t, e, func(t tasks.Task) bool { return t.Status == tasks.Applied || t.Status == tasks.Failed })
+	if tk.Status != tasks.Failed || !strings.Contains(tk.Summary, "descobrir o modelo") {
+		t.Fatalf("esperava falha clara; status=%s resumo=%q", tk.Status, tk.Summary)
+	}
+}

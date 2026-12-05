@@ -46,6 +46,12 @@ jobs:
         run: |
           python3 -m venv /tmp/uivenv && /tmp/uivenv/bin/pip install -q pytest pygame
           FABRICA_UI_VENV=/tmp/uivenv go test ./internal/engine -run TestRealPygame -count=1 -v
+      # mini-SWE-agent de verdade (versão fixa) corrigindo um bug pelo motor do
+      # Fábrica, contra um servidor de IA falso: prova a cadeia inteira.
+      - name: mini-SWE-agent de verdade corrigindo um bug
+        run: |
+          python3 -m venv /tmp/minivenv && /tmp/minivenv/bin/pip install -q mini-swe-agent==2.4.6
+          FABRICA_REAL_MINI=1 FABRICA_MINI_BIN=/tmp/minivenv/bin go test ./internal/engine -run TestRealMiniSWEAgent -count=1 -v
       - uses: actions/upload-artifact@v4
         if: always()
         continue-on-error: true

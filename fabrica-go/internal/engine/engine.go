@@ -748,6 +748,11 @@ func (e *Engine) runSession(ctx context.Context, t tasks.Task, ws *workspace.Wor
 			})
 			return agent.Result{}, false
 		}
+		ag, err := e.withSettingsModel(ag)
+		if err != nil {
+			upd(func(x *tasks.Task) { x.Status, x.Summary = tasks.Failed, err.Error() })
+			return agent.Result{}, false
+		}
 		goal := goalOf(t)
 		if rules := e.assistant(t.Assistant).Instructions(); rules != "" {
 			goal = rules + "\n" + goal

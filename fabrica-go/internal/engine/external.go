@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"os"
 	"strings"
 	"time"
 
@@ -16,6 +17,39 @@ import (
 
 // Agents lista os agentes externos conhecidos, marcando os instalados.
 func (e *Engine) Agents() []agents.Agent { return agents.Detect() }
+
+// withSettingsModel entrega ao agente externo o servidor de IA dos Ajustes
+// (endereço, modelo e chave), para os agentes que não têm modelo próprio,
+// como o mini-SWE-agent. Os demais agentes passam sem mudança.
+func (e *Engine) withSettingsModel(ag agents.Agent) (agents.Agent, error) {
+	if ag.ID != "miniswe" {
+		return ag, nil
+	}
+	cfg := e.Config()
+	model := cfg.Model
+	if model == "" || model == "auto" {
+		_, auto, err := e.ListModels(cfg.BaseURL, cfg.APIKey)
+		if err != nil || auto == "" {
+			return ag, fmt.Errorf("não consegui descobrir o modelo em %s; ligue o servidor de IA ou escolha o modelo nos Ajustes", cfg.BaseURL)
+		}
+		model = auto
+	}
+	key := cfg.APIKey
+	if key == "" {
+		key = "local" // servidores locais não pedem chave, mas a biblioteca exige um valor
+	}
+	ag.Vars = map[string]string{"base_url": cfg.BaseURL, "model": "openai/" + model}
+	ag.Env = append(append([]string{}, ag.Env...), "OPENAI_API_KEY="+key)
+	if cfg.IsLocal() {
+		// o servidor local não deve passar por proxy de rede
+		np := "127.0.0.1,localhost,::1"
+		if cur := os.Getenv("NO_PROXY"); cur != "" {
+			np = cur + "," + np
+		}
+		ag.Env = append(ag.Env, "NO_PROXY="+np, "no_proxy="+np)
+	}
+	return ag, nil
+}
 
 const externalNote = "\n\n(Você foi chamado pelo Fábrica. Trabalhe só nesta pasta e não faça commit no git: " +
 	"o Fábrica roda os testes, mostra as mudanças e cuida do desfazer. Ao terminar, escreva um resumo curto, " +

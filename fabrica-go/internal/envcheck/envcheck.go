@@ -24,8 +24,8 @@ type Item struct {
 
 // Report é o resultado completo, já pronto para a tela.
 type Report struct {
-	OS    string `json:"os"`    // "linux", "windows", "darwin"
-	Arch  string `json:"arch"`  // "amd64"...
+	OS    string `json:"os"`   // "linux", "windows", "darwin"
+	Arch  string `json:"arch"` // "amd64"...
 	Items []Item `json:"items"`
 }
 

@@ -136,5 +136,32 @@ func Detect(text string) Intent {
 			}
 		}
 	}
+	// "o teste TestAdd falha; corrija o bug em calc.go", "o login quebrou, arrume":
+	// um relato seguido de uma ordem. A 1ª oração é só o relato; se alguma oração
+	// seguinte COMEÇA com um verbo que manda mudar o código, é tarefa.
+	if clauses := clauseRe.Split(p, -1); len(clauses) > 1 {
+		for _, c := range clauses[1:] {
+			w := strings.Fields(c)
+			for len(w) > 0 && fillers[w[0]] {
+				w = w[1:]
+			}
+			if len(w) >= 2 {
+				for _, v := range orderVerbs {
+					if strings.HasPrefix(w[0], v) {
+						return Intent{Objective, raw}
+					}
+				}
+			}
+		}
+	}
 	return Intent{Chat, raw}
+}
+
+// clauseRe separa orações; orderVerbs são só verbos que mandam MUDAR o código
+// (sem os ambíguos "faz", "test", "list", "analis"), para não puxar conversa.
+var clauseRe = regexp.MustCompile(`[;,.\n]+`)
+
+var orderVerbs = []string{
+	"corrij", "corrig", "consert", "arrum", "resolv", "adicion", "implement", "refator",
+	"remov", "apag", "alter", "mud", "troqu", "renomei", "escrev", "cri", "atualiz", "otimiz",
 }

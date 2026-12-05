@@ -33,6 +33,11 @@ type Agent struct {
 	Format  string   `json:"-"`       // "claude-json" ou "" (texto)
 	Path    string   `json:"path,omitempty"`
 	Found   bool     `json:"found"`
+	// Env: variáveis extras (NOME=valor) para o processo do agente.
+	Env []string `json:"-"`
+	// Vars: valores que trocam {nome} em Args (além de {prompt}), para agentes que
+	// precisam do endereço/modelo do servidor de IA local dos Ajustes.
+	Vars map[string]string `json:"-"`
 }
 
 // Known: os agentes que o Fábrica sabe chamar. Todos rodam com permissão para
@@ -57,6 +62,18 @@ var Known = []Agent{
 	{ID: "aider", Name: "Aider", Bin: "aider",
 		Args:    []string{"--message", "{prompt}", "--yes-always", "--no-auto-commits", "--no-check-update"},
 		Install: "pip install aider-install && aider-install"},
+	// mini-SWE-agent: agente de correção de bugs que age em texto simples (um
+	// comando bash por passo), o que rende melhor com modelos locais pequenos do
+	// que agentes que exigem chamada de função. Usa o servidor de IA dos Ajustes
+	// ({base_url} e {model} são preenchidos pelo motor).
+	// MSWEA_CONFIGURED pula o assistente interativo do primeiro uso (que
+	// travaria esperando digitação); o custo é ignorado porque modelo local não tem preço.
+	{ID: "miniswe", Name: "mini-SWE-agent (modelo dos Ajustes)", Bin: "mini",
+		Args: []string{"-c", "mini_textbased.yaml", "-c", "model.model_kwargs.api_base={base_url}",
+			"--model-class", "litellm_textbased", "-m", "{model}",
+			"-t", "{prompt}", "-y", "-l", "0", "--exit-immediately"},
+		Env:     []string{"MSWEA_CONFIGURED=true", "MSWEA_SILENT_STARTUP=1", "MSWEA_COST_TRACKING=ignore_errors"},
+		Install: "pip install mini-swe-agent"},
 }
 
 // maxPrompt cabe com folga na linha de comando do Windows (32 767 caracteres).
@@ -102,8 +119,13 @@ func Run(ctx context.Context, a Agent, dir, prompt string, onEvent func(Event)) 
 	if r := []rune(prompt); len(r) > maxPrompt {
 		prompt = string(r[:maxPrompt]) + "\n[…pedido cortado]"
 	}
+	// {nome} de Vars primeiro e {prompt} por último, para que um pedido que
+	// contenha o texto "{model}" não seja alterado.
 	args := make([]string, len(a.Args))
 	for i, s := range a.Args {
+		for k, v := range a.Vars {
+			s = strings.ReplaceAll(s, "{"+k+"}", v)
+		}
 		args[i] = strings.ReplaceAll(s, "{prompt}", prompt)
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Minute)
@@ -113,6 +135,9 @@ func Run(ctx context.Context, a Agent, dir, prompt string, onEvent func(Event)) 
 		return "", err
 	}
 	cmd.Dir = dir
+	if len(a.Env) > 0 {
+		cmd.Env = append(os.Environ(), a.Env...)
+	}
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		return "", err

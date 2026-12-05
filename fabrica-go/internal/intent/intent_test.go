@@ -44,3 +44,31 @@ func TestDetect(t *testing.T) {
 		}
 	}
 }
+
+// Relato seguido de ordem ("X falha; corrija…") é tarefa, não conversa. Mas
+// conversa comum com vírgulas e frases sem ordem continua conversa.
+func TestReportFollowedByOrderIsTask(t *testing.T) {
+	tasks := []string{
+		"o teste TestAdd falha; corrija o bug em calc.go",
+		"o login quebrou, arrume o formulário",
+		"a tela fica branca. corrija o carregamento do app",
+		"deu erro no build, resolva isso agora",
+	}
+	for _, s := range tasks {
+		if got := Detect(s).Kind; got != Objective {
+			t.Errorf("%q → %s, esperado objective", s, got)
+		}
+	}
+	chats := []string{
+		"obrigado, ficou ótimo",
+		"não sei, talvez amanhã",
+		"o app abre, mas demora",
+		"bom dia, tudo bem",
+		"o teste falha; por quê",
+	}
+	for _, s := range chats {
+		if got := Detect(s).Kind; got != Chat {
+			t.Errorf("%q → %s, esperado chat", s, got)
+		}
+	}
+}
