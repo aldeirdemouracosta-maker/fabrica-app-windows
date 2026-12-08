@@ -17,6 +17,7 @@ from app.privacy.global_mode import GlobalAIModeManager
 from app.privacy.project_policy import ProjectPrivacyStore
 from app.privacy.external_coordinator import ExternalCallCoordinator
 from app.agent.service import EngineeringAgent
+from app.agent.options import agent_options
 from app.ai.external_cli import AGENTS, installed_agents, run_agent
 
 
@@ -38,7 +39,7 @@ class TerminalApp:
             ProjectPrivacyStore(), lambda: self.project,
         )
         self.ai = ExternalCallCoordinator(self.router, self.confirm_external)
-        self.agent = EngineeringAgent(self.ai)
+        self.agent = EngineeringAgent(self.ai, **agent_options())
         self.pending = None
         self.baseline = None
         self.last_transaction = None
