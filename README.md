@@ -309,7 +309,7 @@ Consulte [o guia de instalação, autenticação e Nuitka](docs/GUIA-TERMINAL.md
 
 - **A janela não trava mais enquanto a IA responde**: chat, Analisar, Corrigir erros,
   Gerar interface e Explicar código rodam em segundo plano, com indicação no chat e
-  botão **Cancelar IA**.
+  botão **Parar**.
 - **Janela e terminal usam a mesma configuração**: perfis, políticas e logs ficam em
   `%LOCALAPPDATA%\FabricaApp` (Windows) ou `~/.local/share/fabrica-app` (Linux), ou em
   `FABRICA_HOME`. Configurações antigas da pasta do programa são copiadas na primeira
@@ -321,3 +321,30 @@ Consulte [o guia de instalação, autenticação e Nuitka](docs/GUIA-TERMINAL.md
   quando a resposta vem cortada, e "Corrigir erros" envia a saída dos testes que falharam.
 - **Erros de conexão explicados** na janela e no terminal ("o servidor de IA não respondeu
   em 127.0.0.1:8080…").
+
+## Automação da IA (menos botões)
+
+Escreva no campo do assistente o que você quer, como faria com o Claude Code ou o Codex:
+
+| Você escreve | O que acontece |
+|---|---|
+| "adicione validação de e-mail no cadastro", "refatore calc.py…" | O **agente** conduz o ciclo inteiro — lê os arquivos, edita, roda os testes e corrige — e mostra cada passo na aba **AGENTE** |
+| "corrija os testes", "faça os testes passarem" | O agente trabalha até os testes ficarem verdes (sem remover testes) |
+| "roda os testes", "desfaz", "aplica", "descarta", "analisa o projeto", "crie o AGENTS.md" | Viram a ação correspondente, sem procurar botão |
+| Uma pergunta ("o que faz este projeto?") | Vai para o chat |
+
+**Níveis de autonomia** (Config → **Automação IA…**):
+- **Automático** (padrão): aplica o resultado com backup, roda os testes e resume no chat. **Rollback** desfaz.
+- **Sugerir**: o ciclo é o mesmo, mas o resultado fica na aba **DIFF** para você aprovar.
+
+Com arquivos não salvos no editor, o resultado sempre fica como proposta.
+
+**Automações por evento** (cada uma pode ser desligada):
+- ao **abrir um projeto**: análise automática e criação do `AGENTS.md` se ele não existir;
+- ao **salvar um arquivo**: testes em segundo plano e, se quebrarem, correção automática
+  (uma tentativa por salvamento);
+- **Fila de tarefas** (Config → **Fila de tarefas…**): um objetivo por linha, executados em
+  sequência, com relatório em `.fabrica/relatorios/`.
+
+Antes de cada execução aparece uma janela com essas opções; desmarque "Mostrar estas opções
+antes de iniciar" para pular. Com llama.cpp, o agente usa JSON schema (saída sempre válida).

@@ -78,6 +78,17 @@ class AIRouter:
         except Exception:
             return False
 
+    def _post_with_schema_fallback(self, url, payload, headers, timeout_s, schema_keys):
+        """Servidores antigos recusam response_format/format: tenta de novo sem o schema
+        (o agente ainda entende JSON com texto em volta)."""
+        r = requests.post(url, json=payload, headers=headers, timeout=timeout_s, allow_redirects=False)
+        if (any(k in payload for k in schema_keys)
+                and getattr(r, "status_code", 200) in (400, 422, 500, 501)):
+            plain = {k: v for k, v in payload.items() if k not in schema_keys}
+            r = requests.post(url, json=plain, headers=headers, timeout=timeout_s, allow_redirects=False)
+        r.raise_for_status()
+        return r
+
     def _resolve_model(self, p, model, headers=None):
         """Modelo "auto" (ou o antigo "local-model"): usa o modelo carregado no servidor
         (llama-server, LM Studio). Se o servidor não listar, manda como está."""
@@ -105,13 +116,14 @@ class AIRouter:
         headers = self._headers_for(p) if p.provider != "ollama" else {}
         return self.discovery.discover(p, headers=headers)
 
-    def chat(self, prompt: str, task: str = "chat") -> str:
+    def chat(self, prompt: str, task: str = "chat", schema: dict | None = None) -> str:
         primary_profile, primary_model = self.resolved_target(task)
         policy = self.task_policy_manager.get(task) if self.task_policy_manager else None
 
         try:
             return self._chat_target(
-                primary_profile, primary_model, prompt, task, policy, used_fallback=False
+                primary_profile, primary_model, prompt, task, policy, used_fallback=False,
+                schema=schema,
             )
         except Exception as primary_error:
             if not policy or not policy.fallback_enabled or not policy.fallback_profile_id:
@@ -122,7 +134,8 @@ class AIRouter:
 
             try:
                 return self._chat_target(
-                    fallback_profile, fallback_model, prompt, task, policy, used_fallback=True
+                    fallback_profile, fallback_model, prompt, task, policy, used_fallback=True,
+                    schema=schema,
                 )
             except Exception as fallback_error:
                 raise RuntimeError(
@@ -130,7 +143,7 @@ class AIRouter:
                     f"falha também no fallback: {fallback_error}"
                 ) from fallback_error
 
-    def chat_confirmed_external(self, prompt: str, task: str = "chat") -> str:
+    def chat_confirmed_external(self, prompt: str, task: str = "chat", schema: dict | None = None) -> str:
         """
         Executa uma chamada já confirmada pela UI.
         Respeita bloqueios offline/projeto/tarefa e redaction,
@@ -152,10 +165,12 @@ class AIRouter:
                 raise RuntimeError(decision.reason)
 
         return self._chat_target(
-            p, model, prompt, task, policy, used_fallback=False, confirmed_external=True
+            p, model, prompt, task, policy, used_fallback=False, confirmed_external=True,
+            schema=schema,
         )
 
-    def _chat_target(self, p, model, prompt, task, policy, used_fallback, confirmed_external=False):
+    def _chat_target(self, p, model, prompt, task, policy, used_fallback, confirmed_external=False,
+                     schema=None):
         external = is_external(p)
 
         global_mode = self.global_mode_manager.load() if self.global_mode_manager else None
@@ -212,13 +227,11 @@ class AIRouter:
                         "num_ctx": policy.context_window if policy else 8192,
                     }
                 }
-                r = requests.post(
-                    f"{p.base_url}/api/generate",
-                    json=payload,
-                    timeout=p.timeout_s,
-                    allow_redirects=False,
-                )
-                r.raise_for_status()
+                if schema:
+                    payload["format"] = schema   # saída garantida no formato do agente
+                r = self._post_with_schema_fallback(
+                    f"{p.base_url}/api/generate", payload, None, p.timeout_s,
+                    schema_keys=("format",))
                 response_text = r.json().get("response", "")
 
             elif p.provider == "anthropic":
@@ -249,14 +262,16 @@ class AIRouter:
                 if urlsplit(p.base_url).hostname == "api.openai.com" and model.startswith(("gpt-5", "o1", "o3", "o4")):
                     payload["max_completion_tokens"] = payload.pop("max_tokens")
                     payload.pop("temperature", None)
-                r = requests.post(
-                    f"{p.base_url}/chat/completions",
-                    json=payload,
-                    headers=headers,
-                    timeout=p.timeout_s,
-                    allow_redirects=False,
-                )
-                r.raise_for_status()
+                if schema:
+                    # llama-server/LM Studio transformam o schema em gramática: o modelo
+                    # só consegue responder JSON válido para o agente.
+                    payload["response_format"] = {
+                        "type": "json_schema",
+                        "json_schema": {"name": "resposta", "strict": True, "schema": schema},
+                    }
+                r = self._post_with_schema_fallback(
+                    f"{p.base_url}/chat/completions", payload, headers, p.timeout_s,
+                    schema_keys=("response_format",))
                 data = r.json()
                 response_text = data["choices"][0]["message"]["content"]
 

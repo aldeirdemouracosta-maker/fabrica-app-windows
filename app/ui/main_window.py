@@ -15,6 +15,7 @@ from app.ai.task_routing_dialog import TaskRoutingDialog
 from app.ui.desktop_theme import STYLE, LIGHT_STYLE
 from app.ui.desktop_shell import build_desktop
 from app.ui.desktop_actions import DesktopActions
+from app.ui.automation_actions import AutomationActions
 from app.core.workspace import WorkspaceManager, WorkspaceError
 from app.agent.service import EngineeringAgent
 from app.agent.options import agent_options
@@ -53,7 +54,7 @@ from app.support.dialog import SupportDialog
 from app.editor.document import EditorError, save_document
 
 
-class MainWindow(DesktopActions, QMainWindow):
+class MainWindow(AutomationActions, DesktopActions, QMainWindow):
     def __init__(self):
         super().__init__()
         self.setWindowTitle(f"FÁBRICA - APP {APP_VERSION} — Local AI Software Engineering")
@@ -109,6 +110,7 @@ class MainWindow(DesktopActions, QMainWindow):
         self.gate_worker = None
         self.current_stack = 'Desconhecido'
 
+        self._init_automation()
         build_desktop(self)
 
         self.timer = QTimer(self)
@@ -527,6 +529,7 @@ class MainWindow(DesktopActions, QMainWindow):
             self.log("[OK] Checkpoint de abertura criado em .fabrica/checkpoints/")
             self._reset_project_state(info.root)
             self._load_project_info(info)
+            QTimer.singleShot(0, self.automation_project_opened)   # automação ao abrir
         except Exception as e:
             QMessageBox.critical(self, "Erro ao abrir projeto", str(e))
             self.log(f"[ERRO] {e}")
@@ -546,6 +549,7 @@ class MainWindow(DesktopActions, QMainWindow):
             self.log("[OK] Checkpoint de importação criado em .fabrica/checkpoints/")
             self._reset_project_state(info.root)
             self._load_project_info(info)
+            QTimer.singleShot(0, self.automation_project_opened)   # automação ao abrir
             QMessageBox.information(
                 self,
                 "Importação concluída",
@@ -612,6 +616,7 @@ class MainWindow(DesktopActions, QMainWindow):
             self.invalidate_validation()
             self.log(f"[EDITOR] Arquivo salvo: {state.path}")
             self.log(f"[EDITOR] Checkpoint: {checkpoint}")
+            self.automation_file_saved(state.path)
         except Exception as e:
             self.log(f"[EDITOR:ERRO] {e}")
             QMessageBox.critical(self, "Falha ao salvar", str(e))
@@ -906,8 +911,10 @@ class MainWindow(DesktopActions, QMainWindow):
                 f"TEMPO: {r.duration_s}s\n\n{r.output}\n"
             )
         self.build_view.setPlainText("\n\n".join(details))
+        self.automation_gates_finished(results)
 
     def _gates_failed(self, message):
+        self._gates_origin = None
         self.score.setFormat("Erro nos gates")
         self.conclusion_details.setText(message)
         self.gate_summary.setText("ERRO")
@@ -922,6 +929,7 @@ class MainWindow(DesktopActions, QMainWindow):
         self.gate_worker.request_cancel()
 
     def _gates_cancelled(self):
+        self._gates_origin = None
         self.score.setFormat("Gates cancelados")
         self.conclusion_details.setText("Avaliação cancelada pelo usuário.")
         self.gate_summary.setText("CANCELADO")
@@ -966,6 +974,8 @@ class MainWindow(DesktopActions, QMainWindow):
             return
         if self._ai_busy():
             return
+        if self.handle_chat_intent(text):
+            return
         self.chat.appendPlainText(f"Você: {text}")
 
         def work():
@@ -991,7 +1001,7 @@ class MainWindow(DesktopActions, QMainWindow):
         task = getattr(self, "_ai_task", None)
         if task is not None and task.is_running():
             QMessageBox.information(self, "IA ocupada",
-                                    "A IA ainda está respondendo ao pedido anterior. Aguarde ou use Cancelar IA.")
+                                    "A IA ainda está respondendo ao pedido anterior. Aguarde ou use o botão Parar.")
             return True
         return False
 
@@ -1000,14 +1010,20 @@ class MainWindow(DesktopActions, QMainWindow):
         if not self.ai.health(task):
             raise AIUnavailable(message)
 
-    def _run_ai(self, label, work, done, failed, project=None):
+    def _run_ai(self, label, work, done, failed, project=None, on_progress=None, quiet=False):
         """Executa ``work`` fora da thread da interface e entrega o resultado na UI.
-        Resultados de um projeto que foi trocado no meio do caminho são descartados."""
+        Resultados de um projeto que foi trocado no meio do caminho são descartados.
+        Com ``on_progress``, ``work(task)`` recebe a tarefa (task.report / task.cancelled).
+        ``quiet``: automações por evento não mostram aviso se a IA estiver ocupada."""
+        if quiet and getattr(self, "_ai_task", None) is not None and self._ai_task.is_running():
+            return None
         if self._ai_busy():
             return None
         self.log(f"[IA] {label}…")
         self.chat.appendPlainText(f"IA: ⏳ {label}…")
-        task = BackgroundTask(work, self)
+        task = BackgroundTask(work, self, pass_task=on_progress is not None)
+        if on_progress is not None:
+            task.progress.connect(on_progress)
 
         def finish(callback, value):
             if task is self._ai_task:
@@ -1033,6 +1049,7 @@ class MainWindow(DesktopActions, QMainWindow):
         self._set_ai_running(False)
         self.chat.appendPlainText("IA: pedido cancelado (a resposta, se chegar, será ignorada).")
         self.log("[IA] Pedido cancelado pelo usuário.")
+        self.automation_ai_cancelled()
 
     def _set_ai_running(self, running):
         button = getattr(self, "cancel_ai_btn", None)

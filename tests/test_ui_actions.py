@@ -534,6 +534,7 @@ def test_config_menu_routes_every_action(window, monkeypatch):
         "Políticas e orçamento de IA":"open_ai_policies", "Privacidade":"open_privacy_mode",
         "Privacidade do projeto":"open_project_privacy", "Auditoria de IA":"open_ai_audit",
         "Terminal / agentes com login":"open_terminal",
+        "Automação IA…":"open_automation_settings", "Fila de tarefas…":"open_task_queue",
         "Hardware IA":"open_hardware_intelligence", "Benchmark IA":"open_inference_benchmark",
         "Sistema":"open_system_diagnostics", "Validar Windows":"run_windows_validation",
         "Recuperação":"open_recovery", "Suporte":"open_support_dialog",
