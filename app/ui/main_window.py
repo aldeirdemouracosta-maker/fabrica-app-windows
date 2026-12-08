@@ -17,6 +17,7 @@ from app.ui.desktop_shell import build_desktop
 from app.ui.desktop_actions import DesktopActions
 from app.core.workspace import WorkspaceManager, WorkspaceError
 from app.agent.service import EngineeringAgent
+from app.agent.options import agent_options
 from app.gates.worker import GateWorker
 from app.gates.runner import summarize_results
 from app.builders.release import ReleaseBuilder
@@ -99,7 +100,7 @@ class MainWindow(DesktopActions, QMainWindow):
         self.external_ai = ExternalCallCoordinator(
             self.ai_router, MainThreadConfirmer(self._external_confirm_callback, self))
         self._ai_task = None
-        self.agent = EngineeringAgent(self.ai, self.external_ai)
+        self.agent = EngineeringAgent(self.ai, self.external_ai, **agent_options())
         self.current_project = None
         self.workspace = WorkspaceManager(state / 'workspace')
         self.pending_proposal = None

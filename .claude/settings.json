@@ -1,0 +1,14 @@
+{
+  "extraKnownMarketplaces": {
+    "elementalsouls": {
+      "source": {
+        "source": "github",
+        "repo": "elementalsouls/Claude-BugHunter",
+        "ref": "82f130667e74cbe6cb41430df3c3e3f5fbc75628"
+      }
+    }
+  },
+  "enabledPlugins": {
+    "claude-bughunter@elementalsouls": true
+  }
+}
