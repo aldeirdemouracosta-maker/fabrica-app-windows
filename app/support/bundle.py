@@ -54,8 +54,13 @@ class SupportBundleBuilder:
     - arquivos de configuração sensíveis.
     """
 
-    def __init__(self, app_root: Path):
+    def __init__(self, app_root: Path, state_root: Path | None = None):
         self.root = Path(app_root).resolve()
+        # logs/ e config/ ficam na pasta de dados do usuário (app.core.paths.data_root).
+        self.state_root = Path(state_root).resolve() if state_root else self.root
+
+    def _base(self, rel: str) -> Path:
+        return self.state_root if rel.split("/")[0] in ("logs", "config") else self.root
 
     def system_summary(self):
         return {
@@ -80,19 +85,20 @@ class SupportBundleBuilder:
             added += 1
 
             for rel in sorted(SAFE_TEXT_FILES):
-                p = self.root / rel
+                p = self._base(rel) / rel
                 if p.exists() and p.is_file():
                     z.write(p, rel)
                     added += 1
 
             for pattern in SAFE_JSON_GLOBS:
-                for p in sorted(self.root.glob(pattern)):
+                base = self._base(pattern)
+                for p in sorted(base.glob(pattern)):
                     if not p.is_file():
                         continue
                     if p.name in EXCLUDED_NAMES:
                         continue
                     try:
-                        rel = p.relative_to(self.root)
+                        rel = p.relative_to(base)
                     except ValueError:
                         continue
                     z.write(p, str(rel))

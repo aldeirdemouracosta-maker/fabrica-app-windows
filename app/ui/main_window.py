@@ -26,6 +26,7 @@ from app.history.dialog import CheckpointHistoryDialog
 from app.logging.session_log import SessionLogger
 from app.core.session_state import SessionStore, SessionState
 from app.core.app_info import APP_VERSION, APP_CHANNEL
+from app.core.paths import data_root, migrate_legacy_state
 from app.update.checker import UpdateChecker
 from app.onboarding.state import OnboardingState
 from app.onboarding.dialog import FirstRunDialog
@@ -42,6 +43,8 @@ from app.privacy.project_policy import ProjectPrivacyStore
 from app.privacy.dialog import PrivacyModeDialog
 from app.privacy.project_dialog import ProjectPrivacyDialog
 from app.privacy.external_coordinator import ExternalCallCoordinator
+from app.core.background import BackgroundTask, MainThreadConfirmer
+from app.ai.errors import AIUnavailable, friendly_ai_error
 from app.recovery.config_health import ConfigHealthChecker
 from app.recovery.crash_marker import CrashMarker
 from app.recovery.dialog import RecoveryDialog
@@ -59,22 +62,27 @@ class MainWindow(DesktopActions, QMainWindow):
         self.setStyleSheet(STYLE)
         app_root = Path(__file__).resolve().parents[2]
         self.app_root = app_root
-        self.session_store = SessionStore(app_root / 'config' / 'session.json')
-        self.session_logger = SessionLogger(app_root / 'logs')
-        self.onboarding_state = OnboardingState(app_root / 'config' / 'onboarding.json')
-        self.profile_manager = ProfileManager(app_root / 'config' / 'ai_profiles.json')
+        # Configurações e logs ficam na pasta de dados do usuário (a mesma do terminal),
+        # não na pasta do programa — que pode ser somente leitura depois de instalado.
+        self.home = data_root()
+        self.migrated_state = migrate_legacy_state(app_root, self.home)
+        state = self.home
+        self.session_store = SessionStore(state / 'config' / 'session.json')
+        self.session_logger = SessionLogger(state / 'logs')
+        self.onboarding_state = OnboardingState(state / 'config' / 'onboarding.json')
+        self.profile_manager = ProfileManager(state / 'config' / 'ai_profiles.json')
         self.profile_manager.ensure_defaults()
-        self.task_routing_manager = TaskRoutingManager(app_root / 'config' / 'task_routes.json')
-        self.task_policy_manager = TaskPolicyManager(app_root / 'config' / 'task_policies.json')
+        self.task_routing_manager = TaskRoutingManager(state / 'config' / 'task_routes.json')
+        self.task_policy_manager = TaskPolicyManager(state / 'config' / 'task_policies.json')
         self.budget_manager = BudgetManager(
-            app_root / 'config' / 'api_budget.json',
-            app_root / 'logs' / 'api_spend.json'
+            state / 'config' / 'api_budget.json',
+            state / 'logs' / 'api_spend.json'
         )
-        self.ai_audit_logger = AIAuditLogger(app_root / 'logs' / 'ai_audit.json')
-        self.global_ai_mode_manager = GlobalAIModeManager(app_root / 'config' / 'global_ai_mode.json')
+        self.ai_audit_logger = AIAuditLogger(state / 'logs' / 'ai_audit.json')
+        self.global_ai_mode_manager = GlobalAIModeManager(state / 'config' / 'global_ai_mode.json')
         self.project_privacy_store = ProjectPrivacyStore()
-        self.config_health_checker = ConfigHealthChecker(app_root / 'config')
-        self.crash_marker = CrashMarker(app_root / 'logs' / 'run_state.json')
+        self.config_health_checker = ConfigHealthChecker(state / 'config')
+        self.crash_marker = CrashMarker(state / 'logs' / 'run_state.json')
         self.previous_unclean_exit = self.crash_marker.previous_unclean_exit()
         self.crash_marker.mark_start()
         self.ai_router = AIRouter(
@@ -88,10 +96,13 @@ class MainWindow(DesktopActions, QMainWindow):
             lambda: self.current_project,
         )
         self.ai = LocalAIClient(self.ai_router)
-        self.external_ai = ExternalCallCoordinator(self.ai_router, self._external_confirm_callback)
+        # A confirmação de API externa pode ser pedida de dentro da thread de fundo da IA.
+        self.external_ai = ExternalCallCoordinator(
+            self.ai_router, MainThreadConfirmer(self._external_confirm_callback, self))
+        self._ai_task = None
         self.agent = EngineeringAgent(self.ai, self.external_ai, **agent_options())
         self.current_project = None
-        self.workspace = WorkspaceManager(app_root / 'workspace')
+        self.workspace = WorkspaceManager(state / 'workspace')
         self.pending_proposal = None
         self.last_transaction_id = None
         self.gate_thread = None
@@ -108,6 +119,10 @@ class MainWindow(DesktopActions, QMainWindow):
         self._show_onboarding_if_needed()
         self._warn_previous_unclean_exit()
         self.log(f"[INFO] Fábrica App {APP_VERSION} iniciado.")
+        self.log(f"[INFO] Configurações e logs (compartilhados com o terminal): {self.home}")
+        if self.migrated_state:
+            self.log("[INFO] Configurações antigas copiadas da pasta do programa: "
+                     + ", ".join(self.migrated_state))
         self.log("[INFO] Arraste uma pasta ou ZIP para abrir um projeto. F1: ajuda • F5: gates.")
 
 
@@ -276,6 +291,8 @@ class MainWindow(DesktopActions, QMainWindow):
             )
 
     def closeEvent(self, event):
+        if getattr(self, "_ai_task", None) is not None:
+            self._ai_task.cancel()
         if self.gate_thread is not None and self.gate_thread.isRunning():
             self.cancel_gates()
             QMessageBox.information(self, "Execução em andamento",
@@ -331,7 +348,7 @@ class MainWindow(DesktopActions, QMainWindow):
         dlg = InferenceBenchmarkDialog(
             self.ai_router,
             self.task_routing_manager,
-            self.app_root / "config" / "inference_benchmarks.json",
+            self.home / "config" / "inference_benchmarks.json",
             self
         )
         dlg.exec()
@@ -410,7 +427,7 @@ class MainWindow(DesktopActions, QMainWindow):
         )
 
     def open_support_dialog(self):
-        dlg = SupportDialog(self.app_root, self)
+        dlg = SupportDialog(self.app_root, self, state_root=self.home)
         dlg.exec()
 
 
@@ -605,9 +622,6 @@ class MainWindow(DesktopActions, QMainWindow):
         if state.dirty:
             QMessageBox.information(self, "Salvar antes de revisar", "Salve o arquivo antes de pedir uma proposta à IA. A revisão usa os arquivos salvos do projeto.")
             return
-        if not self.ai.health("fix"):
-            QMessageBox.warning(self, "IA offline", "O provedor configurado para correções não está disponível. Verifique IA / APIs e Modelos por tarefa.")
-            return
 
         rel = state.path.relative_to(self.current_project).as_posix()
         request = self.prompt.text().strip()
@@ -619,67 +633,82 @@ class MainWindow(DesktopActions, QMainWindow):
 
         self.prompt.setText(request)
         self.log(f"[EDITOR→IA] Solicitando revisão de {rel}")
-        try:
-            proposal = self.agent.propose(self.current_project, request)
-            diff = self.agent.preview_diff(self.current_project, proposal)
-            self.pending_proposal = proposal
-            self.sync_change_actions()
-            self.diff_view.setPlainText(diff or "A proposta não gera diferença textual.")
-            self.chat.appendPlainText(
-                f"IA: proposta para {rel} preparada. Revise a aba DIFF e use Aplicar DIFF."
-            )
-        except Exception as e:
+        project = self.current_project
+
+        def work():
+            self._require_ai("fix", "O provedor configurado para correções não está disponível. Verifique IA / APIs e Modelos por tarefa.")
+            proposal = self.agent.propose(project, request)
+            return proposal, self.agent.preview_diff(project, proposal)
+
+        def done(result):
+            proposal, diff = result
+            self._show_proposal(proposal, diff, f"IA: proposta para {rel} preparada. Revise a aba DIFF e use Aplicar DIFF.")
+
+        def failed(e):
             self.pending_proposal = None
             self.sync_change_actions()
             self.log(f"[EDITOR→IA:ERRO] {e}")
-            QMessageBox.critical(self, "Falha na IA", str(e))
+            self._ai_error_box("Falha na IA", e)
+
+        self._run_ai(f"revisando {rel}", work, done, failed, project=project)
 
     def analyze_project(self):
         if not self.current_project:
             QMessageBox.information(self, "Analisar projeto", "Abra ou importe um projeto primeiro.")
             return
-        if not self.ai.health("analysis"):
-            QMessageBox.warning(self, "IA offline", "O provedor configurado para análise não está disponível. Verifique IA / APIs e Modelos por tarefa.")
-            return
+        project = self.current_project
 
-        self.log("[AGENTE] Construindo contexto e analisando projeto...")
-        try:
-            answer = self.agent.analyze(self.current_project)
+        def work():
+            self._require_ai("analysis", "O provedor configurado para análise não está disponível. Verifique IA / APIs e Modelos por tarefa.")
+            return self.agent.analyze(project)
+
+        def done(answer):
             self.chat.appendPlainText("IA:\n" + answer.strip())
             self.log("[OK] Análise concluída.")
-        except Exception as e:
+
+        def failed(e):
             self.log(f"[ERRO] Análise falhou: {e}")
-            QMessageBox.critical(self, "Falha na análise", str(e))
+            self._ai_error_box("Falha na análise", e)
+
+        self.log("[AGENTE] Construindo contexto e analisando projeto...")
+        self._run_ai("analisando o projeto", work, done, failed, project=project)
 
     def fix_errors(self, checked=False, *, task="fix"):
         if not self.current_project:
             QMessageBox.information(self, "Corrigir erros", "Abra ou importe um projeto primeiro.")
             return
-        if not self.ai.health(task):
-            QMessageBox.warning(self, "IA offline", "O provedor configurado para correções não está disponível. Verifique IA / APIs e Modelos por tarefa.")
-            return
 
         request = self.prompt.text().strip()
         if not request:
             request = "Encontre e corrija os problemas mais evidentes do projeto sem alterar sua arquitetura desnecessariamente."
+        failures = self._gate_failures_text() if task == "fix" else ""
+        if failures:
+            request += ("\n\nRESULTADO DA ÚLTIMA EXECUÇÃO DOS GATES (corrija estas falhas; "
+                        "não remova nem enfraqueça testes):\n" + failures)
+            self.log("[AGENTE] As falhas da última execução dos gates foram incluídas no pedido.")
+        project = self.current_project
 
-        self.log("[AGENTE] Solicitando proposta de correção à IA...")
-        try:
-            proposal = self.agent.propose(self.current_project, request, task=task)
-            diff = self.agent.preview_diff(self.current_project, proposal)
-            self.pending_proposal = proposal
-            self.sync_change_actions()
-            self.diff_view.setPlainText(diff or "A proposta não gera diferença textual.")
-            self.chat.appendPlainText(
+        def work():
+            self._require_ai(task, "O provedor configurado para correções não está disponível. Verifique IA / APIs e Modelos por tarefa.")
+            proposal = self.agent.propose(project, request, task=task)
+            return proposal, self.agent.preview_diff(project, proposal)
+
+        def done(result):
+            proposal, diff = result
+            self._show_proposal(
+                proposal, diff,
                 f"IA: proposta preparada — {proposal.summary}\n"
-                f"Arquivos: {len(proposal.changes)}. Revise a aba DIFF antes de aplicar."
-            )
+                f"Arquivos: {len(proposal.changes)}. Revise a aba DIFF antes de aplicar.")
             self.log("[OK] DIFF gerado. Nenhum arquivo foi alterado.")
-        except Exception as e:
+
+        def failed(e):
             self.pending_proposal = None
             self.sync_change_actions()
             self.log(f"[ERRO] Não foi possível gerar proposta: {e}")
-            QMessageBox.critical(self, "Falha ao gerar DIFF", str(e))
+            self._ai_error_box("Falha ao gerar DIFF", e)
+
+        self.log("[AGENTE] Solicitando proposta de correção à IA...")
+        self._run_ai("preparando a proposta de alteração", work, done, failed, project=project)
 
     def generate_ui(self):
         if not self.current_project:
@@ -694,22 +723,27 @@ class MainWindow(DesktopActions, QMainWindow):
         if state is None:
             self.chat.appendPlainText("IA: abra um arquivo no Editor primeiro.")
             return
-        if not self.ai.health("code"):
-            self.chat.appendPlainText("IA: o provedor configurado para código não está disponível. Verifique IA / APIs.")
-            return
-        try:
-            rel = state.path.relative_to(self.current_project).as_posix()
-            selected = current_editor.editor.textCursor().selectedText().strip()
-            focus = selected if selected else state.current_text[:12000]
-            prompt = (
-                f"Explique o código abaixo do arquivo {rel} em português, de forma objetiva. "
-                "Destaque função, fluxo, riscos e pontos de melhoria. Não proponha alteração automática.\n\n"
-                + focus
-            )
-            answer = self.external_ai.chat(prompt, task="code")
-            self.chat.appendPlainText("IA:\n" + answer.strip())
-        except Exception as e:
-            self.chat.appendPlainText(f"IA: erro ao explicar código: {e}")
+        rel = state.path.relative_to(self.current_project).as_posix()
+        selected = current_editor.editor.textCursor().selectedText().strip()
+        focus = selected if selected else state.current_text[:12000]
+        prompt = (
+            f"Explique o código abaixo do arquivo {rel} em português, de forma objetiva. "
+            "Destaque função, fluxo, riscos e pontos de melhoria. Não proponha alteração automática.\n\n"
+            + focus
+        )
+
+        def work():
+            self._require_ai("code", "o provedor configurado para código não está disponível. Verifique IA / APIs.")
+            return self.external_ai.chat(prompt, task="code")
+
+        def failed(e):
+            if isinstance(e, AIUnavailable):
+                self.chat.appendPlainText(f"IA: {e}")
+            else:
+                self.chat.appendPlainText(f"IA: erro ao explicar código: {friendly_ai_error(e)}")
+
+        self._run_ai(f"explicando {rel}", work,
+                     lambda answer: self.chat.appendPlainText("IA:\n" + answer.strip()), failed)
 
     def apply_pending_proposal(self):
         if not self.pending_proposal or not self.current_project:
@@ -833,6 +867,7 @@ class MainWindow(DesktopActions, QMainWindow):
         self.gate_list.setText(f"Executando: {gate_name}")
 
     def _gates_finished(self, results, report_path):
+        self.last_gate_results = (self.current_project, list(results))
         summary = summarize_results(results)
         self.gate_summary.setText(
             f"{summary.get('PASS',0)} PASS / {summary.get('total',0)}"
@@ -929,13 +964,98 @@ class MainWindow(DesktopActions, QMainWindow):
         text = self.prompt.text().strip()
         if not text:
             return
-        self.chat.appendPlainText(f"Você: {text}")
-        if not self.ai.health():
-            self.chat.appendPlainText("IA: o provedor configurado para chat não está disponível. Verifique IA / APIs.")
+        if self._ai_busy():
             return
-        try:
-            answer = self.external_ai.chat(text, task="chat")
+        self.chat.appendPlainText(f"Você: {text}")
+
+        def work():
+            self._require_ai("chat", "o provedor configurado para chat não está disponível. Verifique IA / APIs.")
+            return self.external_ai.chat(text, task="chat")
+
+        def done(answer):
             self.chat.appendPlainText("IA: " + answer.strip())
-            self.prompt.clear()
-        except Exception as e:
-            self.chat.appendPlainText(f"IA: erro de conexão: {e}")
+            if self.prompt.text().strip() == text:
+                self.prompt.clear()
+
+        def failed(e):
+            if isinstance(e, AIUnavailable):
+                self.chat.appendPlainText(f"IA: {e}")
+            else:
+                self.chat.appendPlainText(f"IA: erro de conexão: {friendly_ai_error(e)}")
+
+        self._run_ai("respondendo", work, done, failed)
+
+    # ----- IA em segundo plano: a janela não trava enquanto o modelo responde -----
+
+    def _ai_busy(self) -> bool:
+        task = getattr(self, "_ai_task", None)
+        if task is not None and task.is_running():
+            QMessageBox.information(self, "IA ocupada",
+                                    "A IA ainda está respondendo ao pedido anterior. Aguarde ou use Cancelar IA.")
+            return True
+        return False
+
+    def _require_ai(self, task, message):
+        """Roda na thread de fundo: a checagem de saúde também é uma chamada de rede."""
+        if not self.ai.health(task):
+            raise AIUnavailable(message)
+
+    def _run_ai(self, label, work, done, failed, project=None):
+        """Executa ``work`` fora da thread da interface e entrega o resultado na UI.
+        Resultados de um projeto que foi trocado no meio do caminho são descartados."""
+        if self._ai_busy():
+            return None
+        self.log(f"[IA] {label}…")
+        self.chat.appendPlainText(f"IA: ⏳ {label}…")
+        task = BackgroundTask(work, self)
+
+        def finish(callback, value):
+            if task is self._ai_task:
+                self._ai_task = None
+                self._set_ai_running(False)
+            if project is not None and project != self.current_project:
+                self.log("[IA] Resultado descartado: o projeto foi trocado.")
+                return
+            callback(value)
+
+        task.succeeded.connect(lambda result: finish(done, result))
+        task.failed.connect(lambda error: finish(failed, error))
+        self._ai_task = task.start()
+        self._set_ai_running(True)
+        return task
+
+    def cancel_ai(self):
+        task = getattr(self, "_ai_task", None)
+        if task is None or not task.is_running():
+            return
+        task.cancel()
+        self._ai_task = None
+        self._set_ai_running(False)
+        self.chat.appendPlainText("IA: pedido cancelado (a resposta, se chegar, será ignorada).")
+        self.log("[IA] Pedido cancelado pelo usuário.")
+
+    def _set_ai_running(self, running):
+        button = getattr(self, "cancel_ai_btn", None)
+        if button is not None:
+            button.setEnabled(running)
+
+    def _gate_failures_text(self, limit=4000):
+        """Saída dos gates que falharam na última execução deste projeto (para a IA)."""
+        project, results = getattr(self, "last_gate_results", (None, []))
+        if project != self.current_project:
+            return ""
+        parts = [f"[{r.name}: {r.status}]\n{(r.output or '').strip()[-1500:]}"
+                 for r in results if r.status in ("FAIL", "ERROR")]
+        return "\n\n".join(parts)[-limit:]
+
+    def _show_proposal(self, proposal, diff, message):
+        self.pending_proposal = proposal
+        self.sync_change_actions()
+        self.diff_view.setPlainText(diff or "A proposta não gera diferença textual.")
+        self.chat.appendPlainText(message)
+
+    def _ai_error_box(self, title, error):
+        if isinstance(error, AIUnavailable):
+            QMessageBox.warning(self, "IA offline", str(error))
+        else:
+            QMessageBox.critical(self, title, friendly_ai_error(error))

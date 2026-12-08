@@ -141,8 +141,8 @@ class AISettingsDialog(QDialog):
         p = AIProfile.create(
             "Novo perfil",
             "openai_compatible",
-            "http://127.0.0.1:1234/v1",
-            "local-model",
+            "http://127.0.0.1:8080/v1",
+            "auto",
             False
         )
         self.pm.upsert(p)

@@ -87,8 +87,11 @@ def test_local_ollama_works_in_offline(terminal, monkeypatch):
         calls.append((url, kw))
         return SimpleNamespace(raise_for_status=lambda: None, json=lambda: {"response": "local response"})
     monkeypatch.setattr(module.requests, "post", post)
+    ollama = next(p for p in terminal.profiles.list_profiles() if p.provider == "ollama")
+    terminal.profiles.set_active(ollama.id)
     terminal.execute("/modo offline")
     assert terminal.ai.chat("hello") == "local response"
+    assert calls[0][1]["json"]["options"]["num_ctx"] >= 8192      # contexto não fica no padrão de 2-4k
     assert calls[0][0].startswith("http://127.0.0.1:11434/")
     assert calls[0][1]["allow_redirects"] is False
 
@@ -177,3 +180,18 @@ def test_online_compatible_payloads(terminal, monkeypatch, url, model, token_fie
     assert token_field in calls[0][1]["json"]
     if token_field == "max_completion_tokens":
         assert "temperature" not in calls[0][1]["json"]
+
+
+def test_connection_error_is_explained(monkeypatch, tmp_path, capsys):
+    import requests
+    import app.ai.router as module
+    from app.cli import main
+    def down(url, **kw):
+        raise requests.exceptions.ConnectionError(
+            "HTTPConnectionPool(host='127.0.0.1', port=8080): Max retries exceeded with url: /v1/models")
+    monkeypatch.setattr(module.requests, "post", down)
+    monkeypatch.setattr(module.requests, "get", down)
+    assert main(["--home", str(tmp_path / "home"), "--project", str(tmp_path), "chat", "oi"]) == 1
+    err = capsys.readouterr().err
+    assert "não respondeu em 127.0.0.1:8080" in err and "llama-server" in err
+    assert "HTTPConnectionPool" not in err

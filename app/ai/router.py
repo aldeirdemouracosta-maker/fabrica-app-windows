@@ -12,6 +12,7 @@ from app.audit.ai_audit import AIAuditRecord
 from app.privacy.redaction import redact_secrets
 from app.privacy.external_guard import decide_external_call
 from app.privacy.confirmation import ExternalConfirmationRequired
+from app.ai.profiles import AUTO_MODELS
 from app.ai.endpoints import is_external
 
 
@@ -76,6 +77,26 @@ class AIRouter:
             ).ok
         except Exception:
             return False
+
+    def _resolve_model(self, p, model, headers=None):
+        """Modelo "auto" (ou o antigo "local-model"): usa o modelo carregado no servidor
+        (llama-server, LM Studio). Se o servidor não listar, manda como está."""
+        if model not in AUTO_MODELS:
+            return model
+        cache = self.__dict__.setdefault("_model_cache", {})
+        if p.base_url in cache:
+            return cache[p.base_url]
+        try:
+            r = requests.get(f"{p.base_url}/models", headers=headers or {}, timeout=4,
+                             allow_redirects=False)
+            r.raise_for_status()
+            ids = [m.get("id") for m in r.json().get("data", []) if m.get("id")]
+        except Exception:
+            return model or "local-model"
+        if not ids:
+            return model or "local-model"
+        cache[p.base_url] = ids[0]
+        return ids[0]
 
     def discover_models(self, profile=None):
         p = profile or self.active_profile()
@@ -186,6 +207,9 @@ class AIRouter:
                     "options": {
                         "temperature": temperature,
                         "num_predict": max_tokens,
+                        # Sem num_ctx o Ollama usa 2-4k tokens e corta o contexto do projeto
+                        # sem avisar.
+                        "num_ctx": policy.context_window if policy else 8192,
                     }
                 }
                 r = requests.post(
@@ -214,6 +238,7 @@ class AIRouter:
 
             elif p.provider == "openai_compatible":
                 headers = self._headers_for(p)
+                model = self._resolve_model(p, model, headers)
                 payload = {
                     "model": model,
                     "messages": [{"role": "user", "content": prompt}],

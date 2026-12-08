@@ -20,7 +20,7 @@ class DesktopActions:
         if python.name.lower() == "pythonw.exe":
             python = python.with_name("python.exe")
         project = Path(self.current_project or self.app_root)
-        command = [str(python), str(entry), "--home", str(self.app_root), "--project", str(project)]
+        command = [str(python), str(entry), "--home", str(self.home), "--project", str(project)]
         try:
             if os.name == "nt":
                 subprocess.Popen(command, cwd=project, creationflags=subprocess.CREATE_NEW_CONSOLE)

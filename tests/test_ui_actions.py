@@ -16,6 +16,7 @@ def window(monkeypatch, tmp_path):
     app = QApplication.instance() or QApplication([])
     import app.ui.main_window as module
     monkeypatch.setattr(module, "__file__", str(tmp_path / "app" / "ui" / "main_window.py"))
+    monkeypatch.setenv("FABRICA_HOME", str(tmp_path / "home"))
     from app.update.checker import UpdateChecker, UpdateInfo
     monkeypatch.setattr(UpdateChecker, "check", lambda s: UpdateInfo("2.0.3", "2.0.3", False, None))
     monkeypatch.setattr(MainWindow, "_show_onboarding_if_needed", lambda s: None)
@@ -186,6 +187,21 @@ def click(window, text):
     candidates = [b for b in window.findChildren(QPushButton) if b.text() == text]
     assert len(candidates) == 1, text
     candidates[0].click()
+    wait_ai(window)
+
+
+def wait_ai(window, timeout_s=10):
+    """As chamadas de IA rodam em segundo plano; espera a resposta chegar à interface."""
+    import time
+    app = QApplication.instance()
+    deadline = time.monotonic() + timeout_s
+    if not hasattr(window, "_ai_task"):  # diálogos também usam click()
+        return
+    while window._ai_task is not None and time.monotonic() < deadline:
+        app.processEvents()
+        time.sleep(0.005)
+    app.processEvents()
+    assert window._ai_task is None, "a IA não terminou a tempo"
 
 
 def make_project(window, tmp_path):
@@ -398,7 +414,7 @@ def test_discover_models_and_policies_buttons(window, monkeypatch):
 
 def test_recovery_button_restores_selected_file(window):
     from app.recovery.dialog import RecoveryDialog
-    config = window.app_root / "config/broken.json"
+    config = window.home / "config/broken.json"
     config.write_text("broken", encoding="utf-8")
     config.with_suffix(".json.bak").write_text('{"restored": true}', encoding="utf-8")
     dialog = RecoveryDialog(window.config_health_checker, window)
@@ -554,7 +570,7 @@ def test_terminal_launcher_keeps_project_and_config(window, monkeypatch, tmp_pat
         monkeypatch.setattr(shutil, "which", lambda _: "/usr/bin/xterm")
     window.open_terminal()
     args, kwargs = calls[0]
-    assert args[args.index("--home") + 1] == str(window.app_root)
+    assert args[args.index("--home") + 1] == str(window.home)   # mesma configuração da janela
     assert args[args.index("--project") + 1] == str(project)
     assert kwargs["cwd"] == project
 
@@ -620,3 +636,90 @@ def test_first_run_all_buttons_and_completion(window, monkeypatch):
     assert window.profile_manager.get_active().id == selected
     click(dialog, "Concluir")
     assert window.onboarding_state.completed()
+
+
+def test_ai_runs_in_background_window_stays_responsive_and_cancel(window, monkeypatch, tmp_path):
+    import time
+    from PySide6.QtCore import QTimer
+    make_project(window, tmp_path)
+    monkeypatch.setattr(window.ai, "health", lambda task="chat": True)
+    monkeypatch.setattr(window.external_ai, "chat", lambda prompt, task="chat": time.sleep(0.6) or "pronto")
+    ticks = []
+    timer = QTimer()
+    timer.timeout.connect(lambda: ticks.append(1))
+    timer.start(20)
+    window.prompt.setText("demora")
+    started = time.monotonic()
+    click_no_wait = [b for b in window.findChildren(QPushButton) if b.text() == "Enviar"][0]
+    click_no_wait.click()
+    assert time.monotonic() - started < 0.3          # o clique volta na hora
+    assert window.cancel_ai_btn.isEnabled()
+    wait_ai(window)
+    timer.stop()
+    assert len(ticks) >= 10                           # a janela processou eventos durante a espera
+    assert "IA: pronto" in window.chat.toPlainText()
+    assert not window.cancel_ai_btn.isEnabled()
+
+    window.prompt.setText("outra")
+    click_no_wait.click()
+    window.cancel_ai()
+    assert window._ai_task is None and "pedido cancelado" in window.chat.toPlainText()
+    time.sleep(0.8)
+    QApplication.instance().processEvents()
+    assert window.chat.toPlainText().count("IA: pronto") == 1   # resposta tardia ignorada
+
+
+def test_ai_errors_are_friendly(window, monkeypatch, tmp_path):
+    import requests
+    make_project(window, tmp_path)
+    monkeypatch.setattr(window.ai, "health", lambda task="chat": True)
+
+    def down(prompt, task="chat"):
+        raise requests.exceptions.ConnectionError(
+            "HTTPConnectionPool(host='127.0.0.1', port=8080): Max retries exceeded")
+    monkeypatch.setattr(window.external_ai, "chat", down)
+    window.prompt.setText("oi")
+    click(window, "Enviar")
+    text = window.chat.toPlainText()
+    assert "não respondeu em 127.0.0.1:8080" in text and "HTTPConnectionPool" not in text
+    assert window.prompt.text() == "oi"
+
+
+def test_window_and_terminal_share_config_and_old_config_is_migrated(monkeypatch, tmp_path):
+    import json
+    from app.core.paths import migrate_legacy_state
+    from app.cli import TerminalApp
+    old = tmp_path / "programa"
+    (old / "config").mkdir(parents=True)
+    (old / "config" / "ai_profiles.json").write_text('{"antigo": true}', encoding="utf-8")
+    home = tmp_path / "dados"
+    (home / "config").mkdir(parents=True)
+    (home / "config" / "task_routes.json").write_text('{"novo": true}', encoding="utf-8")
+    (old / "config" / "task_routes.json").write_text('{"velho": true}', encoding="utf-8")
+    assert migrate_legacy_state(old, home) == ["config/ai_profiles.json"]
+    assert json.loads((home / "config/task_routes.json").read_text())["novo"] is True  # não sobrescreve
+    assert migrate_legacy_state(old, home) == []                                        # só uma vez
+
+    monkeypatch.setenv("FABRICA_HOME", str(tmp_path / "compartilhado"))
+    from app.core.paths import data_root
+    terminal = TerminalApp(data_root(), tmp_path)
+    terminal.profiles.ensure_defaults()
+    assert (tmp_path / "compartilhado" / "config" / "ai_profiles.json").exists()
+
+
+def test_fix_request_includes_last_gate_failures(window, monkeypatch, tmp_path):
+    import json
+    project = make_project(window, tmp_path)
+    monkeypatch.setattr(window.ai, "health", lambda task="chat": True)
+    prompts = []
+    def reply(prompt, task="chat"):
+        prompts.append(prompt)
+        return json.dumps({"summary": "s", "changes": [{"path": "main.py", "content": "x=2\n"}]})
+    monkeypatch.setattr(window.external_ai, "chat", reply)
+    window.last_gate_results = (project, [GateResult("pytest", "FAIL", ["pytest"], 1, 0.1, "assert -1 == 5")])
+    click(window, "Corrigir erros")
+    assert "assert -1 == 5" in prompts[-1] and "não remova nem enfraqueça testes" in prompts[-1]
+    window.last_gate_results = (tmp_path / "outro", window.last_gate_results[1])
+    click(window, "Rejeitar")
+    click(window, "Corrigir erros")
+    assert "assert -1 == 5" not in prompts[-1]      # falhas de outro projeto não entram

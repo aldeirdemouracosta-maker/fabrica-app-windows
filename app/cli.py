@@ -6,6 +6,7 @@ from pathlib import Path
 import sys
 
 from app.core.paths import data_root
+from app.ai.errors import friendly_ai_error
 from app.core.workspace import WorkspaceManager
 from app.ai.profiles import AIProfile, ProfileManager
 from app.ai.router import AIRouter
@@ -164,7 +165,7 @@ class TerminalApp:
             except KeyboardInterrupt:
                 print("\nCancelado.")
             except Exception as exc:
-                print(f"Erro: {exc}", file=sys.stderr)
+                print(f"Erro: {friendly_ai_error(exc)}", file=sys.stderr)
 
 
 def parser():
@@ -233,7 +234,7 @@ def main(argv=None):
     except (KeyboardInterrupt, EOFError):
         return 130
     except Exception as exc:
-        print(f"Erro: {exc}", file=sys.stderr)
+        print(f"Erro: {friendly_ai_error(exc)}", file=sys.stderr)
         return 1
 
 

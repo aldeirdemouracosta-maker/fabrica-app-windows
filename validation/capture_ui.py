@@ -20,6 +20,7 @@ def main():
         if (fonts / name).exists():
             QFontDatabase.addApplicationFont(str(fonts / name))
     with tempfile.TemporaryDirectory() as folder:
+        os.environ["FABRICA_HOME"] = str(Path(folder) / "home")
         with patch.object(module, "__file__", str(Path(folder) / "app/ui/main_window.py")), \
              patch.object(module.MainWindow, "_show_onboarding_if_needed", lambda s: None), \
              patch.object(module.MainWindow, "_restore_previous_session", lambda s: None):
