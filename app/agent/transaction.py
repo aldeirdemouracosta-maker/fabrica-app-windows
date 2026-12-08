@@ -47,8 +47,18 @@ class ChangeTransaction:
         return "\n".join(p for p in parts if p.strip())
 
     def apply(self, changes, summary: str = "") -> str:
-        tx_id = time.strftime("%Y%m%d-%H%M%S")
-        tx_dir = self.tx_root / tx_id
+        # Ids únicos: duas aplicações no mesmo segundo reutilizavam o diretório e o segundo backup
+        # sobrescrevia o original, tornando o rollback incapaz de restaurar o arquivo.
+        base_id = time.strftime("%Y%m%d-%H%M%S")
+        tx_id, n = base_id, 1
+        while True:
+            tx_dir = self.tx_root / tx_id
+            try:
+                tx_dir.mkdir(parents=True, exist_ok=False)
+                break
+            except FileExistsError:
+                n += 1
+                tx_id = f"{base_id}-{n}"
         backup_dir = tx_dir / "backup"
         backup_dir.mkdir(parents=True, exist_ok=True)
 
