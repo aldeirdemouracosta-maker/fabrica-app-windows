@@ -198,7 +198,7 @@ function render(sum, runDir) {
   if (sum.status && sum.status !== "completed" && sum.status !== "success") {
     t += "AVISO: a execução não terminou normalmente; 'nenhuma falha' só vale para o que chegou a ser analisado.\n";
   }
-  t += "\nRelatório completo: " + join(runDir, "penetration_test_report.md") + "\nDetalhe de cada falha: " + join(runDir, "vulnerabilities") + "\n";
+  t += "\nPasta da execução: " + runDir + "\nRelatório completo: " + join(runDir, "penetration_test_report.md") + "\nDetalhe de cada falha: " + join(runDir, "vulnerabilities") + "\n";
   return t;
 }
 
@@ -236,16 +236,23 @@ async function toolAuditar(args) {
   return { text: "Auditoria (" + modo + ") de " + alvo + "\n" + render(sum, runDir), isError: false };
 }
 
-async function toolLerRelatorio(args) {
-  const base = String(args.pasta || "").trim();
+// Valida uma pasta de execução do Strix (strix_runs/<nome>) vinda do modelo.
+function checkRunDir(raw) {
+  const base = String(raw || "").trim();
   if (!base) throw new Error("passe a 'pasta' da execução (a que a auditoria informou, strix_runs/<nome>).");
-  const real = realpathSync(resolve(base));
-  if (!/strix_runs/.test(real) || !existsSync(join(real, "run.json")) && !existsSync(join(real, "vulnerabilities.json"))) {
+  let real;
+  try { real = realpathSync(resolve(base)); } catch { throw new Error("a pasta não existe: " + base); }
+  if (!/strix_runs/.test(real) || (!existsSync(join(real, "run.json")) && !existsSync(join(real, "vulnerabilities.json")))) {
     throw new Error("essa pasta não parece uma execução do Strix (strix_runs/<nome>).");
   }
-  if (!real.startsWith(realpathSync(tmpdir())) && !roots().some((r) => inside(real, r))) {
+  if (!inside(real, realpathSync(tmpdir())) && !roots().some((r) => inside(real, r))) {
     throw new Error("pasta fora das áreas do Fábrica.");
   }
+  return real;
+}
+
+async function toolLerRelatorio(args) {
+  const real = checkRunDir(args.pasta);
   const sum = await summarize(real);
   let detail = "";
   const id = String(args.id || "").replace(/[^\w.-]/g, "");
@@ -253,6 +260,37 @@ async function toolLerRelatorio(args) {
     try { detail = "\n\n" + (await readFile(join(real, "vulnerabilities", id + ".md"), "utf8")).slice(0, 6000); } catch { detail = "\n\n(falha " + id + " não encontrada)"; }
   }
   return { text: render(sum, real) + detail, isError: false };
+}
+
+// Palavras que identificam uma falha (os ids mudam entre execuções; o título é parecido).
+const words = (t) => new Set(String(t || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").split(/[^a-z0-9]+/).filter((w) => w.length >= 3));
+function similar(a, b) {
+  const A = words(a), B = words(b);
+  if (!A.size || !B.size) return false;
+  let inter = 0;
+  for (const w of A) if (B.has(w)) inter++;
+  return inter / (A.size + B.size - inter) >= 0.6;
+}
+
+// Confronta duas execuções: o que foi corrigido, o que persiste e o que é novo.
+async function toolComparar(args) {
+  const antes = checkRunDir(args.antes), depois = checkRunDir(args.depois);
+  const A = await summarize(antes), D = await summarize(depois);
+  const left = [...D.vulns];
+  const fixed = [], stays = [];
+  for (const v of A.vulns) {
+    const i = left.findIndex((x) => similar(v.title, x.title));
+    if (i >= 0) { stays.push(v); left.splice(i, 1); } else fixed.push(v);
+  }
+  const line = (v) => "- [" + String(v.severity || "?").toUpperCase() + "] " + (v.title || v.id || "sem título") + (v.id ? " (" + v.id + ")" : "") + "\n";
+  let t = "Antes: " + A.vulns.length + " falha(s) · Depois: " + D.vulns.length + " falha(s)\n";
+  t += "\nCORRIGIDAS (" + fixed.length + "):\n" + (fixed.map(line).join("") || "  nenhuma\n");
+  t += "\nAINDA PRESENTES (" + stays.length + "):\n" + (stays.map(line).join("") || "  nenhuma\n");
+  t += "\nNOVAS (" + left.length + "):\n" + (left.map(line).join("") || "  nenhuma\n");
+  const bad = (x) => x.status && x.status !== "completed" && x.status !== "success";
+  if (bad(A) || bad(D)) t += "\nAVISO: uma das execuções não terminou normalmente; 'corrigida' só vale para o que chegou a ser analisado nas duas.\n";
+  t += "\nObs.: a comparação é por título parecido; confira os casos duvidosos nos relatórios.";
+  return { text: t, isError: false };
 }
 
 async function toolVerificar() {
@@ -300,6 +338,16 @@ const TOOLS = [
       required: ["pasta"],
     },
     fn: toolLerRelatorio,
+  },
+  {
+    name: "comparar_auditorias",
+    description: "Confronta duas auditorias (antes e depois de corrigir): lista o que foi CORRIGIDO, o que AINDA está presente e o que é NOVO. Use as 'Pasta da execução' informadas por auditar_seguranca.",
+    inputSchema: {
+      type: "object",
+      properties: { antes: { type: "string", description: "pasta da execução anterior" }, depois: { type: "string", description: "pasta da execução nova" } },
+      required: ["antes", "depois"],
+    },
+    fn: toolComparar,
   },
   {
     name: "verificar_strix",

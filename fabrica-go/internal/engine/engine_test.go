@@ -885,3 +885,40 @@ func TestNativeToolsAttemptedByDefaultThenFallsBack(t *testing.T) {
 		t.Fatal("por padrão, o Fábrica deveria tentar o tool calling nativo primeiro")
 	}
 }
+
+// /corrigir-seguranca vira tarefa que segue a skill e enxerga as ferramentas do
+// Strix; um pedido comum não as recebe.
+func TestFixSecurityCommandGetsStrixTools(t *testing.T) {
+	server := mcp.NewServer(&mcp.Implementation{Name: "strix-falso", Version: "1"}, nil)
+	mcp.AddTool(server, &mcp.Tool{Name: "auditar_seguranca", Description: "Audita a segurança"},
+		func(ctx context.Context, req *mcp.CallToolRequest, a struct{}) (*mcp.CallToolResult, any, error) {
+			return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "ok"}}}, nil, nil
+		})
+	srv := httptest.NewServer(mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, nil))
+	t.Cleanup(srv.Close)
+	e, f, _, _ := setup(t, []map[string]any{{"thought": "pronto", "action": "finish", "summary": "ok"}, {"thought": "pronto", "action": "finish", "summary": "ok"}})
+	cfg := e.Config()
+	cfg.MCP = []config.MCPServer{{Name: "Strix", URL: srv.URL, Enabled: true}}
+	e.SaveConfig(cfg)
+	for deadline := time.Now().Add(10 * time.Second); len(e.MCP.Tools()) == 0 && time.Now().Before(deadline); {
+		time.Sleep(20 * time.Millisecond)
+	}
+	e.Send("adicione um comentário em calc.go")
+	waitTask(t, e, func(t tasks.Task) bool { return t.Status == tasks.NoChanges })
+	f.mu.Lock()
+	common := strings.Join(f.prompts, "\n")
+	f.mu.Unlock()
+	if strings.Contains(common, "Strix.auditar_seguranca") {
+		t.Fatal("ferramentas do Strix no prompt de um pedido comum")
+	}
+	e.Send("/corrigir-seguranca")
+	waitTask(t, e, func(t tasks.Task) bool {
+		return strings.Contains(t.Goal, "corrigir-seguranca") && t.Status != tasks.Queued && t.Status != tasks.Running
+	})
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	all := strings.Join(f.prompts, "\n")
+	if !strings.Contains(all, "Strix.auditar_seguranca") || !strings.Contains(all, "comparar_auditorias") {
+		t.Fatal("o comando /corrigir-seguranca não entregou a skill e as ferramentas do Strix à IA")
+	}
+}

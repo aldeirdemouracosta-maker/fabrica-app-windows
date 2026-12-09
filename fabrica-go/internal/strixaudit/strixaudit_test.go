@@ -12,6 +12,7 @@ import (
 
 	"fabrica/internal/config"
 	"fabrica/internal/mcpx"
+	"fabrica/internal/skills"
 )
 
 // sobe o servidor de verdade (node) com as variáveis dadas e devolve o gerente MCP.
@@ -181,5 +182,112 @@ func TestStrixEnv(t *testing.T) {
 	if e["STRIX_LLM"] != "openai/gpt-5" || e["LLM_API_KEY"] != "k" || e["FABRICA_STRIX_MAX_BUDGET"] != "5" ||
 		!strings.Contains(e["FABRICA_STRIX_ROOTS"], "/a") {
 		t.Fatalf("env: %v", e)
+	}
+}
+
+// O ciclo corrigir: audita, "corrige", audita de novo e compara (Strix falso com contador).
+func TestFixLoopCompare(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Strix falso é um script sh")
+	}
+	root := t.TempDir()
+	proj := filepath.Join(root, "app")
+	if err := os.MkdirAll(proj, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	count := filepath.Join(t.TempDir(), "n")
+	fake := filepath.Join(t.TempDir(), "strix")
+	script := `#!/bin/sh
+n=$(cat "` + count + `" 2>/dev/null || echo 0); n=$((n+1)); echo $n > "` + count + `"
+mkdir -p strix_runs/run-$n/vulnerabilities
+if [ "$n" = "1" ]; then
+cat > strix_runs/run-$n/vulnerabilities.json <<'J'
+[{"id":"a1","title":"SQL injection no login","severity":"critical"},
+ {"id":"a2","title":"XSS refletido na busca","severity":"medium"},
+ {"id":"a3","title":"Cookie de sessão sem HttpOnly","severity":"low"}]
+J
+else
+cat > strix_runs/run-$n/vulnerabilities.json <<'J'
+[{"id":"b1","title":"XSS refletido na página de busca","severity":"medium"},
+ {"id":"b2","title":"Cabeçalho CSP ausente","severity":"low"}]
+J
+fi
+echo '{"status":"completed"}' > strix_runs/run-$n/run.json
+exit 2
+`
+	if err := os.WriteFile(fake, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	m, ctx := start(t, map[string]string{"FABRICA_STRIX_ROOTS": root, "STRIX_BIN": fake, "STRIX_LLM": "x/y", "LLM_API_KEY": "k"})
+	runOf := func() string {
+		out, err := call(m, ctx, "auditar_seguranca", map[string]any{"alvo": proj})
+		if err != nil {
+			t.Fatal(err)
+		}
+		i := strings.Index(out, "Pasta da execução: ")
+		if i < 0 {
+			t.Fatalf("o resultado precisa informar a pasta da execução:\n%s", out)
+		}
+		return strings.TrimSpace(strings.SplitN(out[i+len("Pasta da execução: "):], "\n", 2)[0])
+	}
+	antes, depois := runOf(), runOf()
+	out, err := call(m, ctx, "comparar_auditorias", map[string]any{"antes": antes, "depois": depois})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sec := func(name string) string { // trecho entre "NOME (" e o próximo bloco em maiúsculas
+		i := strings.Index(out, name)
+		if i < 0 {
+			t.Fatalf("sem a seção %s:\n%s", name, out)
+		}
+		rest := out[i+len(name):]
+		for _, nx := range []string{"\nCORRIGIDAS", "\nAINDA PRESENTES", "\nNOVAS", "\nObs."} {
+			if j := strings.Index(rest, nx); j >= 0 {
+				rest = rest[:j]
+			}
+		}
+		return rest
+	}
+	fixed, stays, news := sec("CORRIGIDAS"), sec("AINDA PRESENTES"), sec("NOVAS")
+	if !strings.Contains(fixed, "SQL injection") || !strings.Contains(fixed, "Cookie") || strings.Contains(fixed, "XSS") {
+		t.Errorf("corrigidas:%s", fixed)
+	}
+	if !strings.Contains(stays, "XSS") || strings.Contains(stays, "SQL") {
+		t.Errorf("ainda presentes:%s", stays)
+	}
+	if !strings.Contains(news, "CSP") || strings.Contains(news, "XSS") {
+		t.Errorf("novas:%s", news)
+	}
+	// só aceita pastas de execução do Strix
+	if _, err := call(m, ctx, "comparar_auditorias", map[string]any{"antes": "/etc", "depois": depois}); err == nil {
+		t.Error("comparar aceitou uma pasta que não é do Strix")
+	}
+}
+
+// A skill de correção só pode citar ferramentas que o servidor realmente tem.
+func TestFixSkillMatchesTools(t *testing.T) {
+	m, _ := start(t, map[string]string{})
+	have := map[string]bool{}
+	for _, tl := range m.Tools() {
+		if tl.Server == Name {
+			have[tl.Name] = true
+		}
+	}
+	sk, ok := skills.Find(skills.All("", t.TempDir(), nil), "corrigir-seguranca")
+	if !ok {
+		t.Fatal("falta a skill embutida corrigir-seguranca")
+	}
+	body := sk.Body()
+	for _, name := range []string{"verificar_strix", "auditar_seguranca", "ler_relatorio_strix", "comparar_auditorias"} {
+		if !have[name] {
+			t.Errorf("o servidor não tem a ferramenta %s", name)
+		}
+		if !strings.Contains(body, "Strix."+name) {
+			t.Errorf("a skill não cita Strix.%s", name)
+		}
+	}
+	// os termos que ligam o servidor ao pedido também aparecem no texto da skill
+	if !strings.Contains(strings.ToLower(body), "segurança") {
+		t.Error("o texto da skill precisa conter 'segurança' (palavra que ativa as ferramentas Strix)")
 	}
 }

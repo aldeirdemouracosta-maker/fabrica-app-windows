@@ -9,3 +9,4 @@ description: Procura problemas de segurança no projeto - senhas e chaves no có
 3. Arquivos: caminhos vindos do usuário precisam de validação (sem `..`); extração de zip/tar sem checar caminho é perigosa.
 4. Dependências: se houver internet e aprovação, rode `pip-audit`, `npm audit` ou `govulncheck` com run_command.
 5. Corrija o que for grave com mudanças pequenas e rode run_gates. No finish, liste o que corrigiu e o que ficou para o usuário decidir.
+6. Se a ferramenta `Strix.auditar_seguranca` estiver ligada, ela testa o programa rodando de verdade (mais profundo que a leitura do código). Para auditar E corrigir com conferência depois, siga a skill `corrigir-seguranca`.

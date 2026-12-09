@@ -98,6 +98,10 @@ rodam o programa num sandbox Docker e provam cada falha (XSS, IDOR, injeção…
 - **Precisa de:** Docker rodando e o Strix instalado (`pipx install strix-agent`).
 - **Modelo:** use o formato LiteLLM (ex.: `anthropic/claude-sonnet-4-5`). Modelos locais abaixo de
   ~70B rendem pouco nessa tarefa. Há um **teto de gasto por auditoria** (padrão US$ 5).
+- **Corrigir:** `/corrigir-seguranca` audita, corrige as falhas mais graves (uma por vez, com
+  `run_gates` e teste de regressão), audita de novo e mostra o que foi **corrigido, o que persiste
+  e o que é novo** (comparação feita pelo servidor, não pela IA). No máximo 2 rodadas; o que exigir
+  decisão sua (trocar biblioteca, mudar API, rotacionar chave vazada) fica numa lista, sem inventar.
 - Resultado: lista de falhas por gravidade + relatório em `strix_runs/<nome>` (não vem "sem falhas"
   se a execução não terminou).
 
