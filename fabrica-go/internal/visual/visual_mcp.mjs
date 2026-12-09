@@ -132,15 +132,22 @@ async function toolTestarVisual(args) {
   let text = head + " — " + passos.length + " passo(s), " + verificar.length + " checagem(ns) em " + url + "\n";
   if (steps.length) text += steps.join("\n") + "\n";
   if (!ok) text += "\nÚltimas linhas da saída:\n" + tail(out, 25) + "\n";
+  if (!ok) text += ctxHint(out);
   if (report) text += "\nRelatório com prints de cada etapa: " + report;
   return { text, isError: !ok };
+}
+
+// A captura de tela vira ~10 mil tokens por chamada: com contexto de 8192 o servidor recusa (erro 400).
+function ctxHint(out) {
+  return /exceeds? the available context|exceed_context_size|context (size|length)/i.test(out)
+    ? "\nDICA: o contexto do servidor de visão é pequeno demais — cada print usa ~10 mil tokens. Reinicie o llama-server com -c 16384 (ou maior)." : "";
 }
 
 async function toolVerificarModelo() {
   needModel();
   const dir = await mkdtemp(join(tmpdir(), "fabrica-visual-"));
   const { code, out } = await run(["model", "verify"], dir, 120000);
-  const text = (code === 0 ? "OK — o modelo de visão respondeu e é compatível com o Midscene.\n" : "FALHOU — o modelo de visão não está pronto.\n") + tail(out, 25);
+  const text = (code === 0 ? "OK — o modelo de visão respondeu e é compatível com o Midscene.\n" : "FALHOU — o modelo de visão não está pronto.\n") + tail(out, 25) + (code === 0 ? "" : ctxHint(out));
   return { text, isError: code !== 0 };
 }
 

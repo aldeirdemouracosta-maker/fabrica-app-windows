@@ -44,6 +44,9 @@ llama-server -m Qwen2.5-Coder-7B-Instruct-Q4_K_M.gguf -ngl 99 -c 16384 --jinja -
 ```
 
 - `-c 16384` ou mais: o agente precisa de contexto (com 8192 sessões longas ficam limitadas).
+- **Robô visual:** o modelo de visão também precisa de `--mmproj` e de `-c 16384` ou mais — cada
+  print de tela usa ~10 mil tokens (com 8192 o servidor responde erro 400). Testado de verdade com
+  Qwen3-VL-2B (Q4_K_M + `mmproj-F16`) em CPU: o clique e a checagem passaram.
 - O Fábrica lê o contexto real do servidor e usa o modelo carregado (perfil com modelo `auto`).
 - **Várias GPUs:** `--device Vulkan0,Vulkan1 --split-mode layer --tensor-split 8,4` divide um
   modelo entre placas; ou rode um servidor por GPU (portas diferentes) e escolha qual tarefa vai
