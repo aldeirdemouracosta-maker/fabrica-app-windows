@@ -144,6 +144,16 @@ func Run() Report {
 		Detail: cond(okms, "instalado", "não encontrado (o Fábrica baixa pelo npx na 1ª vez, ~550 MB)"),
 		Hint:   "npm install -g @midscene/cli@1.19.0 (Node.js 20.19+) e um modelo de visão nos Ajustes"})
 
+	// --- Auditoria de segurança (Strix) ---
+	_, okstrix := firstFound("strix")
+	add(Item{Name: "Strix (auditoria de segurança)", Group: "Auditoria de segurança", Found: okstrix, Optional: true,
+		Detail: cond(okstrix, "instalado", "não encontrado"),
+		Hint:   "pipx install strix-agent (ou curl -sSL https://strix.ai/install | bash) e um modelo de IA nos Ajustes"})
+	_, okdocker := firstFound("docker")
+	add(Item{Name: "Docker (sandbox do Strix)", Group: "Auditoria de segurança", Found: okdocker, Optional: true,
+		Detail: cond(okdocker, "instalado", "não encontrado"),
+		Hint:   "docker.com (no Windows: Docker Desktop com WSL2); precisa estar rodando"})
+
 	// --- Compilar (opcional, só quem builda) ---
 	if v, ok := look("go", "version"); ok {
 		add(Item{Name: "Go", Group: "Compilar (opcional)", Found: true, Detail: v, Optional: true})

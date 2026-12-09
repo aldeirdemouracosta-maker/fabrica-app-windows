@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
+	"strings"
 	"sync"
 )
 
@@ -55,6 +57,39 @@ func (v Vision) Env() map[string]string {
 	return env
 }
 
+// Strix é o modelo de IA da auditoria de segurança (Strix, usestrix/strix). O
+// Strix usa nomes de modelo do LiteLLM (ex.: "openai/gpt-5", "anthropic/claude-…",
+// "ollama/qwen3-vl"). Modelos locais pequenos (<70B) rendem pouco nessa tarefa.
+type Strix struct {
+	LLM       string  `json:"llm,omitempty"`        // STRIX_LLM
+	APIKey    string  `json:"api_key,omitempty"`    // LLM_API_KEY
+	APIBase   string  `json:"api_base,omitempty"`   // LLM_API_BASE (servidor próprio)
+	MaxBudget float64 `json:"max_budget,omitempty"` // teto em US$ por varredura (0 = 5)
+}
+
+// Env traduz para as variáveis que o Strix lê. roots são as pastas que a
+// auditoria pode examinar (as do Fábrica): o servidor recusa qualquer outra.
+func (s Strix) Env(roots []string) map[string]string {
+	env := map[string]string{"FABRICA_STRIX_ROOTS": strings.Join(roots, string(os.PathListSeparator))}
+	if s.LLM != "" {
+		env["STRIX_LLM"] = s.LLM
+	}
+	if s.APIKey != "" {
+		env["LLM_API_KEY"] = s.APIKey
+	}
+	if s.APIBase != "" {
+		env["LLM_API_BASE"] = s.APIBase
+		env["NO_PROXY"] = "127.0.0.1,localhost"
+		env["no_proxy"] = "127.0.0.1,localhost"
+	}
+	b := s.MaxBudget
+	if b <= 0 {
+		b = 5
+	}
+	env["FABRICA_STRIX_MAX_BUDGET"] = strconv.FormatFloat(b, 'f', -1, 64)
+	return env
+}
+
 type Config struct {
 	// IA (servidor OpenAI-compatível: llama-server, LM Studio, Ollama em /v1).
 	BaseURL string `json:"base_url"`
@@ -92,6 +127,8 @@ type Config struct {
 
 	// Vision: modelo de visão do robô visual (servidor "Midscene" em MCP).
 	Vision Vision `json:"vision,omitempty"`
+	// Strix: modelo de IA da auditoria de segurança (servidor "Strix" em MCP).
+	Strix Strix `json:"strix,omitempty"`
 
 	// Disabled: skills (pelo nome) e plugins ("plugin:<nome>") desligados.
 	Disabled []string `json:"disabled,omitempty"`

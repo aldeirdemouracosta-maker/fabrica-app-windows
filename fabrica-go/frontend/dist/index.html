@@ -214,6 +214,14 @@
     <label>Família <select name="vision_family"><option value="qwen3-vl">qwen3-vl</option><option value="qwen3.5">qwen3.5 (Qwen3.5 multimodal)</option><option value="qwen2.5-vl">qwen2.5-vl</option><option value="vlm-ui-tars">vlm-ui-tars (UI-TARS 1.0)</option></select></label>
     <label>Chave (se o servidor pedir) <input name="vision_key" type="password" autocomplete="off"></label>
 
+    <h3>Auditoria de segurança (Strix)</h3>
+    <p class="muted">Agentes de IA (<a href="https://github.com/usestrix/strix" target="_blank" rel="noopener">Strix</a>, Apache-2.0) rodam o <b>seu</b> programa e tentam achar falhas (XSS, IDOR, injeção…), provando cada uma. Só audita a pasta do projeto ou <code>localhost</code>/rede privada — alvos de terceiros são recusados. Precisa do <b>Docker rodando</b> e do Strix instalado (<code>pipx install strix-agent</code>). Modelos locais pequenos (&lt;70B) rendem pouco aqui; um modelo na nuvem dá resultado bem melhor, e gasta tokens (use o teto abaixo).</p>
+    <label class="check"><input type="checkbox" name="strix_enabled"> Ativar auditoria de segurança</label>
+    <label>Modelo (formato LiteLLM) <input name="strix_llm" placeholder="anthropic/claude-sonnet-4-5  ou  openai/gpt-5"></label>
+    <label>Chave do modelo <input name="strix_key" type="password" autocomplete="off"></label>
+    <label>Endereço do servidor (opcional, para modelo próprio) <input name="strix_base" placeholder="http://localhost:11434"></label>
+    <label>Teto de gasto por auditoria (US$) <input name="strix_budget" type="number" min="1" step="1" placeholder="5"></label>
+
     <h3>Ghidra (ReVa)</h3>
     <p class="muted">Ghidra 12+ com o ReVa na porta 8090 (Edit → Tool Options → ReVa).</p>
     <label class="check"><input type="checkbox" name="reva_enabled"> Conectar ao ReVa</label>

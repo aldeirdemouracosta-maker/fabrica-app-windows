@@ -607,6 +607,11 @@ function visualRobot(cfg) {
   return cfg.mcp.find((m) => m.name === "Midscene");
 }
 
+function strixAudit(cfg) {
+  cfg.mcp = cfg.mcp || [];
+  return cfg.mcp.find((m) => m.name === "Strix");
+}
+
 function deskwin(cfg) {
   cfg.mcp = cfg.mcp || [];
   // o robô de desktop do sistema atual: DesktopWin (Windows) ou DesktopLinux
@@ -731,6 +736,11 @@ async function openSettings() {
   f.visual_enabled.closest("label").hidden = !vr;
   f.vision_url.value = vis.base_url || ""; f.vision_model.value = vis.model || "";
   f.vision_family.value = vis.family || "qwen3-vl"; f.vision_key.value = vis.api_key || "";
+  const sx = strixAudit(c), stx = c.strix || {};
+  f.strix_enabled.checked = !!(sx && sx.enabled);
+  f.strix_enabled.closest("label").hidden = !sx;
+  f.strix_llm.value = stx.llm || ""; f.strix_key.value = stx.api_key || "";
+  f.strix_base.value = stx.api_base || ""; f.strix_budget.value = stx.max_budget || "";
   const dw = deskwin(c);
   f.desktop_enabled.checked = !!(dw && dw.enabled);
   f.desktop_enabled.closest("label").hidden = !dw; // só aparece no Windows (onde o servidor existe)
@@ -840,6 +850,10 @@ async function saveSettings(ev) {
   if (vr) vr.enabled = f.visual_enabled.checked;
   c.vision = { base_url: f.vision_url.value.trim(), model: f.vision_model.value.trim(),
     family: f.vision_family.value, api_key: f.vision_key.value.trim() };
+  const sx = strixAudit(c);
+  if (sx) sx.enabled = f.strix_enabled.checked;
+  c.strix = { llm: f.strix_llm.value.trim(), api_key: f.strix_key.value.trim(),
+    api_base: f.strix_base.value.trim(), max_budget: parseFloat(f.strix_budget.value) || 0 };
   const dw = deskwin(c);
   if (dw) dw.enabled = f.desktop_enabled.checked;
   const err = await api().SaveConfig(c);

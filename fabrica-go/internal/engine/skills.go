@@ -10,6 +10,7 @@ import (
 	"fabrica/internal/desklinux"
 	"fabrica/internal/deskwin"
 	"fabrica/internal/skills"
+	"fabrica/internal/strixaudit"
 	"fabrica/internal/visual"
 )
 
@@ -46,6 +47,9 @@ func (e *Engine) mcpServers(cfg config.Config) []config.MCPServer {
 		if out[i].Name == visual.Name {
 			out[i].Env = cfg.Vision.Env()
 		}
+		if out[i].Name == strixaudit.Name { // a auditoria só examina as pastas do Fábrica
+			out[i].Env = cfg.Strix.Env(e.strixRoots(cfg))
+		}
 	}
 	for _, p := range skills.Plugins(e.dataDir, disabledSet(cfg)) {
 		if p.Enabled {
@@ -60,6 +64,7 @@ func (e *Engine) mcpServers(cfg config.Config) []config.MCPServer {
 // config, desligado (como o Navegador). Cada robô só opera no seu sistema.
 func (e *Engine) ensureDesktopRobot() {
 	e.ensureVisualRobot()
+	e.ensureStrixAudit()
 	var name string
 	var server config.MCPServer
 	switch runtime.GOOS {
@@ -211,6 +216,42 @@ func (e *Engine) ensureVisualRobot() {
 	}
 	if !has {
 		e.cfg.MCP = append(e.cfg.MCP, visual.Server(path))
+	}
+	cfg := e.cfg
+	e.mu.Unlock()
+	_ = e.store.Save(cfg)
+}
+
+// strixRoots são as pastas que a auditoria de segurança pode examinar: o projeto
+// aberto, a pasta de projetos e as pastas liberadas nos Ajustes.
+func (e *Engine) strixRoots(cfg config.Config) []string {
+	var roots []string
+	if e.ws != nil && e.ws.Root != "" {
+		roots = append(roots, e.ws.Root)
+	}
+	if d := cfg.ProjectsFolder(); d != "" {
+		roots = append(roots, d)
+	}
+	return append(roots, cfg.AllowedDirs...)
+}
+
+// ensureStrixAudit materializa a auditoria de segurança (Strix) e a registra
+// desligada; o modelo de IA vem de cfg.Strix (ver mcpServers).
+func (e *Engine) ensureStrixAudit() {
+	path, err := strixaudit.Materialize(e.MCP.WorkDir)
+	if err != nil {
+		return
+	}
+	e.mu.Lock()
+	has := false
+	for i, s := range e.cfg.MCP {
+		if s.Name == strixaudit.Name {
+			has = true
+			e.cfg.MCP[i].Args = []string{path}
+		}
+	}
+	if !has {
+		e.cfg.MCP = append(e.cfg.MCP, strixaudit.Server(path))
 	}
 	cfg := e.cfg
 	e.mu.Unlock()

@@ -731,9 +731,13 @@ var deskWords = []string{".exe", "janela", "programa", "aplicativo", "aplicaçã
 // visualWords liga o robô visual quando o pedido fala de olhar a tela.
 var visualWords = []string{"visual", "aparência", "aparencia", "layout", "ícone", "icone", "print", "screenshot", "midscene", "testar a tela", "testa a tela", "olhando a tela"}
 
+// securityWords liga a auditoria de segurança (Strix) quando o pedido fala de falhas/segurança.
+var securityWords = []string{"segurança", "seguranca", "vulnerabilidade", "vulneravel", "vulnerável", "pentest", "invasão", "invasao",
+	"falha de seguranca", "falha de segurança", "owasp", "xss", "sql injection", "injeção", "injecao", "strix", "auditar", "auditoria"}
+
 // serverWords: palavras que ligam as ferramentas de cada servidor. Servidores
 // que não estão aqui entram sempre.
-var serverWords = map[string][]string{"ReVa": reWords, "Navegador": webWords, "DesktopWin": deskWords, "DesktopLinux": deskWords, "Midscene": visualWords}
+var serverWords = map[string][]string{"ReVa": reWords, "Navegador": webWords, "DesktopWin": deskWords, "DesktopLinux": deskWords, "Midscene": visualWords, "Strix": securityWords}
 
 func (s *Session) mcpTools(goal string) []mcpx.Tool {
 	if s.MCP == nil {

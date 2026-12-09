@@ -84,6 +84,23 @@ pytest -q                # testes (sem tela: QT_QPA_PLATFORM=offscreen)
 
 ---
 
+
+### Auditoria de segurança (Strix)
+
+Em **Ajustes → Ferramentas → Auditoria de segurança (Strix)** a IA pode auditar a segurança dos
+programas feitos aqui com o [Strix](https://github.com/usestrix/strix) (Apache-2.0): agentes que
+rodam o programa num sandbox Docker e provam cada falha (XSS, IDOR, injeção…). Peça, por exemplo,
+"audite a segurança deste projeto".
+
+- **Só o que é seu:** o alvo é a pasta do projeto (dentro das pastas do Fábrica) ou um endereço
+  `localhost` / rede privada. Domínios, IPs públicos e repositórios remotos são **recusados** pelo
+  servidor antes de qualquer execução.
+- **Precisa de:** Docker rodando e o Strix instalado (`pipx install strix-agent`).
+- **Modelo:** use o formato LiteLLM (ex.: `anthropic/claude-sonnet-4-5`). Modelos locais abaixo de
+  ~70B rendem pouco nessa tarefa. Há um **teto de gasto por auditoria** (padrão US$ 5).
+- Resultado: lista de falhas por gravidade + relatório em `strix_runs/<nome>` (não vem "sem falhas"
+  se a execução não terminou).
+
 ## Uso
 
 1. **Abra um projeto**: `▧ Abrir projeto` (pasta) ou `📁 Importar ZIP`, ou `fabrica ~/meu-projeto`.

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"fabrica/internal/config"
 	"fabrica/internal/tasks"
 )
 
@@ -193,5 +194,33 @@ func TestVisualRobotGetsVisionEnv(t *testing.T) {
 	}
 	if !found {
 		t.Fatal("o robô visual não foi registrado")
+	}
+}
+
+// A auditoria de segurança (Strix) vem desligada e só enxerga as pastas do Fábrica.
+func TestStrixAuditGetsModelAndOnlyFabricaFolders(t *testing.T) {
+	e, _, _, _ := setup(t, nil)
+	cfg := e.Config()
+	cfg.Strix = config.Strix{LLM: "openai/gpt-5", APIKey: "k", MaxBudget: 7}
+	cfg.AllowedDirs = append(cfg.AllowedDirs, "/outra/pasta")
+	found := false
+	for _, s := range e.mcpServers(cfg) {
+		if s.Name != "Strix" {
+			continue
+		}
+		found = true
+		if s.Enabled {
+			t.Fatal("a auditoria de segurança deve vir desligada")
+		}
+		if s.Env["STRIX_LLM"] != "openai/gpt-5" || s.Env["LLM_API_KEY"] != "k" || s.Env["FABRICA_STRIX_MAX_BUDGET"] != "7" {
+			t.Fatalf("env: %v", s.Env)
+		}
+		roots := s.Env["FABRICA_STRIX_ROOTS"]
+		if !strings.Contains(roots, "/outra/pasta") || !strings.Contains(roots, e.Project()) {
+			t.Fatalf("pastas liberadas: %q", roots)
+		}
+	}
+	if !found {
+		t.Fatal("a auditoria de segurança não foi registrada")
 	}
 }
