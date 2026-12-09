@@ -321,3 +321,11 @@ Consulte [o guia de instalação, autenticação e Nuitka](docs/GUIA-TERMINAL.md
   quando a resposta vem cortada, e "Corrigir erros" envia a saída dos testes que falharam.
 - **Erros de conexão explicados** na janela e no terminal ("o servidor de IA não respondeu
   em 127.0.0.1:8080…").
+
+## Fábrica Go (versão em Go/Wails)
+
+A pasta [`fabrica-go/`](fabrica-go/README.md) tem a versão em **Go + Wails** (janela nativa e
+modo navegador `fabrica-web`, Windows e Linux), com IA local primeiro (llama.cpp), robôs de tela
+(Playwright, desktop e **robô visual** Midscene.js), agentes externos e **auditoria de segurança
+com o Strix**. É independente do app Python acima; o CI dela é `.github/workflows/fabrica-go.yml`
+e só roda quando `fabrica-go/` muda.

@@ -1,0 +1,267 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fábrica</title>
+<link rel="icon" href="favicon.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="shell">
+
+  <header class="top">
+    <div class="brand"><span class="brand-icon">◇</span><div><strong>FÁBRICA · APP</strong><small>Local AI Software Engineering</small></div></div>
+    <span class="connection" id="connection"><i></i> Verificando IA local…</span>
+    <div class="spacer"></div>
+    <button id="settingsbtn" class="ghost">⚙ Config</button>
+  </header>
+
+  <aside class="sidebar">
+    <button id="project" class="nav" title="Projetos">▣ <span class="nl" id="projname">Abrir projeto…</span></button>
+    <button id="convbtn" class="nav" title="Conversas deste projeto" hidden>💬 <span class="nl">Conversa 1</span></button>
+    <button id="tasksbtn" class="nav" title="Tarefas">✓ <span class="nl">Tarefas</span><span id="taskcount" class="count" hidden></span></button>
+    <button id="filesbtn" class="nav" title="Arquivos do projeto" hidden>🗂 <span class="nl">Arquivos</span></button>
+    <div class="side-bottom">LOCAL • PRIVADO<br><span>Sem telemetria</span></div>
+  </aside>
+
+  <main class="workspace">
+    <div class="project-bar"><span>📁 <b id="st-proj">meu-projeto</b></span><span class="muted" id="st-mode">Modo: Automático</span></div>
+    <div id="warning" class="warning" hidden></div>
+    <section id="welcome" class="intro">
+      <div class="code-logo">&lt;/&gt;</div>
+      <h1>O que vamos fazer?</h1>
+      <p>Escreva como falaria com uma pessoa, na coluna da Ada. A IA lê o projeto, faz a mudança, roda os testes e aplica sozinha. Se não gostar, é só escrever <b>desfaz</b>.</p>
+    </section>
+
+    <aside id="filepanel" class="filepanel" hidden>
+      <div class="drawer-head"><h2>Arquivos</h2><button type="button" class="ghost small close" data-close="filepanel">✕</button></div>
+      <div id="filetree" class="filetree"></div>
+      <div id="fileview" class="fileview" hidden>
+        <div class="drawer-head"><button type="button" id="filebackbtn" class="ghost small">← lista</button><span id="fileviewname"></span></div>
+        <pre id="fileviewtext"></pre>
+      </div>
+    </aside>
+
+    <main id="feed" class="worklist"></main>
+
+    <div class="bottom-panels">
+      <section class="mini-panel"><h3>PROJETO</h3><div class="metric">GO <span>leve • local</span></div><p id="mp-proj">Nenhum projeto aberto.</p></section>
+      <section class="mini-panel"><h3>IA LOCAL</h3><div id="mp-ai" class="state">Verificando…</div><p>Compatível com a API OpenAI (llama.cpp, LM Studio, Ollama).</p></section>
+      <section class="mini-panel"><h3>SEGURANÇA</h3><div class="state green">✓ Leitura protegida</div><p>Desfazer por tarefa; segredos mascarados; sem comandos destrutivos.</p></section>
+    </div>
+  </main>
+
+  <aside class="assistant">
+    <div class="assistant-head">ASSISTENTE IA <span id="ada-presence">● Online</span>
+      <span id="working" class="working" hidden><canvas id="workcanvas" width="40" height="18"></canvas><span id="workmsg">trabalhando…</span></span>
+    </div>
+    <div class="portrait"><img src="img/ada.jpg" alt="Ada" class="portrait-img"></div>
+    <h2>Ada <span class="verified">◆</span></h2>
+    <p class="ada-label">Sua assistente local de código</p>
+
+    <div class="conversation" id="chatbox" aria-live="polite"><div class="greet">Olá! Sou a Ada. Posso analisar seu projeto, corrigir erros, escrever código e rodar os testes. Por onde começamos?</div></div>
+
+    <footer class="composer">
+      <div id="slashmenu" class="slashmenu" hidden></div>
+      <div id="whomenu" class="whomenu" hidden></div>
+      <div id="attachchip" class="attachchip" hidden></div>
+      <div class="composer-row">
+        <button id="who" class="who" type="button" title="Assistente e quem faz as tarefas"><span id="whoicon">🛠</span><span id="whoname">Programador</span></button>
+        <button id="attachbtn" class="ghost small attach" type="button" title="Anexar um arquivo">📎</button>
+        <textarea id="input" rows="2" placeholder="Peça algo… ( / p/ comandos · Enter envia )"></textarea>
+        <button id="send" class="primary">➤</button>
+      </div>
+    </footer>
+
+    <div class="quick-title">ATALHOS DA ADA</div>
+    <button class="quick" data-prompt="analise o projeto">◇ Analisar projeto</button>
+    <button class="quick" data-prompt="quais pendências ele tem?">✓ Ver pendências</button>
+    <button class="quick" data-prompt="corrija os erros">▣ Corrigir erros</button>
+    <button class="quick" data-prompt="roda os testes">✦ Rodar os testes</button>
+  </aside>
+
+  <footer class="footer">
+    <span>Projeto: <b id="footer-project">—</b></span>
+    <span>Segurança: <em>Leitura</em></span>
+    <span>IA: <b id="footer-ai">Verificando</b></span>
+    <span id="footer-mode">Modo: Desenvolvimento</span>
+    <span id="st-time"></span>
+  </footer>
+
+</div>
+
+<div id="projmenu" class="menu" hidden>
+  <div class="menu-title">Projetos recentes</div>
+  <div id="recent"></div>
+  <button id="openother" class="menu-item">Abrir outra pasta…</button>
+  <button id="importzip" class="menu-item">Importar projeto .zip…</button>
+  <button id="openfolder" class="menu-item">Mostrar no Explorador</button>
+  <button id="closeproj" class="menu-item">Fechar projeto</button>
+  <p class="muted menu-note">✕ tira o projeto da lista e apaga as tarefas dele. Os arquivos no disco não são apagados.</p>
+</div>
+
+<div id="convmenu" class="menu" hidden>
+  <div class="menu-title">Conversas deste projeto</div>
+  <div id="convlist"></div>
+  <button id="newconv" class="menu-item">+ Nova conversa</button>
+  <p class="muted menu-note">Cada conversa tem seu próprio histórico e suas próprias tarefas na tela.</p>
+</div>
+
+<aside id="drawer" class="drawer" hidden>
+  <div class="drawer-head">
+    <h2>Tarefas</h2>
+    <button id="clearbtn" class="ghost small" title="Apaga as concluídas, desfeitas e canceladas">Limpar encerradas</button>
+    <button class="ghost small close" data-close="drawer">✕</button>
+  </div>
+  <div id="tasklist" class="tasklist"></div>
+</aside>
+
+<div id="settings" class="modal" hidden>
+  <form id="settingsform" class="panel">
+    <div class="drawer-head"><h2>Ajustes</h2><button type="button" class="ghost small close" data-close="settings">✕</button></div>
+
+    <nav class="tabs">
+      <button type="button" data-tab="ia" class="on">IA</button>
+      <button type="button" data-tab="auto">Autonomia</button>
+      <button type="button" data-tab="skills">Skills e plugins</button>
+      <button type="button" data-tab="ferr">Ferramentas</button>
+      <button type="button" data-tab="agenda">Agendamentos</button>
+    </nav>
+    <section class="tab" data-tab="ia">
+    <label>Provedor <select name="provider"></select></label>
+    <div id="cloudbox" hidden>
+      <label>Chave de API <input name="api_key" type="password" autocomplete="off" placeholder="cole aqui a chave do provedor"></label>
+      <div class="row"><button type="button" id="getkey" class="ghost small">Obter chave…</button>
+        <span class="muted">Fica salva só neste computador.</span></div>
+      <p class="warn-cloud">⚠ Com um provedor na nuvem, o código do projeto e os pedidos são enviados para ele (e podem ser cobrados).</p>
+    </div>
+    <label>Endereço do servidor <input name="base_url" placeholder="http://localhost:8080/v1"></label>
+    <label>Modelo
+      <select name="model"><option value="auto">auto — o Fábrica escolhe um modelo de código</option></select>
+    </label>
+    <div id="modelchips" class="chips small" hidden></div>
+    <p class="muted" id="modelhint">Abra o servidor de IA e clique em Testar conexão para ver seus modelos.</p>
+    <div class="row"><button type="button" id="checkai" class="ghost small">Testar conexão</button><span id="checkres" class="muted"></span></div>
+    <label class="check"><input type="checkbox" name="native_tools" checked> Deixar o modelo chamar as ferramentas diretamente (mais confiável com modelos fortes; se o servidor não entender, o Fábrica volta sozinho para o jeito de sempre)</label>
+
+    </section>
+    <section class="tab" data-tab="auto" hidden>
+    <label class="radio"><input type="radio" name="level" value="automatico"> <b>Automático</b> — aplica sozinho quando os testes passam (desfazer volta atrás)</label>
+    <label class="radio"><input type="radio" name="level" value="sugerir"> <b>Sugerir</b> — mostra a mudança e espera você aprovar</label>
+    <label class="check"><input type="checkbox" name="green_mode"> Trabalhar até os testes passarem</label>
+    <label class="check"><input type="checkbox" name="auto_fix_gates"> Se os testes quebrarem, corrigir sozinho</label>
+    <label class="check"><input type="checkbox" name="on_open_init"> Ao abrir um projeto novo, escrever o AGENTS.md</label>
+    <label class="check"><input type="checkbox" name="auto_commit"> Commit no git a cada mudança aplicada (projetos com git)</label>
+    <label>Limite de passos por tarefa <input name="max_steps" type="number" min="5" max="60"></label>
+    <label>Tarefas ao mesmo tempo <input name="max_parallel" type="number" min="1" max="6"></label>
+    <p class="muted">Mais de uma só funciona em projetos com git: cada tarefa extra roda numa cópia isolada
+      (git worktree) e é remontada no projeto ao terminar. Sem git, é sempre uma de cada vez, não importa o número aqui.</p>
+
+    <h3>Pastas fora do projeto</h3>
+    <p class="muted">A IA pergunta uma vez antes de usar outra pasta. Permitidas:</p>
+    <div id="dirs" class="dirs"></div>
+
+    </section>
+    <section class="tab" data-tab="skills" hidden>
+    <p class="muted">Skills ensinam a IA a fazer uma tarefa do seu jeito; chame com <b>/nome</b>. Plugins (formato do Claude Code) trazem skills, /comandos, assistentes e ferramentas.</p>
+    <div id="skilllist" class="skilllist"></div>
+    <div class="row install">
+      <input id="skillsrc" placeholder="link do GitHub (ex.: https://github.com/anthropics/skills), .zip ou pasta">
+      <button type="button" id="skillzip" class="ghost small" title="Escolher um .zip">.zip…</button>
+      <button type="button" id="skillinstall" class="ghost small">Instalar</button>
+    </div>
+    <div id="skillres" class="muted skillres"></div>
+
+    </section>
+    <section class="tab" data-tab="agenda" hidden>
+    <p class="muted">O Fábrica dispara o pedido sozinho — só enquanto este projeto está aberto na tela (é uma janela só; se o projeto estiver fechado na hora certa, ele espera você abrir de novo).</p>
+    <div id="schedlist" class="skilllist"></div>
+    <div class="row install">
+      <input id="schedtext" placeholder="o pedido, ex.: roda os testes">
+      <select id="schedkind">
+        <option value="interval">a cada… minutos</option>
+        <option value="cron">horário (cron)</option>
+        <option value="once">uma vez</option>
+      </select>
+    </div>
+    <div class="row">
+      <input id="schedminutes" type="number" min="1" value="60" placeholder="minutos">
+      <input id="schedcron" placeholder="0 9 * * * (todo dia às 9h)" hidden>
+      <input id="schedat" type="datetime-local" hidden>
+      <button type="button" id="schedadd" class="ghost small">Agendar</button>
+    </div>
+    <div id="schedres" class="muted skillres"></div>
+    </section>
+    <section class="tab" data-tab="ferr" hidden>
+    <h3>Agentes de terminal</h3>
+    <p class="muted">Se você já usa Claude Code, Codex, Gemini CLI, Qwen Code, OpenCode ou Aider, o Fábrica pode mandar a tarefa para eles (escolha no botão ao lado da caixa de texto). As mudanças voltam para o Fábrica: testes, revisão e desfazer funcionam igual.</p>
+    <div id="agentlist" class="skilllist"></div>
+    <h3>Robô de tela (Playwright)</h3>
+    <p class="muted">A IA abre seu site no navegador, clica e confere a tela (ex.: "teste os botões do site em http://localhost:3000"). Precisa do Node.js.</p>
+    <label class="check"><input type="checkbox" name="nav_enabled"> Ativar robô de tela</label>
+    <label class="check"><input type="checkbox" name="nav_show"> Mostrar o navegador enquanto o robô testa</label>
+
+    <h3>Robô de desktop (programas de janela)</h3>
+    <p class="muted">A IA abre um programa de janela, lê os controles, clica e digita (ex.: "teste os botões do meu programa"). Precisa de Python: no <b>Windows</b>, <code>pip install pywinauto</code>; no <b>Linux</b>, <code>pip install dogtail</code> e acessibilidade ligada (<code>gsettings set org.gnome.desktop.interface toolkit-accessibility true</code>).</p>
+    <label class="check"><input type="checkbox" name="desktop_enabled"> Ativar robô de desktop</label>
+
+    <h3>Robô visual (olha a tela)</h3>
+    <p class="muted">A IA testa o programa pela <b>aparência</b> (Midscene.js + um modelo de visão que você hospeda): acha o botão olhando o print, sem depender do código da página. Precisa do Node.js 20.19+; na 1ª vez baixa o Midscene (~550&nbsp;MB). Use <code>qwen3-vl</code> (recomendado) ou <code>qwen2.5-vl</code>; <code>vlm-ui-tars</code> é o UI-TARS 1.0 — o UI-TARS 1.5 ainda não tem família própria no Midscene. <b>Contexto:</b> cada print usa ~10&nbsp;mil tokens, então inicie o <code>llama-server</code> com <code>-c 16384</code> ou mais (com 8192 dá erro 400).</p>
+    <label class="check"><input type="checkbox" name="visual_enabled"> Ativar robô visual</label>
+    <label>Endereço do modelo de visão <input name="vision_url" placeholder="http://localhost:8000/v1"></label>
+    <label>Nome do modelo <input name="vision_model" placeholder="Qwen3-VL-8B-Instruct"></label>
+    <label>Família <select name="vision_family"><option value="qwen3-vl">qwen3-vl</option><option value="qwen3.5">qwen3.5 (Qwen3.5 multimodal)</option><option value="qwen2.5-vl">qwen2.5-vl</option><option value="vlm-ui-tars">vlm-ui-tars (UI-TARS 1.0)</option></select></label>
+    <label>Chave (se o servidor pedir) <input name="vision_key" type="password" autocomplete="off"></label>
+
+    <h3>Auditoria de segurança (Strix)</h3>
+    <p class="muted">Agentes de IA (<a href="https://github.com/usestrix/strix" target="_blank" rel="noopener">Strix</a>, Apache-2.0) rodam o <b>seu</b> programa e tentam achar falhas (XSS, IDOR, injeção…), provando cada uma. Só audita a pasta do projeto ou <code>localhost</code>/rede privada — alvos de terceiros são recusados. Precisa do <b>Docker rodando</b> e do Strix instalado (<code>pipx install strix-agent</code>). Modelos locais pequenos (&lt;70B) rendem pouco aqui; um modelo na nuvem dá resultado bem melhor, e gasta tokens (use o teto abaixo).</p>
+    <label class="check"><input type="checkbox" name="strix_enabled"> Ativar auditoria de segurança</label>
+    <label>Modelo (formato LiteLLM) <input name="strix_llm" placeholder="anthropic/claude-sonnet-4-5  ou  openai/gpt-5"></label>
+    <label>Chave do modelo <input name="strix_key" type="password" autocomplete="off"></label>
+    <label>Endereço do servidor (opcional, para modelo próprio) <input name="strix_base" placeholder="http://localhost:11434"></label>
+    <label>Teto de gasto por auditoria (US$) <input name="strix_budget" type="number" min="1" step="1" placeholder="5"></label>
+
+    <h3>Ghidra (ReVa)</h3>
+    <p class="muted">Ghidra 12+ com o ReVa na porta 8090 (Edit → Tool Options → ReVa).</p>
+    <label class="check"><input type="checkbox" name="reva_enabled"> Conectar ao ReVa</label>
+    <label>Endereço do ReVa <input name="reva_url" placeholder="http://localhost:8090/mcp/message"></label>
+    <div id="mcpstatus" class="muted"></div>
+
+    <h3>Ambiente da máquina</h3>
+    <p class="muted">Veja o que está instalado para o Fábrica usar (IA local, robô de desktop, Playwright, navegador). Nada é instalado — só verifica.</p>
+    <div class="row"><button type="button" id="envcheckbtn" class="ghost small">🔍 Checar ambiente</button></div>
+    <div id="envreport" class="envreport"></div>
+
+    </section>
+    <div class="row end"><button type="submit" class="primary">Salvar</button></div>
+  </form>
+</div>
+
+<div id="viewer" class="modal" hidden>
+  <div class="panel wide">
+    <div class="drawer-head"><h2 id="viewername">arquivo</h2><button type="button" class="ghost small close" data-close="viewer">✕</button></div>
+    <pre id="viewertext"></pre>
+  </div>
+</div>
+
+<template id="taskcard">
+  <article class="task">
+    <div class="task-head">
+      <span class="chip-status"></span>
+      <span class="goal"></span>
+      <span class="via muted"></span>
+      <button class="del ghost small" title="Apagar tarefa">✕</button>
+    </div>
+    <div class="live muted"></div>
+    <div class="summary"></div>
+    <div class="files"></div>
+    <div class="actions"></div>
+    <details class="steps"><summary>Etapas · <span class="nsteps">0</span></summary><div class="steplist"></div></details>
+    <details class="diff" hidden><summary>mudanças</summary><pre></pre></details>
+  </article>
+</template>
+
+<script src="app.js"></script>
+</body>
+</html>
