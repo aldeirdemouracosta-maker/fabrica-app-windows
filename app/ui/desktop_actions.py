@@ -7,6 +7,11 @@ from app.ui.desktop_shell import add_action
 
 
 class DesktopActions:
+    def open_games_rea(self):
+        """Abre a ferramenta REA experimental, sem executar alterações binárias."""
+        from app.rea.dialog import GamesREADialog
+        GamesREADialog(self.current_project, self).exec()
+
     def open_terminal(self):
         import os
         import shutil
