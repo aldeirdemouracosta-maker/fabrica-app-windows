@@ -71,7 +71,10 @@ func TestTargetGuardRefusesThirdParties(t *testing.T) {
 		"https://example.com", "http://8.8.8.8", "http://1.2.3.4:8080/x", "http://172.32.0.1", "http://192.169.0.1",
 		"http://localhost.evil.com", "http://127.0.0.1.evil.com", "http://user:pw@localhost:3000",
 		"https://github.com/foo/bar", "git@github.com:foo/bar.git", "postman://abc", "alvo-externo.com.br", "ftp://localhost/x",
-		outside, "/etc", "/",
+		outside,
+	}
+	if runtime.GOOS != "windows" { // no Windows "/etc" nem existe (recusado por outro motivo)
+		refused = append(refused, "/etc", "/")
 	}
 	for _, a := range refused {
 		_, err := call(m, ctx, "auditar_seguranca", map[string]any{"alvo": a})

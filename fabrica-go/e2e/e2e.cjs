@@ -80,6 +80,7 @@ const ok = (msg) => console.log(`✓ ${++n}. ${msg}`);
   await page.selectOption("select[name=provider]", "local");
   await page.fill("input[name=base_url]", process.env.FAKE_AI || "http://127.0.0.1:18080/v1");
   await page.click("#settingsform button[type=submit]");
+  await page.locator("#settings").waitFor({ state: "hidden" }); // o salvar é assíncrono
   cfgNow = (await page.evaluate(() => window.go.main.App.State())).config;
   if (cfgNow.provider !== "local" || cfgNow.keys.openai !== "sk-teste-123") throw new Error("voltar para Local falhou");
   ok("Ajustes: provedor na nuvem (ChatGPT) com chave, aviso e volta para Local");
@@ -108,6 +109,7 @@ const ok = (msg) => console.log(`✓ ${++n}. ${msg}`);
   await page.check("input[name=nav_enabled]");
   await page.uncheck("input[name=nav_show]");
   await page.click("#settingsform button[type=submit]");
+  await page.locator("#settings").waitFor({ state: "hidden" }); // o salvar é assíncrono
   let nc = await navCfg();
   if (!nc.enabled || !nc.args.includes("--headless") || !nc.args.some((a) => a.startsWith("@playwright/mcp@"))) throw new Error("robô de tela não salvou: " + JSON.stringify(nc));
   await page.click("#settingsbtn");
@@ -116,6 +118,7 @@ const ok = (msg) => console.log(`✓ ${++n}. ${msg}`);
   await page.uncheck("input[name=nav_enabled]");
   await page.check("input[name=nav_show]");
   await page.click("#settingsform button[type=submit]");
+  await page.locator("#settings").waitFor({ state: "hidden" }); // o salvar é assíncrono
   nc = await navCfg();
   if (nc.enabled || nc.args.includes("--headless")) throw new Error("desligar o robô não salvou");
   ok("Ajustes: liga e desliga o robô de tela (Playwright)");
@@ -275,6 +278,7 @@ const ok = (msg) => console.log(`✓ ${++n}. ${msg}`);
   await page.fill("input[name=max_parallel]", "3");
   await page.check("input[name=level][value=sugerir]");
   await page.click("#settingsform button[type=submit]");
+  await page.locator("#settings").waitFor({ state: "hidden" }); // o salvar é assíncrono
   if ((await page.evaluate(() => window.go.main.App.State())).config.max_parallel !== 3) throw new Error("tarefas ao mesmo tempo não salvou");
   const sub = "adicione uma função Sub em calc.go";
   await send(sub);
