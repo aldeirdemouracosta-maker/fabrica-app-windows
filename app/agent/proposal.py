@@ -1,5 +1,5 @@
 from __future__ import annotations
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import json
 import re
 
@@ -13,9 +13,37 @@ class FileChange:
 class ChangeProposal:
     summary: str
     changes: list[FileChange]
+    # Relatório de verificação (escopo, sintaxe, testes). None = proposta montada à mão,
+    # sem verificação; ``EngineeringAgent.propose`` sempre preenche.
+    report: object = field(default=None, compare=False, repr=False)
+    notes: list = field(default_factory=list, compare=False)
 
 class ProposalError(RuntimeError):
     pass
+
+# Esquema exigido do modelo (llama.cpp/OpenAI: response_format; Ollama: format).
+PROPOSAL_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "summary": {"type": "string"},
+        "changes": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string"},
+                    "reason": {"type": "string"},
+                    "content": {"type": "string"},
+                },
+                "required": ["path", "reason", "content"],
+                "additionalProperties": False,
+            },
+        },
+    },
+    "required": ["summary", "changes"],
+    "additionalProperties": False,
+}
 
 TRUNCATED_HINT = (
     "A resposta da IA veio cortada antes do fim (limite de tokens da resposta). "
@@ -52,28 +80,51 @@ def extract_json_object(text: str) -> dict:
 
 
 def parse_proposal(text: str) -> ChangeProposal:
+    """Valida a resposta de forma estrita: resposta recebida não é proposta válida.
+
+    Qualquer item malformado invalida a proposta inteira (nada é descartado em silêncio).
+    """
     data = extract_json_object(text)
 
-    summary = str(data.get("summary", "")).strip()
-    items = data.get("changes", [])
-    if not isinstance(items, list):
-        raise ProposalError("'changes' precisa ser uma lista.")
+    summary = data.get("summary", "")
+    if not isinstance(summary, str):
+        raise ProposalError("'summary' precisa ser texto.")
+    items = data.get("changes")
+    if not isinstance(items, list) or not items:
+        raise ProposalError("'changes' precisa ser uma lista com pelo menos uma alteração.")
 
-    changes = []
-    for item in items:
+    changes, seen, notes = [], set(), []
+    for n, item in enumerate(items, 1):
         if not isinstance(item, dict):
-            continue
-        path = str(item.get("path", "")).strip().replace("\\", "/")
-        content = item.get("content", "")
-        reason = str(item.get("reason", "")).strip()
-        if not path or not isinstance(content, str):
-            continue
-        changes.append(FileChange(path=path, content=content, reason=reason))
+            raise ProposalError(f"Alteração {n}: precisa ser um objeto com path e content.")
+        path, content, reason = item.get("path"), item.get("content"), item.get("reason", "")
+        if not isinstance(path, str) or not path.strip():
+            raise ProposalError(f"Alteração {n}: 'path' ausente ou inválido.")
+        if not isinstance(content, str):
+            raise ProposalError(f"Alteração {n} ({path}): 'content' precisa ser o texto completo do arquivo.")
+        if not isinstance(reason, str):
+            raise ProposalError(f"Alteração {n} ({path}): 'reason' precisa ser texto.")
+        path = path.strip().replace("\\", "/")
+        if path in seen:
+            raise ProposalError(f"Arquivo repetido na proposta: {path}")
+        seen.add(path)
+        content, fenced = _strip_code_fence(content)
+        if fenced:
+            notes.append(f"{path}: cerca de código markdown (```) removida do conteúdo")
+        changes.append(FileChange(path=path, content=content, reason=reason.strip()))
 
-    if not changes:
-        raise ProposalError("A proposta não contém alterações de arquivos.")
+    return ChangeProposal(summary=summary.strip(), changes=changes, notes=notes)
 
-    return ChangeProposal(summary=summary, changes=changes)
+
+def _strip_code_fence(content: str) -> tuple[str, bool]:
+    """Modelos pequenos põem o arquivo inteiro dentro de uma cerca ```lang ... ``` no JSON.
+    Só remove quando o conteúdo TODO é uma única cerca; o resultado ainda passa pela
+    checagem de sintaxe e pelos testes."""
+    text = content.strip()
+    if text.startswith("```") and text.endswith("```") and text.count("```") == 2 and "\n" in text:
+        body = text.split("\n", 1)[1].rsplit("```", 1)[0]
+        return (body if body.endswith("\n") else body + "\n"), True
+    return content, False
 
 
 def _first_json_object(text: str):

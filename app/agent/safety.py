@@ -1,0 +1,359 @@
+"""Proteções de uma proposta da IA antes de ela poder ser aplicada.
+
+Ordem (nada disto altera o projeto original):
+1. escopo   — lista de arquivos permitidos, limites e suíte de avaliação protegida;
+2. cópia    — a proposta é montada numa cópia temporária;
+3. sintaxe  — os arquivos alterados são conferidos na cópia;
+4. testes   — só comandos já aprovados pelo usuário, na cópia, sem rede e com tempo limite.
+
+O resultado é um ``ProposalReport``. "Modelo respondeu" nunca significa "proposta válida",
+e "não verificado" (sem testes configurados) nunca vira "aprovado".
+"""
+from __future__ import annotations
+
+import fnmatch
+import hashlib
+import json
+import shutil
+import tempfile
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from app.agent.proposal import ChangeProposal, ProposalError
+
+# Suíte de avaliação: a IA não pode alterar nem criar estes arquivos.
+DEFAULT_PROTECTED = (
+    "tests/*", "test/*", "*/tests/*", "*/test/*", "__tests__/*", "*/__tests__/*",
+    "test_*.py", "*/test_*.py", "*_test.py", "*/*_test.py", "conftest.py", "*/conftest.py",
+    "*.test.*", "*.spec.*", "evaluation/*", "avaliacao/*", "avaliação/*",
+    ".fabrica/*", ".git/*", ".github/*",
+)
+COPY_IGNORE = shutil.ignore_patterns(
+    ".git", ".fabrica", "node_modules", ".venv", "venv", "__pycache__", ".pytest_cache",
+    ".mypy_cache", ".ruff_cache", "*.pyc",
+)
+
+STATE_INVALID = "proposta inválida"
+STATE_TESTS_FAILED = "testes falharam"
+STATE_READY = "pronta para aprovação"
+
+TESTS_PASSED = "aprovados"
+TESTS_FAILED = "falharam"
+TESTS_NOT_VERIFIED = "não verificado"
+
+
+class ScopeError(ProposalError):
+    pass
+
+
+class ProposalBlocked(RuntimeError):
+    """Tentativa de aplicar uma proposta que não está pronta para aprovação."""
+
+
+@dataclass
+class ProposalPolicy:
+    allowed_files: tuple[str, ...] | None = None   # None = sem lista (só limites)
+    max_files: int = 8
+    max_file_bytes: int = 200_000
+    max_total_bytes: int = 600_000
+    protected: tuple[str, ...] = DEFAULT_PROTECTED
+    allow_protected: bool = False
+    test_commands: tuple[tuple[str, ...], ...] = ()  # aprovados pelo usuário, nunca do modelo
+    require_tests: bool = False
+    test_timeout_s: int = 120
+
+    def with_files(self, files) -> "ProposalPolicy":
+        files = tuple(normalize_rel(f) for f in files if f and f.strip())
+        return ProposalPolicy(**{**self.__dict__, "allowed_files": files or None})
+
+
+def normalize_rel(rel: str) -> str:
+    rel = rel.strip().replace("\\", "/")
+    while rel.startswith("./"):
+        rel = rel[2:]
+    return rel
+
+
+@dataclass
+class TestRun:
+    command: list[str]
+    status: str          # PASS | FAIL | TIMEOUT | ERROR | NOT_RUN
+    returncode: int | None
+    duration_s: float
+    output: str
+    network_blocked: bool | None = None
+
+
+@dataclass
+class ProposalReport:
+    valid: bool = False
+    scope_problems: list[str] = field(default_factory=list)
+    syntax_problems: list[str] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)
+    tests: str = TESTS_NOT_VERIFIED
+    test_runs: list[TestRun] = field(default_factory=list)
+    tests_note: str = ""
+    require_tests: bool = False
+    original_hashes: dict = field(default_factory=dict)   # caminho -> sha256 | None
+    proposal_digest: str = ""
+
+    @property
+    def problems(self) -> list[str]:
+        return self.scope_problems + self.syntax_problems
+
+    @property
+    def state(self) -> str:
+        if self.problems or not self.valid:
+            return STATE_INVALID
+        if self.tests == TESTS_FAILED:
+            return STATE_TESTS_FAILED
+        if self.tests == TESTS_NOT_VERIFIED and self.require_tests:
+            return STATE_TESTS_FAILED
+        return STATE_READY
+
+    @property
+    def can_apply(self) -> bool:
+        return self.state == STATE_READY
+
+    def describe(self) -> str:
+        lines = ["modelo respondeu"]
+        if self.problems:
+            lines.append(f"{STATE_INVALID}:")
+            lines += [f"  - {p}" for p in self.problems]
+        else:
+            lines.append("estrutura, escopo e sintaxe: ok")
+        for w in self.warnings:
+            lines.append(f"aviso: {w}")
+        if not self.problems:
+            if self.tests == TESTS_PASSED:
+                lines.append("testes (na cópia, sem rede): aprovados")
+            elif self.tests == TESTS_FAILED:
+                lines.append("testes (na cópia, sem rede): FALHARAM")
+            else:
+                note = f" — {self.tests_note}" if self.tests_note else ""
+                lines.append(f"testes: não verificado{note}")
+            for run in self.test_runs:
+                if run.status != "PASS":
+                    tail = "\n".join(run.output.strip().splitlines()[-12:])
+                    lines.append(f"  $ {' '.join(run.command)} → {run.status}\n{tail}")
+        if self.state == STATE_TESTS_FAILED and self.tests == TESTS_NOT_VERIFIED:
+            lines.append("testes exigidos e nenhum foi executado")
+        lines.append(f"estado: {self.state}")
+        return "\n".join(lines)
+
+
+def sha256_file(path: Path) -> str | None:
+    try:
+        return hashlib.sha256(Path(path).read_bytes()).hexdigest() if Path(path).exists() else None
+    except OSError:
+        return None
+
+
+def resolve_in_root(root: Path, rel: str) -> Path:
+    """Caminho dentro do projeto, sem criar nada. Levanta ScopeError se escapar."""
+    root = Path(root).resolve()
+    rel = normalize_rel(rel)
+    if not rel or rel.startswith("/") or (len(rel) > 1 and rel[1] == ":"):
+        raise ScopeError(f"caminho absoluto ou vazio recusado: {rel or '(vazio)'}")
+    target = (root / rel).resolve()
+    if target == root or root not in target.parents:
+        raise ScopeError(f"caminho fora do projeto recusado: {rel}")
+    return target
+
+
+def _matches_allowed(rel: str, allowed: tuple[str, ...]) -> bool:
+    for item in allowed:
+        if item.endswith("/"):
+            if rel.startswith(item):
+                return True
+        elif rel == item:
+            return True
+    return False
+
+
+def _is_protected(rel: str, patterns) -> bool:
+    low = rel.lower()
+    return any(fnmatch.fnmatch(low, pat) or fnmatch.fnmatch(Path(low).name, pat) for pat in patterns)
+
+
+def proposal_digest(proposal: ChangeProposal) -> str:
+    h = hashlib.sha256()
+    for ch in sorted(proposal.changes, key=lambda c: c.path):
+        h.update(ch.path.encode("utf-8") + b"\0" + ch.content.encode("utf-8") + b"\0")
+    return h.hexdigest()
+
+
+def check_scope(root: Path, proposal: ChangeProposal, policy: ProposalPolicy) -> list[str]:
+    """Todos os problemas de escopo. A proposta é aceita inteira ou rejeitada inteira."""
+    problems: list[str] = []
+    root = Path(root).resolve()
+    changes = proposal.changes
+    if len(changes) > policy.max_files:
+        problems.append(f"{len(changes)} arquivos na proposta; o limite é {policy.max_files}")
+    total = 0
+    for ch in changes:
+        rel = normalize_rel(ch.path)
+        try:
+            resolve_in_root(root, rel)
+        except ScopeError as exc:
+            problems.append(str(exc))
+            continue
+        if policy.allowed_files is not None and not _matches_allowed(rel, policy.allowed_files):
+            problems.append(f"{rel}: fora da lista de arquivos permitidos ({', '.join(policy.allowed_files)})")
+        if not policy.allow_protected and _is_protected(rel, policy.protected):
+            problems.append(f"{rel}: faz parte da suíte de avaliação/arquivos protegidos e não pode ser alterado")
+        size = len(ch.content.encode("utf-8"))
+        total += size
+        if size > policy.max_file_bytes:
+            problems.append(f"{rel}: {size} bytes excede o limite de {policy.max_file_bytes} por arquivo")
+    if total > policy.max_total_bytes:
+        problems.append(f"proposta com {total} bytes excede o limite de {policy.max_total_bytes}")
+    return problems
+
+
+def check_syntax(rel: str, content: str) -> str | None:
+    """Mensagem de erro, ou None se a sintaxe está ok / o tipo não é verificável."""
+    suffix = Path(rel).suffix.lower()
+    try:
+        if suffix in (".py", ".pyw"):
+            compile(content, rel, "exec", dont_inherit=True)
+        elif suffix == ".json":
+            json.loads(content)
+        elif suffix == ".toml":
+            import tomllib
+            tomllib.loads(content)
+    except SyntaxError as exc:
+        return f"{rel}: erro de sintaxe na linha {exc.lineno}: {exc.msg}"
+    except ValueError as exc:  # json, toml, bytes nulos
+        return f"{rel}: conteúdo inválido: {exc}"
+    return None
+
+
+def load_verify_config(root: Path) -> tuple[list[list[str]], int | None]:
+    """Comandos de teste aprovados pelo usuário em ``.fabrica/verify.json``.
+
+    Formato: {"commands": [["python", "-m", "pytest", "-q"]], "timeout_s": 120}
+    A IA não consegue escrever esse arquivo (``.fabrica`` é protegido).
+    """
+    path = Path(root) / ".fabrica" / "verify.json"
+    if not path.is_file():
+        return [], None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        cmds = [list(c) for c in data.get("commands", [])
+                if isinstance(c, list) and c and all(isinstance(x, str) and x for x in c)]
+        timeout = data.get("timeout_s")
+        return cmds, timeout if isinstance(timeout, int) and timeout > 0 else None
+    except (OSError, ValueError, AttributeError):
+        return [], None
+
+
+def approved_test_commands(root: Path, policy: ProposalPolicy, work: Path) -> tuple[list[list[str]], int, str]:
+    """(comandos, timeout, nota). Só entra o que o usuário configurou ou o pytest padrão."""
+    cmds = [list(c) for c in policy.test_commands]
+    timeout = policy.test_timeout_s
+    if not cmds:
+        cmds, cfg_timeout = load_verify_config(root)
+        if cfg_timeout:
+            timeout = cfg_timeout
+    note = ""
+    if not cmds:
+        if (Path(root) / "tests").is_dir():
+            from app.gates.runner import GateRunner
+            python = GateRunner.python_for(work)
+            if python:
+                cmds = [[python, "-m", "pytest", "-q", "-x", "-p", "no:cacheprovider"]]
+        if not cmds:
+            note = "nenhum teste configurado (use .fabrica/verify.json ou --teste)"
+    return cmds, timeout, note
+
+
+def run_tests(work: Path, commands, timeout_s: int) -> list[TestRun]:
+    from app.sandbox.runner import SandboxRunner, SandboxPolicy, SandboxError
+    runs = []
+    for command in commands:
+        runner = SandboxRunner(SandboxPolicy(
+            timeout_s=timeout_s, copy_project=False, preserve_temp=False,
+            memory_limit_mb=768, network_policy="block"))
+        try:
+            result = runner.run(list(command), work)
+        except (SandboxError, OSError) as exc:
+            runs.append(TestRun(list(command), "ERROR", None, 0.0, str(exc)))
+            continue
+        out = (result.stdout + ("\n" if result.stdout and result.stderr else "") + result.stderr).strip()
+        runs.append(TestRun(list(command), result.status, result.returncode, result.duration_s,
+                            out[-6000:], getattr(result, "network_enforced", None)))
+    return runs
+
+
+def verify_proposal(project_root: Path, proposal: ChangeProposal,
+                    policy: ProposalPolicy | None = None) -> ProposalReport:
+    """Escopo → cópia → sintaxe → testes. Não escreve nada no projeto original."""
+    policy = policy or ProposalPolicy()
+    root = Path(project_root).resolve()
+    report = ProposalReport(require_tests=policy.require_tests,
+                            proposal_digest=proposal_digest(proposal))
+    for ch in proposal.changes:
+        try:
+            target = resolve_in_root(root, ch.path)
+        except ScopeError:
+            continue
+        report.original_hashes[normalize_rel(ch.path)] = sha256_file(target)
+
+    report.warnings += list(getattr(proposal, "notes", []) or [])
+    report.scope_problems = check_scope(root, proposal, policy)
+    if report.scope_problems:
+        return report
+
+    for ch in proposal.changes:
+        err = check_syntax(normalize_rel(ch.path), ch.content)
+        if err:
+            report.syntax_problems.append(err)
+        elif Path(ch.path).suffix.lower() not in (".py", ".pyw", ".json", ".toml"):
+            report.warnings.append(f"{ch.path}: sintaxe não verificada para este tipo de arquivo")
+        old = root / normalize_rel(ch.path)
+        if old.is_file():
+            try:
+                before = old.stat().st_size
+            except OSError:
+                before = 0
+            after = len(ch.content.encode("utf-8"))
+            if before >= 500 and after < before * 0.4:
+                report.warnings.append(
+                    f"{ch.path}: o arquivo encolheria de {before} para {after} bytes — confira o diff")
+    if report.syntax_problems:
+        return report
+    report.valid = True
+
+    work = Path(tempfile.mkdtemp(prefix="fabrica-verify-"))
+    try:
+        copy = work / "projeto"
+        shutil.copytree(root, copy, ignore=COPY_IGNORE, symlinks=True)
+        for ch in proposal.changes:
+            target = copy / normalize_rel(ch.path)
+            if target.is_symlink():
+                target.unlink()
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(ch.content, encoding="utf-8")
+
+        commands, timeout, note = approved_test_commands(root, policy, copy)
+        if not commands:
+            report.tests, report.tests_note = TESTS_NOT_VERIFIED, note
+            return report
+        report.test_runs = run_tests(copy, commands, timeout)
+        statuses = [r.status for r in report.test_runs]
+        no_tests = all(r.returncode == 5 for r in report.test_runs)  # pytest: nada coletado
+        missing = any("No module named pytest" in r.output for r in report.test_runs)
+        if no_tests or missing:
+            report.tests = TESTS_NOT_VERIFIED
+            report.tests_note = ("pytest não está instalado" if missing
+                                 else "nenhum teste foi coletado")
+        elif all(s == "PASS" for s in statuses):
+            report.tests = TESTS_PASSED
+        else:
+            report.tests = TESTS_FAILED
+        if any(r.network_blocked is False for r in report.test_runs):
+            report.warnings.append("o sistema não bloqueou a rede para os testes (só o limite de tempo foi aplicado)")
+        return report
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
