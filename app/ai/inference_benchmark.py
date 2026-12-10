@@ -202,7 +202,7 @@ class InferenceBenchmark:
                     "model": model,
                     "messages": [{"role": "user", "content": prompt}],
                     "temperature": 0,
-                    "max_tokens": 64,
+                    "max_tokens": 128,
                     "stream": False,
                 },
                 timeout=self.timeout_s,
@@ -227,19 +227,25 @@ class InferenceBenchmark:
             except Exception:
                 completion_tokens = None
 
-            tps = None
-            if completion_tokens and total > 0:
-                tps = completion_tokens / total
+            # llama.cpp informa a velocidade real de geração em "timings".
+            timings = data.get("timings") or {}
+            tps = timings.get("predicted_per_second")
+            ttft = None
+            if timings.get("prompt_ms") is not None:
+                ttft = float(timings["prompt_ms"]) / 1000.0
+            eval_ns = int(timings["predicted_ms"] * 1e6) if timings.get("predicted_ms") else None
+            if tps is None and completion_tokens and total > 0:
+                tps = completion_tokens / total  # estimativa (inclui processamento do prompt)
 
             return InferenceBenchmarkResult(
                 provider="openai_compatible",
                 model=model,
                 prompt=prompt,
                 success=True,
-                ttft_s=None,
+                ttft_s=round(ttft, 3) if ttft is not None else None,
                 total_s=round(total, 3),
-                eval_count=completion_tokens,
-                eval_duration_ns=None,
+                eval_count=completion_tokens or timings.get("predicted_n"),
+                eval_duration_ns=eval_ns,
                 tokens_per_second=round(tps, 2) if tps is not None else None,
                 response_chars=len(text),
                 timestamp=time.strftime("%Y-%m-%dT%H:%M:%S"),

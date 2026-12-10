@@ -1,6 +1,6 @@
 
 from pathlib import Path
-import tempfile, json
+import tempfile
 from app.core.atomic_json import AtomicJSONStore
 
 def test_atomic_json_save_load():

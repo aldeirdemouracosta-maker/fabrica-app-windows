@@ -6,20 +6,19 @@ from pathlib import Path
 import json
 import os
 import platform
-import shutil
 import sys
 import time
 import zipfile
 
 
 SAFE_TEXT_FILES = {
-    "validation/environment.txt",
+    "packaging/windows/validation/environment.txt",
     "logs/run_state.json",
 }
 
 SAFE_JSON_GLOBS = [
-    "validation/reports/*/summary.json",
-    "validation/reports/*/results.json",
+    "packaging/windows/validation/reports/*/summary.json",
+    "packaging/windows/validation/reports/*/results.json",
     "config/inference_benchmarks.json",
 ]
 
@@ -54,13 +53,21 @@ class SupportBundleBuilder:
     - arquivos de configuração sensíveis.
     """
 
-    def __init__(self, app_root: Path, state_root: Path | None = None):
+    def __init__(self, app_root: Path, state_root: Path | None = None,
+                 config_dir: Path | None = None, logs_dir: Path | None = None):
         self.root = Path(app_root).resolve()
-        # logs/ e config/ ficam na pasta de dados do usuário (app.core.paths.data_root).
+        # Configurações e logs ficam fora do código (ver app/core/paths.py);
+        # no pacote continuam com os prefixos "config/" e "logs/".
         self.state_root = Path(state_root).resolve() if state_root else self.root
+        self.config_dir = Path(config_dir) if config_dir else self.state_root / "config"
+        self.logs_dir = Path(logs_dir) if logs_dir else self.state_root / "logs"
 
-    def _base(self, rel: str) -> Path:
-        return self.state_root if rel.split("/")[0] in ("logs", "config") else self.root
+    def _source(self, rel: str) -> tuple[Path, str]:
+        if rel.startswith("config/"):
+            return self.config_dir, rel[len("config/"):]
+        if rel.startswith("logs/"):
+            return self.logs_dir, rel[len("logs/"):]
+        return self.root, rel
 
     def system_summary(self):
         return {
@@ -85,27 +92,29 @@ class SupportBundleBuilder:
             added += 1
 
             for rel in sorted(SAFE_TEXT_FILES):
-                p = self._base(rel) / rel
+                base, sub = self._source(rel)
+                p = base / sub
                 if p.exists() and p.is_file():
                     z.write(p, rel)
                     added += 1
 
             for pattern in SAFE_JSON_GLOBS:
-                base = self._base(pattern)
-                for p in sorted(base.glob(pattern)):
+                base, sub = self._source(pattern)
+                prefix = pattern[: len(pattern) - len(sub)]
+                for p in sorted(base.glob(sub)):
                     if not p.is_file():
                         continue
                     if p.name in EXCLUDED_NAMES:
                         continue
                     try:
-                        rel = p.relative_to(base)
+                        rel = prefix + p.relative_to(base).as_posix()
                     except ValueError:
                         continue
-                    z.write(p, str(rel))
+                    z.write(p, rel)
                     added += 1
 
             # release metadata + app version are safe/useful
-            for rel in ("release/release.json", "app/core/app_info.py"):
+            for rel in ("packaging/windows/release/release.json", "app/core/app_info.py"):
                 p = self.root / rel
                 if p.exists() and p.is_file():
                     z.write(p, rel)

@@ -4,7 +4,6 @@ from pathlib import Path
 from PySide6.QtCore import QObject, Signal, Slot
 
 from app.gates.runner import GateRunner, save_report
-from app.sandbox.runner import SandboxRunner, SandboxPolicy
 
 class GateWorker(QObject):
     finished = Signal(object, str)
@@ -34,43 +33,11 @@ class GateWorker(QObject):
 
                 self.progress.emit(gate)
 
-                if gate == "security_check":
-                    result = runner.run_gate(self.project_root, gate)
-                else:
-                    command = runner._command_for(self.project_root, gate)
-                    if command is None:
-                        result = runner.run_gate(self.project_root, gate)
-                    else:
-                        self._active_sandbox = SandboxRunner(
-                            SandboxPolicy(
-                                timeout_s=self.timeout_s,
-                                copy_project=True,
-                                memory_limit_mb=768,
-                                use_windows_job_object=True,
-                            )
-                        )
-                        try:
-                            sb = self._active_sandbox.run(command, self.project_root)
-                            from app.gates.runner import GateResult
-                            status = {
-                                "PASS": "PASS",
-                                "FAIL": "FAIL",
-                                "TIMEOUT": "ERROR",
-                                "CANCELLED": "ERROR",
-                            }.get(sb.status, "ERROR")
-                            output = (sb.stdout + ("\n" if sb.stdout and sb.stderr else "") + sb.stderr).strip()
-                            output += (
-                                f"\n\n[Sandbox] nível={sb.isolation_level}; "
-                                f"rede_bloqueada={sb.network_enforced}; "
-                                f"memoria_limitada={sb.memory_limit_enforced}; "
-                                f"cancelado={sb.cancelled}"
-                            )
-                            result = GateResult(
-                                gate, status, command, sb.returncode,
-                                sb.duration_s, output[-30000:]
-                            )
-                        finally:
-                            self._active_sandbox = None
+                self._active_sandbox = runner.make_sandbox()
+                try:
+                    result = runner.run_gate(self.project_root, gate, sandbox=self._active_sandbox)
+                finally:
+                    self._active_sandbox = None
 
                 results.append(result)
 

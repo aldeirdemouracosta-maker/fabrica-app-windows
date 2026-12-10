@@ -1,20 +1,25 @@
-.venv/
+# Python
 __pycache__/
-.pytest_cache/
+*.py[cod]
 *.pyc
-logs/
-workspace/
-config/session.json
-config/onboarding.json
-config/ai_profiles.json
-config/task_routes.json
-config/task_policies.json
-config/api_budget.json
-config/global_ai_mode.json
-dist/
-build/
-config/*.bak
+.pytest_cache/
 pytest-cache-files-*/
+.venv/
 .venv-cli/
+venv/
 .env
 .env.*
+
+# Build
+build/
+dist/
+
+# Estado gerado em tempo de execução (não versionar)
+logs/
+workspace/
+config/
+config/*.bak
+packaging/windows/validation/reports/
+packaging/windows/validation/environment.txt
+packaging/windows/installer/output/
+Fabrica-App-Support.zip

@@ -5,7 +5,7 @@ from dataclasses import dataclass, asdict
 from pathlib import Path
 import json
 import os
-import subprocess
+import shutil
 import sys
 import time
 
@@ -76,7 +76,18 @@ class GateRunner:
             results.append(self.run_gate(root, gate))
         return results
 
-    def run_gate(self, root: Path, gate: str) -> GateResult:
+    def make_sandbox(self) -> SandboxRunner:
+        """Sandbox padrão dos gates: cópia temporária, timeout e sem rede (se possível)."""
+        return SandboxRunner(SandboxPolicy(
+            timeout_s=self.timeout_s,
+            copy_project=True,
+            preserve_temp=False,
+            memory_limit_mb=768,
+            network_policy="block",
+        ))
+
+    def run_gate(self, root: Path, gate: str, sandbox: SandboxRunner | None = None) -> GateResult:
+        """Executa um gate. ``sandbox`` permite que quem chama possa cancelá-lo."""
         root = Path(root).resolve()
 
         if gate == "security_check":
@@ -86,13 +97,47 @@ class GateRunner:
         if command is None:
             return GateResult(gate, "SKIP", [], None, 0.0, "Ferramenta ou configuração não disponível.")
 
-        return self._run_process(root, gate, command)
+        if not self._executable_exists(root, command[0]):
+            return GateResult(gate, "SKIP", command, None, 0.0,
+                              f"Ferramenta não encontrada: {command[0]}")
+
+        result = self._run_process(root, gate, command, sandbox or self.make_sandbox())
+        if gate == "pytest" and result.status == "FAIL" and "No module named pytest" in result.output:
+            result.status = "SKIP"
+            result.output = ("pytest não está instalado no Python do projeto "
+                             f"({command[0]}).\n\n" + result.output)
+        return result
+
+    @staticmethod
+    def _executable_exists(root: Path, exe: str) -> bool:
+        if exe.startswith("./"):
+            return (Path(root) / exe[2:]).exists()
+        if os.path.isabs(exe):
+            return Path(exe).exists()
+        return shutil.which(exe) is not None
+
+    @staticmethod
+    def python_for(root: Path) -> str | None:
+        """Python do próprio projeto (venv), senão o do app, senão o do sistema."""
+        root = Path(root)
+        for rel in (".venv/bin/python", "venv/bin/python",
+                    ".venv/Scripts/python.exe", "venv/Scripts/python.exe"):
+            if (root / rel).exists():
+                return str((root / rel).absolute())
+        if not getattr(sys, "frozen", False):
+            # Executando a partir do código-fonte: sys.executable é um Python.
+            return sys.executable
+        # Executável empacotado: sys.executable é o próprio app, não um Python.
+        return shutil.which("python3") or shutil.which("python")
 
     def _command_for(self, root: Path, gate: str) -> list[str] | None:
-        if gate == "python_compile":
-            return [sys.executable, "-m", "compileall", "-q", "."]
-        if gate == "pytest":
-            return [sys.executable, "-m", "pytest", "-q"]
+        if gate in ("python_compile", "pytest"):
+            python = self.python_for(root)
+            if python is None:
+                return None
+            if gate == "python_compile":
+                return [python, "-m", "compileall", "-q", "."]
+            return [python, "-m", "pytest", "-q"]
         if gate == "node_syntax":
             package = root / "package.json"
             if not package.exists():
@@ -107,8 +152,10 @@ class GateRunner:
         if gate == "cmake_configure":
             return ["cmake", "-S", ".", "-B", ".fabrica/build-check"]
         if gate == "java_build":
-            if (root / "gradlew.bat").exists():
+            if os.name == "nt" and (root / "gradlew.bat").exists():
                 return [str(root / "gradlew.bat"), "build", "--no-daemon"]
+            if os.name != "nt" and (root / "gradlew").exists():
+                return ["./gradlew", "build", "--no-daemon"]
             if (root / "pom.xml").exists():
                 return ["mvn", "-q", "-DskipTests=false", "test"]
             return None
@@ -118,14 +165,7 @@ class GateRunner:
             return ["dotnet", "build", "--nologo"]
         return None
 
-    def _run_process(self, root: Path, name: str, command: list[str]) -> GateResult:
-        policy = SandboxPolicy(
-            timeout_s=self.timeout_s,
-            copy_project=True,
-            preserve_temp=False,
-            network_policy="not_enforced",
-        )
-        runner = SandboxRunner(policy)
+    def _run_process(self, root: Path, name: str, command: list[str], runner: SandboxRunner) -> GateResult:
         started = time.perf_counter()
 
         try:
@@ -216,3 +256,16 @@ def save_report(project_root: Path, results: list[GateResult]) -> Path:
     }
     out.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
     return out
+
+
+def conclusion_score(results: list[GateResult]) -> int | None:
+    """Percentual (0–100) de gates executados que passaram.
+
+    SKIP não conta (ferramenta ausente não é aprovação nem reprovação).
+    Retorna None quando nenhum gate foi efetivamente executado.
+    """
+    executed = [r for r in results if r.status != "SKIP"]
+    if not executed:
+        return None
+    passed = sum(1 for r in executed if r.status == "PASS")
+    return round(100 * passed / len(executed))

@@ -122,8 +122,8 @@ Primeiro valide o código Python. Em ambiente dedicado no SO de destino:
 
 ```sh
 python -m pip install -r requirements-cli.txt -r requirements-build.txt
-python build_scripts/build_nuitka.py --dry-run
-python build_scripts/build_nuitka.py
+python packaging/windows/build_scripts/build_nuitka.py --dry-run
+python packaging/windows/build_scripts/build_nuitka.py
 ```
 
 Gera uma distribuição standalone de terminal em `dist/terminal`. Exige compilador

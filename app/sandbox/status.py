@@ -4,6 +4,8 @@ from dataclasses import dataclass, asdict
 import os
 import platform
 
+from app.sandbox.network import network_isolation_prefix
+
 @dataclass
 class SandboxCapabilities:
     platform: str
@@ -29,7 +31,7 @@ def detect_capabilities() -> SandboxCapabilities:
         temp_project_copy=True,
         timeout_control=True,
         shell_disabled=True,
-        network_block=False,
+        network_block=network_isolation_prefix() is not None,
         appcontainer=False,
         windows_sandbox=False,
         windows_job_object=is_windows,

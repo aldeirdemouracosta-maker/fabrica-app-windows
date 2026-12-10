@@ -4,7 +4,8 @@ from pathlib import Path
 import difflib
 import json
 import shutil
-import time
+
+from app.history.checkpoints import unique_id
 
 class TransactionError(RuntimeError):
     pass
@@ -47,7 +48,7 @@ class ChangeTransaction:
         return "\n".join(p for p in parts if p.strip())
 
     def apply(self, changes, summary: str = "") -> str:
-        tx_id = time.strftime("%Y%m%d-%H%M%S")
+        tx_id = unique_id(self.tx_root)
         tx_dir = self.tx_root / tx_id
         backup_dir = tx_dir / "backup"
         backup_dir.mkdir(parents=True, exist_ok=True)

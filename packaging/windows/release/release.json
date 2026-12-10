@@ -1,0 +1,20 @@
+{
+  "name": "FÁBRICA - APP",
+  "version": "3.0.0",
+  "channel": "Agente Local",
+  "target_os": "Windows 10/11 x64",
+  "ui": "PySide6 / Qt",
+  "ai_modes": [
+    "100% Offline",
+    "Hybrid",
+    "Cloud"
+  ],
+  "local_backends": [
+    "Ollama",
+    "LM Studio",
+    "llama.cpp"
+  ],
+  "release_date": "2026-10-07",
+  "windows_validation_status": "requires real Windows execution",
+  "purpose": "Agente de programação com IA local (pacote Windows)"
+}

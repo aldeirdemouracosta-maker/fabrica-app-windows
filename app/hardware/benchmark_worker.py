@@ -14,10 +14,12 @@ class BenchmarkWorker(QObject):
     failed = Signal(str)
     cancelled = Signal()
 
-    def __init__(self, profile, models, timeout_s=120):
+    def __init__(self, profile, models, timeout_s=120, headers=None):
+        """``models``: nomes de modelo (str); cada um é medido uma vez."""
         super().__init__()
         self.profile = profile
         self.models = list(models)
+        self.headers = headers or {}
         self.timeout_s = timeout_s
         self.cancel_event = threading.Event()
 
@@ -30,10 +32,11 @@ class BenchmarkWorker(QObject):
                     self.cancelled.emit()
                     return
 
-                self.progress.emit(i - 1, total, model.name)
+                self.progress.emit(i - 1, total, model)
                 result = InferenceBenchmark(self.timeout_s).run(
                     self.profile,
-                    model.name,
+                    model,
+                    headers=self.headers,
                     cancel_event=self.cancel_event,
                 )
                 self.result_ready.emit(result)
@@ -42,7 +45,7 @@ class BenchmarkWorker(QObject):
                     self.cancelled.emit()
                     return
 
-                self.progress.emit(i, total, model.name)
+                self.progress.emit(i, total, model)
 
             self.finished.emit()
         except Exception as e:

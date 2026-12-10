@@ -15,11 +15,20 @@ class BackendRecommendation:
 def recommend_backend(report) -> BackendRecommendation:
     runtimes = {r["name"]: r for r in report.runtimes}
 
+    if runtimes.get("llama.cpp server", {}).get("found"):
+        return BackendRecommendation(
+            provider="openai_compatible",
+            endpoint="http://127.0.0.1:8080/v1",
+            reason="llama.cpp (llama-server) foi detectado. É o backend padrão do Fábrica: "
+                   "suporta Vulkan, offload CPU+GPU e saída estruturada.",
+            confidence="alta",
+        )
+
     if runtimes.get("Ollama", {}).get("found"):
         return BackendRecommendation(
             provider="ollama",
             endpoint="http://127.0.0.1:11434",
-            reason="Ollama foi detectado e já possui integração nativa no Fábrica App.",
+            reason="Ollama foi detectado e possui integração nativa no Fábrica App.",
             confidence="alta",
         )
 
@@ -31,17 +40,10 @@ def recommend_backend(report) -> BackendRecommendation:
             confidence="média",
         )
 
-    if runtimes.get("llama.cpp server", {}).get("found"):
-        return BackendRecommendation(
-            provider="openai_compatible",
-            endpoint="http://127.0.0.1:8080/v1",
-            reason="llama.cpp server foi detectado e pode fornecer endpoint local OpenAI-compatible.",
-            confidence="média",
-        )
-
     return BackendRecommendation(
-        provider="ollama",
-        endpoint="http://127.0.0.1:11434",
-        reason="Nenhum backend local conhecido foi detectado. Ollama é a opção local inicial mais simples para configurar.",
+        provider="openai_compatible",
+        endpoint="http://127.0.0.1:8080/v1",
+        reason="Nenhum backend local foi detectado. Recomendado: instalar o llama.cpp "
+               "(build Vulkan) e iniciar `llama-server -m modelo.gguf --port 8080`.",
         confidence="baixa",
     )

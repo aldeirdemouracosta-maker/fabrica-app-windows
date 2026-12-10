@@ -74,7 +74,6 @@ class WindowsValidator:
         required = [
             self.app_root / "run.py",
             self.app_root / "app",
-            self.app_root / "config",
             self.app_root / "requirements.txt",
         ]
         missing = [str(x) for x in required if not x.exists()]
@@ -85,8 +84,9 @@ class WindowsValidator:
         )
 
     def _check_runtime_files(self):
-        spec = self.app_root / "Fabrica-App.spec"
-        iss = self.app_root / "installer" / "Fabrica-App.iss"
+        pack = self.app_root / "packaging" / "windows"
+        spec = pack / "Fabrica-App.spec"
+        iss = pack / "installer" / "Fabrica-App.iss"
         missing = [str(x) for x in (spec, iss) if not x.exists()]
         return WindowsCheck(
             "Arquivos de build",

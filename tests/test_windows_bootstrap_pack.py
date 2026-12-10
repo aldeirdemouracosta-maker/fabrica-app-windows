@@ -2,7 +2,7 @@
 from pathlib import Path
 
 def test_bootstrap_files_exist():
-    root = Path(__file__).resolve().parents[1]
+    root = Path(__file__).resolve().parents[1] / "packaging" / "windows"
     for rel in [
         "bootstrap/SETUP_FABRICA_APP.ps1",
         "bootstrap/COLLECT_ENVIRONMENT.ps1",
@@ -15,7 +15,7 @@ def test_bootstrap_files_exist():
         assert (root / rel).exists()
 
 def test_bootstrap_contains_required_steps():
-    root = Path(__file__).resolve().parents[1]
+    root = Path(__file__).resolve().parents[1] / "packaging" / "windows"
     text = (root / "bootstrap/SETUP_FABRICA_APP.ps1").read_text(encoding="utf-8")
     for term in [
         "python -m venv",

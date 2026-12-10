@@ -2,14 +2,16 @@
 from __future__ import annotations
 from dataclasses import dataclass, asdict
 from pathlib import Path
-import json
 from app.core.atomic_json import AtomicJSONStore
 import uuid
 
-# Modelo "auto": pergunta ao servidor (GET /models) qual modelo está carregado.
+# Modelo "auto": usa o modelo que o servidor informar em /v1/models.
 AUTO_MODEL = "auto"
 AUTO_MODELS = {"", "auto", "local-model"}
 
+
+def is_auto_model(model: str | None) -> bool:
+    return (model or "").strip().lower() in {"", "auto", "local-model"}
 
 @dataclass
 class AIProfile:
@@ -57,28 +59,28 @@ class ProfileManager:
         if data.get("profiles"):
             return
 
-        # llama.cpp primeiro e ativo: é o servidor recomendado (Vulkan roda em GPUs AMD
-        # antigas como a RX 580). "auto" usa o modelo que o servidor tiver carregado.
+        # Servidores locais compatíveis com a API OpenAI (portas padrão de cada projeto).
+        # O primeiro (llama.cpp) é o perfil ativo inicial.
+        local = [
+            ("llama.cpp (llama-server)", "http://127.0.0.1:8080/v1"),
+            ("KoboldCpp", "http://127.0.0.1:5001/v1"),
+            ("Jan", "http://127.0.0.1:1337/v1"),
+            ("llamafile", "http://127.0.0.1:8080/v1"),
+            ("LocalAI", "http://127.0.0.1:8080/v1"),
+            ("MLC LLM", "http://127.0.0.1:8000/v1"),
+            ("mistral.rs", "http://127.0.0.1:1234/v1"),
+            ("LM Studio", "http://127.0.0.1:1234/v1"),
+        ]
         defaults = [
+            AIProfile.create(name, "openai_compatible", url, AUTO_MODEL, False)
+            for name, url in local
+        ]
+        defaults += [
             AIProfile.create(
-                "llama.cpp Local",
-                "openai_compatible",
-                "http://127.0.0.1:8080/v1",
-                AUTO_MODEL,
-                False
-            ),
-            AIProfile.create(
-                "Ollama Local",
+                "Ollama",
                 "ollama",
                 "http://127.0.0.1:11434",
                 "qwen2.5-coder:7b",
-                False
-            ),
-            AIProfile.create(
-                "LM Studio Local",
-                "openai_compatible",
-                "http://127.0.0.1:1234/v1",
-                AUTO_MODEL,
                 False
             ),
             AIProfile.create(

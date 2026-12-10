@@ -2,18 +2,14 @@ import threading
 import time
 
 import pytest
-import os
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-from PySide6.QtCore import QEventLoop, QTimer
-from PySide6.QtWidgets import QApplication
+from PySide6.QtCore import QCoreApplication, QEventLoop, QTimer
 
 from app.core.background import BackgroundTask, MainThreadConfirmer
 
 
 @pytest.fixture(scope="module")
 def qapp():
-    # QApplication (e não QCoreApplication): os testes de janela rodam no mesmo processo.
-    return QApplication.instance() or QApplication([])
+    return QCoreApplication.instance() or QCoreApplication([])
 
 
 def _wait(qapp, predicate, timeout_s=5.0):
