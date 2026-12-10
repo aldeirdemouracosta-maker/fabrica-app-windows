@@ -1,4 +1,3 @@
-
 from __future__ import annotations
 from dataclasses import dataclass
 import json
@@ -18,6 +17,12 @@ class ChangeProposal:
 class ProposalError(RuntimeError):
     pass
 
+TRUNCATED_HINT = (
+    "A resposta da IA veio cortada antes do fim (limite de tokens da resposta). "
+    "Peça uma alteração menor (um arquivo por vez) ou aumente o 'máximo de tokens' "
+    "da tarefa em Políticas IA."
+)
+
 
 def extract_json_object(text: str) -> dict:
     """Extrai um objeto JSON da resposta do modelo (tolera <think>, cercas e texto em volta)."""
@@ -36,7 +41,56 @@ def extract_json_object(text: str) -> dict:
     try:
         data = json.loads(raw)
     except json.JSONDecodeError as e:
-        raise ProposalError(f"A IA não retornou JSON válido: {e}") from e
+        data = _first_json_object(raw)
+        if data is None:
+            if _looks_truncated(raw):
+                raise ProposalError(TRUNCATED_HINT) from e
+            raise ProposalError(f"A IA não retornou JSON válido: {e}") from e
     if not isinstance(data, dict):
         raise ProposalError("A resposta precisa ser um objeto JSON.")
     return data
+
+
+def parse_proposal(text: str) -> ChangeProposal:
+    data = extract_json_object(text)
+
+    summary = str(data.get("summary", "")).strip()
+    items = data.get("changes", [])
+    if not isinstance(items, list):
+        raise ProposalError("'changes' precisa ser uma lista.")
+
+    changes = []
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        path = str(item.get("path", "")).strip().replace("\\", "/")
+        content = item.get("content", "")
+        reason = str(item.get("reason", "")).strip()
+        if not path or not isinstance(content, str):
+            continue
+        changes.append(FileChange(path=path, content=content, reason=reason))
+
+    if not changes:
+        raise ProposalError("A proposta não contém alterações de arquivos.")
+
+    return ChangeProposal(summary=summary, changes=changes)
+
+
+def _first_json_object(text: str):
+    """Modelos locais às vezes escrevem uma frase antes/depois do JSON."""
+    decoder = json.JSONDecoder()
+    start = text.find("{")
+    while start != -1:
+        try:
+            data, _ = decoder.raw_decode(text, start)
+            if isinstance(data, dict):
+                return data
+        except json.JSONDecodeError:
+            pass
+        start = text.find("{", start + 1)
+    return None
+
+
+def _looks_truncated(text: str) -> bool:
+    body = text.strip().removesuffix("```").rstrip()
+    return body.startswith(("{", "```")) and not body.endswith("}")

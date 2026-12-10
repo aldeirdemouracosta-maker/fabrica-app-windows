@@ -33,4 +33,4 @@ Instalação para o usuário (Ubuntu): `packaging/linux/install.sh` (comando `fa
 - Estado de execução (configs geradas, logs, workspace) nunca é versionado.
 - Plano e progresso: `docs/ROADMAP.md`. Histórico antigo: `docs/archive/`.
 - Alvo principal: Linux. Código específico de Windows fica em `packaging/windows/`.
-- Configurações/logs do usuário: `~/.config/fabrica` e `~/.local/share/fabrica` (`app/core/paths.py`).
+- Configurações/logs do usuário: `~/.local/share/fabrica-app/{config,logs}` (`app/core/paths.py`).

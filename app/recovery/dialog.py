@@ -45,6 +45,7 @@ class RecoveryDialog(QDialog):
     def restore_selected(self):
         item = self.tree.currentItem()
         if not item:
+            QMessageBox.information(self, "Recovery", "Selecione um arquivo de configuração para restaurar.")
             return
         path = Path(item.data(0, Qt.UserRole))
         try:

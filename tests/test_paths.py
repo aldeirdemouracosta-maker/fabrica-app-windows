@@ -3,22 +3,23 @@ from app.core.paths import default_paths, migrate_legacy_config, AppPaths
 
 
 def test_xdg_paths(tmp_path):
-    env = {"HOME": str(tmp_path), "XDG_CONFIG_HOME": str(tmp_path / "c"), "XDG_DATA_HOME": str(tmp_path / "d")}
+    env = {"HOME": str(tmp_path), "XDG_DATA_HOME": str(tmp_path / "d")}
     p = default_paths(env)
-    assert p.config_dir == tmp_path / "c" / "fabrica"
-    assert p.data_dir == tmp_path / "d" / "fabrica"
-    assert p.logs_dir == tmp_path / "d" / "fabrica" / "logs"
+    assert p.config_dir == tmp_path / "d" / "fabrica-app" / "config"
+    assert p.data_dir == tmp_path / "d" / "fabrica-app"
+    assert p.logs_dir == tmp_path / "d" / "fabrica-app" / "logs"
 
 
 def test_xdg_defaults_under_home(tmp_path):
     p = default_paths({"HOME": str(tmp_path)})
-    assert p.config_dir == tmp_path / ".config" / "fabrica"
-    assert p.workspace_dir == tmp_path / ".local" / "share" / "fabrica" / "workspace"
+    assert p.config_dir == tmp_path / ".local" / "share" / "fabrica-app" / "config"
+    assert p.workspace_dir == tmp_path / ".local" / "share" / "fabrica-app" / "workspace"
 
 
 def test_portable_mode(tmp_path):
     p = default_paths({"HOME": "/nada", "FABRICA_HOME": str(tmp_path)})
-    assert p.config_dir == tmp_path / "config"
+    assert p.config_dir == tmp_path.resolve() / "config"
+    assert p.logs_dir == tmp_path.resolve() / "logs"
 
 
 def test_migration_copies_once_without_overwriting_or_deleting(tmp_path):

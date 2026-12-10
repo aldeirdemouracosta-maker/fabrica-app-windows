@@ -31,7 +31,8 @@ from app.privacy.external_coordinator import ExternalCallCoordinator
 from app.recovery.config_health import ConfigHealthChecker
 from app.recovery.crash_marker import CrashMarker
 from app.core.background import MainThreadConfirmer
-from app.core.paths import AppPaths, default_paths, migrate_legacy_config
+from app.core.paths import AppPaths, default_paths, migrate_legacy_config, migrate_legacy_state
+from app.agent.options import agent_options
 
 from app.ui.ai_actions import AIActionsMixin
 from app.ui.agent_actions import AgentActionsMixin
@@ -63,7 +64,9 @@ class MainWindow(AIActionsMixin, AgentActionsMixin, ProjectActionsMixin, GateAct
         app_root = Path(__file__).resolve().parents[2]
         self.app_root = app_root
         self.paths = (paths or default_paths()).ensure()
+        self.home = self.paths.data_dir
         migrated = migrate_legacy_config(app_root / 'config', self.paths)
+        migrated += migrate_legacy_state(app_root, self.home)
         cfg = self.paths.config
         logs = self.paths.logs_dir
         self.session_store = SessionStore(cfg('session.json'))
@@ -105,7 +108,7 @@ class MainWindow(AIActionsMixin, AgentActionsMixin, ProjectActionsMixin, GateAct
         self.ai_task = None
         self._health_task = None
         self.ai_action_widgets = []
-        self.agent = EngineeringAgent(self.ai, self.external_ai)
+        self.agent = EngineeringAgent(self.ai, self.external_ai, **agent_options())
         self.current_project = None
         self.workspace = WorkspaceManager(self.paths.workspace_dir)
         self.pending_proposal = None

@@ -6,6 +6,7 @@ from pathlib import Path
 import os
 import shutil
 import zipfile
+from app.core.project_files import iter_project_files, ignored_directory
 
 from app.history.checkpoints import CheckpointStore
 
@@ -73,13 +74,11 @@ class WorkspaceManager:
 
     def iter_files(self, root: Path, max_files: int = 5000):
         count = 0
-        for base, dirs, files in os.walk(root):
-            dirs[:] = [d for d in dirs if d not in self.SKIP_DIRS]
-            for name in files:
-                yield Path(base) / name
-                count += 1
-                if count >= max_files:
-                    return
+        for path in iter_project_files(root):
+            yield path
+            count += 1
+            if count >= max_files:
+                return
 
     def create_checkpoint(self, root: Path, reason: str = "manual") -> Path:
         """Checkpoint restaurável (cópia dos arquivos); ver app/history/checkpoints.py."""
@@ -96,7 +95,7 @@ class WorkspaceManager:
                 return
             try:
                 children = sorted(
-                    [p for p in folder.iterdir() if p.name not in self.SKIP_DIRS],
+                    [p for p in folder.iterdir() if not ignored_directory(p.name)],
                     key=lambda p: (not p.is_dir(), p.name.lower())
                 )
             except OSError:

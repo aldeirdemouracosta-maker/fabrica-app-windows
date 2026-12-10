@@ -53,12 +53,14 @@ class SupportBundleBuilder:
     - arquivos de configuração sensíveis.
     """
 
-    def __init__(self, app_root: Path, config_dir: Path | None = None, logs_dir: Path | None = None):
+    def __init__(self, app_root: Path, state_root: Path | None = None,
+                 config_dir: Path | None = None, logs_dir: Path | None = None):
         self.root = Path(app_root).resolve()
         # Configurações e logs ficam fora do código (ver app/core/paths.py);
         # no pacote continuam com os prefixos "config/" e "logs/".
-        self.config_dir = Path(config_dir) if config_dir else self.root / "config"
-        self.logs_dir = Path(logs_dir) if logs_dir else self.root / "logs"
+        self.state_root = Path(state_root).resolve() if state_root else self.root
+        self.config_dir = Path(config_dir) if config_dir else self.state_root / "config"
+        self.logs_dir = Path(logs_dir) if logs_dir else self.state_root / "logs"
 
     def _source(self, rel: str) -> tuple[Path, str]:
         if rel.startswith("config/"):

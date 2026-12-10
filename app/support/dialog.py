@@ -11,10 +11,11 @@ from app.support.bundle import SupportBundleBuilder
 
 
 class SupportDialog(QDialog):
-    def __init__(self, app_root, paths=None, parent=None):
+    def __init__(self, app_root, paths=None, parent=None, state_root=None):
         super().__init__(parent)
         self.app_root = Path(app_root)
         self.paths = paths
+        self.state_root = Path(state_root) if state_root else self.app_root
         self.setWindowTitle("Suporte / Diagnóstico")
         self.resize(700, 500)
 
@@ -59,6 +60,7 @@ class SupportDialog(QDialog):
 
         builder = SupportBundleBuilder(
             self.app_root,
+            state_root=self.state_root,
             config_dir=self.paths.config_dir if self.paths else None,
             logs_dir=self.paths.logs_dir if self.paths else None,
         )

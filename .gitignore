@@ -1,9 +1,14 @@
 # Python
 __pycache__/
 *.py[cod]
+*.pyc
 .pytest_cache/
+pytest-cache-files-*/
 .venv/
+.venv-cli/
 venv/
+.env
+.env.*
 
 # Build
 build/
@@ -13,6 +18,7 @@ dist/
 logs/
 workspace/
 config/
+config/*.bak
 packaging/windows/validation/reports/
 packaging/windows/validation/environment.txt
 packaging/windows/installer/output/

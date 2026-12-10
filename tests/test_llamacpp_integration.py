@@ -171,7 +171,7 @@ def test_ollama_receives_num_ctx_and_format(tmp_path, monkeypatch):
     pm.set_active(profile.id)
     router = AIRouter(pm, None, TaskPolicyManager(tmp_path / "pol.json"))
     router.chat("x", task="fix", schema={"type": "object"})
-    assert sent["options"]["num_ctx"] == 8192
+    assert sent["options"]["num_ctx"] == 16384  # "fix" usa janela maior (política da main)
     assert sent["options"]["num_predict"] == 4096
     assert sent["format"] == {"type": "object"}
 

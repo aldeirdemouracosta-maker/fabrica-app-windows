@@ -7,6 +7,7 @@ import uuid
 
 # Modelo "auto": usa o modelo que o servidor informar em /v1/models.
 AUTO_MODEL = "auto"
+AUTO_MODELS = {"", "auto", "local-model"}
 
 
 def is_auto_model(model: str | None) -> bool:
@@ -20,7 +21,7 @@ class AIProfile:
     base_url: str
     model: str
     requires_key: bool = False
-    timeout_s: int = 180
+    timeout_s: int = 600   # modelo local a ~10-20 tokens/s leva minutos numa resposta longa
     temperature: float = 0.2
     input_cost_per_million: float = 0.0
     output_cost_per_million: float = 0.0

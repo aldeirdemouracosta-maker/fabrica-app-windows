@@ -173,10 +173,10 @@ edição tolerante, commit), SWE-agent (checagem após editar, leitura por trech
 
 | O quê | Onde |
 |---|---|
-| Configurações | `~/.config/fabrica/` |
-| Logs, projetos importados, pacotes de suporte | `~/.local/share/fabrica/` |
+| Configurações | `~/.local/share/fabrica-app/config/` (Windows: `%LOCALAPPDATA%\FabricaApp\config`) |
+| Logs, projetos importados, pacotes de suporte | `~/.local/share/fabrica-app/` (Windows: `%LOCALAPPDATA%\FabricaApp`) |
 | Checkpoints, transações e relatórios de um projeto | `<projeto>/.fabrica/` |
-| Modo portátil | `FABRICA_HOME=/pasta fabrica` guarda tudo em `/pasta` |
+| Modo portátil | `FABRICA_HOME=/pasta fabrica` guarda tudo em `/pasta` (`config/`, `logs/`, ...) |
 
 ---
 
@@ -215,3 +215,37 @@ docs/          ROADMAP.md e archive/ (histórico das versões anteriores)
 ```
 
 Regras para quem contribui (pessoas ou agentes de IA): [`AGENTS.md`](AGENTS.md).
+
+## Versão de terminal e IA híbrida
+
+Além do desktop, `python run_cli.py --project CAMINHO` inicia a versão de terminal
+Windows/Linux sem Qt. Usa o mesmo núcleo, permite revisar/aplicar/desfazer propostas,
+modo local com Ollama/LM Studio/llama.cpp, APIs compatíveis e Claude, e sessões dos
+CLIs Codex/Claude/Gemini/Aider/Aether instalados separadamente.
+
+Consulte [o guia de instalação, autenticação e Nuitka](docs/GUIA-TERMINAL.md).
+
+## Correções de outubro de 2026 (janela Windows + terminal Linux)
+
+- **A janela não trava mais enquanto a IA responde**: chat, Analisar, Corrigir erros,
+  Gerar interface e Explicar código rodam em segundo plano, com indicação no chat e
+  botão **Cancelar IA**.
+- **Janela e terminal usam a mesma configuração**: perfis, políticas e logs ficam em
+  `%LOCALAPPDATA%\FabricaApp` (Windows) ou `~/.local/share/fabrica-app` (Linux), ou em
+  `FABRICA_HOME`. Configurações antigas da pasta do programa são copiadas na primeira
+  execução.
+- **llama.cpp é o perfil padrão** em instalações novas (`http://127.0.0.1:8080/v1`), com
+  modelo `auto` (usa o modelo carregado no servidor). Ollama recebe o tamanho de contexto
+  da política da tarefa.
+- **Correções da IA mais confiáveis**: até 4096 tokens de resposta para código, aviso claro
+  quando a resposta vem cortada, e "Corrigir erros" envia a saída dos testes que falharam.
+- **Erros de conexão explicados** na janela e no terminal ("o servidor de IA não respondeu
+  em 127.0.0.1:8080…").
+
+## Fábrica Go (versão em Go/Wails)
+
+A pasta [`fabrica-go/`](fabrica-go/README.md) tem a versão em **Go + Wails** (janela nativa e
+modo navegador `fabrica-web`, Windows e Linux), com IA local primeiro (llama.cpp), robôs de tela
+(Playwright, desktop e **robô visual** Midscene.js), agentes externos e **auditoria de segurança
+com o Strix**. É independente do app Python acima; o CI dela é `.github/workflows/fabrica-go.yml`
+e só roda quando `fabrica-go/` muda.

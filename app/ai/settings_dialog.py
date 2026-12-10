@@ -44,6 +44,7 @@ class AISettingsDialog(QDialog):
         self.provider = QComboBox()
         self.provider.addItem("Ollama local", "ollama")
         self.provider.addItem("API compatível com OpenAI", "openai_compatible")
+        self.provider.addItem("Anthropic / Claude", "anthropic")
 
         self.base_url = QLineEdit()
         self.model = QLineEdit()
@@ -103,7 +104,7 @@ class AISettingsDialog(QDialog):
 
         self.reload()
 
-    def reload(self):
+    def reload(self, selected_id=None):
         active = self.pm.get_active().id
         self.list.clear()
         self.profiles = self.pm.list_profiles()
@@ -111,7 +112,7 @@ class AISettingsDialog(QDialog):
         for i, p in enumerate(self.profiles):
             suffix = "  [ATIVO]" if p.id == active else ""
             self.list.addItem(p.name + suffix)
-            if p.id == active:
+            if p.id == (selected_id or active):
                 active_row = i
         if self.profiles:
             self.list.setCurrentRow(active_row)
@@ -141,13 +142,12 @@ class AISettingsDialog(QDialog):
         p = AIProfile.create(
             "Novo perfil",
             "openai_compatible",
-            "http://127.0.0.1:1234/v1",
-            "local-model",
+            "http://127.0.0.1:8080/v1",
+            "auto",
             False
         )
         self.pm.upsert(p)
-        self.reload()
-        self.list.setCurrentRow(len(self.profiles)-1)
+        self.reload(p.id)
 
     def save_profile(self):
         p = self.current_profile()
@@ -170,7 +170,7 @@ class AISettingsDialog(QDialog):
                 QMessageBox.warning(self, "Chave", str(e))
                 return
 
-        self.reload()
+        self.reload(p.id)
         QMessageBox.information(self, "IA / APIs", "Perfil salvo.")
 
     def set_active(self):
@@ -234,8 +234,7 @@ class AISettingsDialog(QDialog):
         if not p:
             return
         self.save_profile()
-        self.pm.set_active(p.id)
-        ok = self.router.health()
+        ok = self.router._health_profile(p)
         QMessageBox.information(
             self,
             "Teste de conexão",

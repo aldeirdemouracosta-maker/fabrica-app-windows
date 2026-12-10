@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import time
 import requests
+from urllib.parse import urlsplit
 
 from app.ai.secrets import SecretStore, SecretStoreError
 from app.ai.model_discovery import ModelDiscovery
@@ -12,7 +13,8 @@ from app.audit.ai_audit import AIAuditRecord
 from app.privacy.redaction import redact_secrets
 from app.privacy.external_guard import decide_external_call
 from app.privacy.confirmation import ExternalConfirmationRequired
-from app.ai.profiles import is_auto_model
+from app.ai.profiles import AUTO_MODELS, is_auto_model
+from app.ai.endpoints import is_external
 
 
 class GenerationCancelled(RuntimeError):
@@ -70,20 +72,25 @@ class AIRouter:
         return self._health_profile(p)
 
     def _health_profile(self, p) -> bool:
+        if self.global_mode_manager and self.global_mode_manager.load().mode == "offline" and is_external(p):
+            return False
         try:
             if p.provider == "ollama":
-                return requests.get(f"{p.base_url}/api/tags", timeout=2).ok
+                return requests.get(f"{p.base_url}/api/tags", timeout=2, allow_redirects=False).ok
             return requests.get(
                 f"{p.base_url}/models",
                 headers=self._headers_for(p),
                 timeout=4,
+                allow_redirects=False,
             ).ok
         except Exception:
             return False
 
     def discover_models(self, profile=None):
         p = profile or self.active_profile()
-        headers = self._headers_for(p) if p.provider == "openai_compatible" else {}
+        if self.global_mode_manager and self.global_mode_manager.load().mode == "offline" and is_external(p):
+            raise RuntimeError("Modo offline: descoberta remota bloqueada.")
+        headers = self._headers_for(p) if p.provider != "ollama" else {}
         return self.discovery.discover(p, headers=headers)
 
     def chat(self, prompt: str, task: str = "chat", schema: dict | None = None, on_token=None) -> str:
@@ -134,7 +141,7 @@ class AIRouter:
             if root:
                 project_policy = self.project_privacy_store.load(root)
 
-        if p.requires_key and global_mode is not None:
+        if is_external(p) and global_mode is not None:
             decision = decide_external_call(global_mode, policy, project_policy)
             if not decision.allowed:
                 raise RuntimeError(decision.reason)
@@ -146,7 +153,7 @@ class AIRouter:
 
     def _chat_target(self, p, model, prompt, task, policy, used_fallback, confirmed_external=False,
                      schema=None, on_token=None):
-        external = bool(p.requires_key)
+        external = is_external(p)
 
         global_mode = self.global_mode_manager.load() if self.global_mode_manager else None
         project_policy = None
@@ -214,8 +221,24 @@ class AIRouter:
                 r.raise_for_status()
                 response_text = self._read(r, "ollama", on_token)
 
+            elif p.provider == "anthropic":
+                r = requests.post(
+                    f"{p.base_url}/messages",
+                    headers=self._headers_for(p),
+                    json={"model": model, "max_tokens": max_tokens,
+                          "messages": [{"role": "user", "content": prompt}]},
+                    timeout=p.timeout_s,
+                    allow_redirects=False,
+                )
+                r.raise_for_status()
+                response_text = "\n".join(
+                    block.get("text", "") for block in r.json().get("content", [])
+                    if block.get("type") == "text"
+                )
+
             elif p.provider == "openai_compatible":
                 headers = self._headers_for(p)
+                model = self._resolve_model(p, model)
                 payload = {
                     "model": model,
                     "messages": [{"role": "user", "content": prompt}],
@@ -223,6 +246,9 @@ class AIRouter:
                     "max_tokens": max_tokens,
                     "stream": on_token is not None,
                 }
+                if urlsplit(p.base_url).hostname == "api.openai.com" and model.startswith(("gpt-5", "o1", "o3", "o4")):
+                    payload["max_completion_tokens"] = payload.pop("max_tokens")
+                    payload.pop("temperature", None)
                 use_schema = bool(schema) and p.base_url not in self._no_schema
                 if use_schema:
                     payload["response_format"] = {
@@ -283,8 +309,9 @@ class AIRouter:
 
     @staticmethod
     def _post(url, payload, headers, timeout, on_token):
+        # allow_redirects=False: um redirecionamento não pode levar a chave/código a outro host.
         return requests.post(url, json=payload, headers=headers, timeout=timeout,
-                             stream=on_token is not None)
+                             stream=on_token is not None, allow_redirects=False)
 
     @staticmethod
     def _read(r, kind: str, on_token) -> str:
@@ -336,7 +363,7 @@ class AIRouter:
 
     # ----- Modelo automático e orçamento de contexto -----
 
-    def _resolve_model(self, p, model):
+    def _resolve_model(self, p, model, headers=None):
         """Troca "auto" pelo primeiro modelo que o servidor anuncia."""
         if not is_auto_model(model):
             return model
@@ -422,5 +449,10 @@ class AIRouter:
                 raise RuntimeError(str(e)) from e
             if not secret:
                 raise RuntimeError("Este perfil exige uma chave de API.")
-            headers["Authorization"] = f"Bearer {secret}"
+            if profile.provider == "anthropic":
+                headers["x-api-key"] = secret
+            else:
+                headers["Authorization"] = f"Bearer {secret}"
+        if profile.provider == "anthropic":
+            headers["anthropic-version"] = "2023-06-01"
         return headers

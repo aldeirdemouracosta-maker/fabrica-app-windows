@@ -10,6 +10,7 @@ import sys
 import time
 
 from app.sandbox.runner import SandboxRunner, SandboxPolicy
+from app.core.project_files import iter_project_files
 
 
 @dataclass
@@ -213,11 +214,7 @@ class GateRunner:
         }
 
         count = 0
-        for p in root.rglob("*"):
-            if not p.is_file():
-                continue
-            if ".git" in p.parts or ".fabrica" in p.parts or "node_modules" in p.parts:
-                continue
+        for p in iter_project_files(root):
             count += 1
             if count > 10000:
                 findings.append("Varredura truncada em 10.000 arquivos.")

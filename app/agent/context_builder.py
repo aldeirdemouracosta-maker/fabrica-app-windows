@@ -1,6 +1,7 @@
 
 from __future__ import annotations
 from pathlib import Path
+from app.core.project_files import iter_project_files
 
 TEXT_EXTS = {
     ".py", ".pyw", ".js", ".ts", ".tsx", ".jsx", ".json", ".md", ".txt",
@@ -57,11 +58,7 @@ class ContextBuilder:
     def _rank_files(self, root: Path, request: str):
         words = {w.lower() for w in request.split() if len(w) >= 4}
         files = []
-        for p in root.rglob("*"):
-            if not p.is_file():
-                continue
-            if any(part in {".git", ".venv", "venv", "node_modules", "__pycache__", ".fabrica", "dist", "build"} for part in p.parts):
-                continue
+        for p in iter_project_files(root):
             if p.suffix.lower() not in TEXT_EXTS and p.name not in IMPORTANT_NAMES:
                 continue
 
