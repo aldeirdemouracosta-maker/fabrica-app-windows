@@ -249,3 +249,15 @@ modo navegador `fabrica-web`, Windows e Linux), com IA local primeiro (llama.cpp
 (Playwright, desktop e **robô visual** Midscene.js), agentes externos e **auditoria de segurança
 com o Strix**. É independente do app Python acima; o CI dela é `.github/workflows/fabrica-go.yml`
 e só roda quando `fabrica-go/` muda.
+
+## Propostas da IA: o que precisa passar antes de Aplicar
+
+`/propor` (terminal) e o fluxo de propostas pedem JSON com esquema obrigatório (uma nova
+tentativa no máximo; depois, erro claro). Depois a proposta passa, nesta ordem, por: **escopo**
+(`--arquivos a.py,pasta/`; limites de arquivos/tamanho; suíte de testes e `.fabrica/` protegidas;
+rejeição da proposta inteira), **cópia temporária** (sintaxe de `.py/.json/.toml`) e **testes
+aprovados por você** (`--teste "cmd"` ou `.fabrica/verify.json`, na cópia, sem rede e com tempo
+limite — nunca comandos sugeridos pelo modelo). Estados: *modelo respondeu* → *proposta inválida* /
+*testes falharam* / *pronta para aprovação* (com "testes: não verificado" quando não há testes;
+`--exigir-testes` trata isso como bloqueio). `/aplicar` só libera "pronta", reconfere os hashes dos
+originais, pede confirmação, faz backup e permite `/rollback`.

@@ -38,7 +38,7 @@ def test_proposal_review_apply_rollback_and_stale_guard(terminal, monkeypatch):
     source = terminal.project / "main.py"
     source.write_text("before\n", encoding="utf-8")
     proposal = ChangeProposal("Fix", [FileChange("main.py", "after\n")])
-    monkeypatch.setattr(terminal.agent, "propose", lambda *a: proposal)
+    monkeypatch.setattr(terminal.agent, "propose", lambda *a, **k: proposal)
     terminal.execute("/propor fix")
     assert source.read_text() == "before\n"
     source.write_text("changed\n", encoding="utf-8")
@@ -52,7 +52,7 @@ def test_proposal_review_apply_rollback_and_stale_guard(terminal, monkeypatch):
 
 
 def test_rejected_proposal_does_not_write(terminal, monkeypatch):
-    monkeypatch.setattr(terminal.agent, "propose", lambda *a: ChangeProposal("x", [FileChange("new.py", "x")]))
+    monkeypatch.setattr(terminal.agent, "propose", lambda *a, **k: ChangeProposal("x", [FileChange("new.py", "x")]))
     terminal.input = lambda _: "n"
     terminal.execute("/propor x")
     terminal.execute("/aplicar")

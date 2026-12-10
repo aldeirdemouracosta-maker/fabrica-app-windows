@@ -130,6 +130,13 @@ class ProjectActionsMixin:
             QMessageBox.information(self, "Aplicar DIFF", "Não há proposta pendente.")
             return
 
+        report = getattr(self.pending_proposal, "report", None)
+        if report is not None and not report.can_apply:
+            QMessageBox.warning(self, "Aplicar bloqueado",
+                                f"Esta proposta não está pronta para aprovação ({report.state}).\n\n"
+                                + report.describe())
+            return
+
         answer = QMessageBox.question(
             self,
             "Confirmar alterações",

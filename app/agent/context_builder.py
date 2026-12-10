@@ -22,11 +22,18 @@ class ContextBuilder:
         self.last_skipped = 0
         self.last_cut_files = 0
 
-    def build(self, root: Path, request: str = "", max_total_chars: int | None = None) -> str:
+    def build(self, root: Path, request: str = "", max_total_chars: int | None = None,
+              only: tuple[str, ...] | None = None) -> str:
         """Monta o contexto. ``last_*`` informa o que ficou de fora."""
         root = Path(root).resolve()
         limit = max_total_chars or self.max_total_chars
         candidates = self._rank_files(root, request)
+        if only is not None:
+            # Escopo explícito: o modelo só vê os arquivos que pode alterar.
+            def allowed(p):
+                rel = p.relative_to(root).as_posix()
+                return any(rel == o or (o.endswith("/") and rel.startswith(o)) for o in only)
+            candidates = [p for p in candidates if allowed(p)]
         chunks = []
         total = 0
         cut_files = 0

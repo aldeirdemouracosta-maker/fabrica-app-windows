@@ -75,7 +75,7 @@ class TerminalApp:
             return False
         if command == "/ajuda":
             print("/status /perfis /usar ID /modo offline|hybrid|cloud /analisar PEDIDO\n"
-                  "/propor PEDIDO /diff /aplicar /rejeitar /rollback /gates /agentes /agente NOME\n"
+                  "/propor [--arquivos a.py,pasta/] [--teste \"cmd\"] [--exigir-testes] PEDIDO /diff /aplicar /rejeitar /rollback /gates /agentes /agente NOME\n"
                   "/abrir PASTA /sair — texto sem barra conversa com a IA; Enter envia.")
         elif command == "/status":
             info = self.workspace.inspect_project(self.project)
@@ -103,13 +103,22 @@ class TerminalApp:
         elif command == "/analisar":
             print(self.agent.analyze(self.project, argument or "Analise o projeto e seus riscos."))
         elif command == "/propor":
-            if not argument:
-                raise ValueError("Informe o pedido após /propor.")
-            proposal = self.agent.propose(self.project, argument)
-            baseline = self._snapshot(proposal)
-            self.pending, self.baseline = proposal, baseline
+            policy, request = self._parse_propose(argument)
+            self.pending = self.baseline = None
+            proposal = self.agent.propose(self.project, request, policy=policy)
+            if proposal.report is None:   # fail-closed: nunca liberar sem verificar
+                from app.agent.safety import verify_proposal
+                proposal.report = verify_proposal(self.project, proposal, policy)
+            report = proposal.report
+            self.pending = proposal
+            self.baseline = dict(report.original_hashes)
             print(proposal.summary)
-            print(self.agent.preview_diff(self.project, proposal))
+            print(report.describe())
+            if report.can_apply:
+                print(self.agent.preview_diff(self.project, proposal))
+                print("Use /aplicar para revisar e aprovar, ou /rejeitar.")
+            else:
+                print("Aplicar está BLOQUEADO para esta proposta. Nada foi alterado; use /rejeitar ou refaça o pedido.")
         elif command == "/diff":
             self._require_proposal()
             print(self.agent.preview_diff(self.project, self.pending))
@@ -117,10 +126,16 @@ class TerminalApp:
             self.pending = self.baseline = None
         elif command == "/aplicar":
             self._require_proposal()
+            report = self.pending.report
+            if report is not None and not report.can_apply:
+                raise RuntimeError(f"Aplicar bloqueado — {report.state}.\n{report.describe()}")
             if self._snapshot(self.pending) != self.baseline:
                 raise RuntimeError("Arquivos alterados desde a proposta. Gere uma nova proposta.")
             print(self.agent.preview_diff(self.project, self.pending))
+            if report is not None and report.tests != "aprovados":
+                print("ATENÇÃO: testes não verificados — a aprovação é só sua.")
             if self.input("Aplicar as alterações exibidas? [s/N] ").lower() == "s":
+                # apply() reconfere escopo/verificação e se o original mudou desde a revisão.
                 self.last_transaction = self.agent.apply(self.project, self.pending)
                 self.pending = self.baseline = None
                 print(f"Transação: {self.last_transaction}")
@@ -148,6 +163,49 @@ class TerminalApp:
         elif line.strip():
             print(self.ai.chat(line))
         return True
+
+    def _parse_propose(self, argument: str):
+        """/propor [--arquivos a.py,b/] [--teste "cmd"] [--exigir-testes] [--permitir-testes] PEDIDO"""
+        import shlex
+        from dataclasses import replace
+        from app.agent.safety import ProposalPolicy
+        base = replace(self.agent.policy) if hasattr(self.agent, "policy") else ProposalPolicy()
+        if not argument.lstrip().startswith("--"):
+            if not argument.strip():
+                raise ValueError("Informe o pedido após /propor.")
+            return base, argument.strip()   # sem opções: o texto todo é o pedido (apóstrofos ok)
+        try:
+            words = shlex.split(argument, posix=(sys.platform != "win32"))
+        except ValueError as exc:
+            raise ValueError(f"Aspas não fechadas no pedido: {exc}") from exc
+        policy = base
+        files, tests, rest = [], [], []
+        i = 0
+        while i < len(words):
+            w = words[i]
+            if w in ("--arquivos", "--files") and i + 1 < len(words):
+                files += [f for f in words[i + 1].split(",") if f]
+                i += 2
+            elif w in ("--teste", "--test") and i + 1 < len(words):
+                tests.append(tuple(shlex.split(words[i + 1], posix=(sys.platform != "win32"))))
+                i += 2
+            elif w in ("--exigir-testes", "--require-tests"):
+                policy.require_tests = True
+                i += 1
+            elif w in ("--permitir-testes", "--allow-tests"):
+                policy.allow_protected = True
+                i += 1
+            else:
+                rest = words[i:]
+                break
+        if files:
+            policy = policy.with_files(files)
+        if tests:
+            policy.test_commands = tuple(tests)
+        request = " ".join(rest).strip()
+        if not request:
+            raise ValueError("Informe o pedido após /propor.")
+        return policy, request
 
     def _require_proposal(self):
         if self.pending is None:
@@ -194,6 +252,12 @@ def parser():
     agent.add_argument("--url", help="Endpoint opcional para Aider")
     for name in ["chat", "analyze", "propose"]:
         cmd = sub.add_parser(name)
+        if name == "propose":
+            cmd.add_argument("--files", help="Arquivos permitidos, separados por vírgula (pasta/ = prefixo)")
+            cmd.add_argument("--test", action="append", default=[],
+                             help="Comando de teste aprovado por você (rodado na cópia, sem rede)")
+            cmd.add_argument("--require-tests", action="store_true")
+            cmd.add_argument("--allow-tests", action="store_true", help="Permite alterar arquivos de teste")
         cmd.add_argument("prompt")
     return p
 
@@ -229,6 +293,19 @@ def main(argv=None):
             print(app.ai.chat(args.prompt))
         else:
             argument = getattr(args, "value", getattr(args, "profile", getattr(args, "prompt", "")))
+            if args.command == "propose":
+                import shlex
+                opts = []
+                if args.files:
+                    opts += ["--arquivos", args.files]
+                for t in args.test:
+                    opts += ["--teste", t]
+                if args.require_tests:
+                    opts.append("--exigir-testes")
+                if args.allow_tests:
+                    opts.append("--permitir-testes")
+                argument = " ".join(shlex.quote(o) for o in opts + [argument]) if opts else argument
+                # o pedido pode começar com "--": garante o fim das opções
             app.execute(commands[args.command] + " " + argument)
         return 0
     except (KeyboardInterrupt, EOFError):
