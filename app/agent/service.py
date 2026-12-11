@@ -5,7 +5,7 @@ import inspect
 
 from app.agent.context_builder import ContextBuilder
 from app.agent.proposal import parse_proposal, ChangeProposal, ProposalError, PROPOSAL_SCHEMA
-from app.agent.safety import ProposalPolicy, ProposalBlocked, verify_proposal, sha256_file, resolve_in_root, normalize_rel
+from app.agent.safety import ProposalPolicy, ProposalBlocked, verify_proposal, feedback_for, sha256_file, resolve_in_root, normalize_rel
 from app.agent.transaction import ChangeTransaction
 from app.memory.store import ProjectMemory
 from app.skills.library import SkillLibrary
@@ -145,22 +145,45 @@ class EngineeringAgent:
                                              only=policy.allowed_files)
         self._note_context(limit)
         prompt = head + context
+        proposal = self._request_proposal(prompt, task, on_token)
+        proposal.report = verify_proposal(project_root, proposal, policy)
+        history = [f"tentativa 1: {proposal.report.state}"]
+        # Uma única rodada com o resultado real da verificação (nunca mais que isso).
+        rounds = max(0, min(policy.feedback_rounds, 1))
+        feedback = feedback_for(proposal.report) if rounds and not proposal.report.can_apply else ""
+        if feedback:
+            retry_prompt = (
+                prompt + "\n\nSUA PROPOSTA ANTERIOR (arquivos completos):\n" + _render_changes(proposal)
+                + "\n\nRESULTADO REAL DA VERIFICAÇÃO (feito pelo Fábrica numa cópia):\n" + feedback
+                + "\n\nCorrija as CAUSAS no(s) arquivo(s) permitido(s) — sem tabelas de casos especiais "
+                  "para os exemplos — e responda de novo SOMENTE com o JSON no formato pedido.")
+            try:
+                second = self._request_proposal(retry_prompt, task, on_token)
+            except ProposalError as exc:
+                history.append(f"tentativa 2: resposta inválida ({exc})")
+            else:
+                second.report = verify_proposal(project_root, second, policy)
+                history.append(f"tentativa 2 (com o resultado da verificação): {second.report.state}")
+                proposal = second
+        proposal.report.attempts = history
+        if proposal.report.can_apply:
+            self._remember(project_root, "decision", f"Proposta para '{request[:120]}': {proposal.summary}")
+        return proposal
+
+    def _request_proposal(self, prompt: str, task: str, on_token) -> ChangeProposal:
+        """Pede ao modelo; no máximo UMA nova tentativa se a resposta não for uma proposta estrita."""
         raw = self._chat(prompt, task, on_token=on_token, schema=PROPOSAL_SCHEMA)
         try:
-            proposal = parse_proposal(raw)
+            return parse_proposal(raw)
         except ProposalError as first:
             retry = (prompt + f"\n\nSUA RESPOSTA ANTERIOR FOI REJEITADA: {first}\n"
                      "Responda de novo SOMENTE com o JSON no formato pedido.")
             raw = self._chat(retry, task, on_token=on_token, schema=PROPOSAL_SCHEMA)
             try:
-                proposal = parse_proposal(raw)
+                return parse_proposal(raw)
             except ProposalError as second:
                 raise ProposalError(
                     f"Proposta inválida após 2 tentativas ({second}). Nada foi alterado.") from second
-        proposal.report = verify_proposal(project_root, proposal, policy)
-        if proposal.report.can_apply:
-            self._remember(project_root, "decision", f"Proposta para '{request[:120]}': {proposal.summary}")
-        return proposal
 
     def preview_diff(self, project_root: Path, proposal: ChangeProposal) -> str:
         tx = ChangeTransaction(project_root)
@@ -189,6 +212,11 @@ class EngineeringAgent:
 
     def rollback(self, project_root: Path, tx_id: str):
         ChangeTransaction(project_root).rollback(tx_id)
+
+
+def _render_changes(proposal: ChangeProposal, limit: int = 24000) -> str:
+    text = "".join(f"\n===== FILE: {c.path} =====\n{c.content}\n" for c in proposal.changes)
+    return text if len(text) <= limit else text[:limit] + "\n[... cortado ...]\n"
 
 
 def _accepts(fn, name: str) -> bool:

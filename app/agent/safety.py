@@ -14,6 +14,7 @@ from __future__ import annotations
 import fnmatch
 import hashlib
 import json
+import re
 import shutil
 import tempfile
 from dataclasses import dataclass, field
@@ -65,6 +66,8 @@ class ProposalPolicy:
     # "no_regression": roda também no original; libera se nenhum teste que passava
     # deixar de passar e ao menos um teste passar a passar (útil em projeto que já falha).
     test_mode: str = "all_pass"
+    # Rodadas de correção com o resultado real da verificação (0 = desligado; máximo 1).
+    feedback_rounds: int = 1
 
     def with_files(self, files) -> "ProposalPolicy":
         files = tuple(normalize_rel(f) for f in files if f and f.strip())
@@ -102,6 +105,7 @@ class ProposalReport:
     original_hashes: dict = field(default_factory=dict)   # caminho -> sha256 | None
     proposal_digest: str = ""
     comparison: dict | None = None   # modo sem regressões: antes/depois por teste
+    attempts: list = field(default_factory=list)   # histórico das tentativas (com feedback)
 
     @property
     def problems(self) -> list[str]:
@@ -123,6 +127,8 @@ class ProposalReport:
 
     def describe(self) -> str:
         lines = ["modelo respondeu"]
+        if len(self.attempts) > 1:
+            lines += [f"  · {a}" for a in self.attempts]
         if self.problems:
             lines.append(f"{STATE_INVALID}:")
             lines += [f"  - {p}" for p in self.problems]
@@ -158,6 +164,40 @@ class ProposalReport:
             lines.append("testes exigidos e nenhum foi executado")
         lines.append(f"estado: {self.state}")
         return "\n".join(lines)
+
+
+def feedback_for(report: ProposalReport, max_chars: int = 3500) -> str:
+    """Resumo do que a verificação encontrou, para uma segunda rodada do modelo.
+
+    Só o necessário: erros de sintaxe/escopo, nomes dos testes que falharam e as linhas de
+    asserção ("E ...") do pytest. Não inclui o código-fonte dos testes.
+    """
+    parts: list[str] = []
+    for item in report.scope_problems:
+        parts.append(f"- ESCOPO: {item}")
+    for item in report.syntax_problems:
+        parts.append(f"- SINTAXE: {item}")
+    if report.tests == TESTS_FAILED:
+        c = report.comparison
+        if c:
+            if c["regressions"]:
+                parts.append("- Testes que PASSAVAM e deixaram de passar: " + ", ".join(c["regressions"][:10]))
+            if not c["gains"]:
+                parts.append("- Nenhum teste que falhava passou a passar.")
+        for run in report.test_runs:
+            if run.status == "TIMEOUT":
+                parts.append("- Os testes excederam o tempo limite (a proposta pode ter laço infinito ou ser lenta demais).")
+            elif run.status != "PASS":
+                keep = [ln.strip() for ln in run.output.splitlines()
+                        if ln.startswith(("E ", "FAILED ", "ERROR ")) or "Error" in ln[:40]]
+                if keep:
+                    parts.append("- Saída dos testes (linhas de falha):\n  " + "\n  ".join(keep[:30]))
+                else:
+                    tail = [ln for ln in run.output.strip().splitlines()[-8:]]
+                    parts.append("- Saída dos testes (final):\n  " + "\n  ".join(tail))
+    text = "\n".join(parts)
+    text = re.sub(r"/(?:tmp|var|home|root|private)/[^\s:\"']*/(fabrica-verify-[^/\s]+/(?:projeto|baseline)/)?", "", text)
+    return text[:max_chars]
 
 
 def sha256_file(path: Path) -> str | None:
