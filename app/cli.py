@@ -75,7 +75,7 @@ class TerminalApp:
             return False
         if command == "/ajuda":
             print("/status /perfis /usar ID /modo offline|hybrid|cloud /analisar PEDIDO\n"
-                  "/propor [--arquivos a.py,pasta/] [--teste \"cmd\"] [--exigir-testes] PEDIDO /diff /aplicar /rejeitar /rollback /gates /agentes /agente NOME\n"
+                  "/propor [--arquivos a.py,pasta/] [--teste \"cmd\"] [--exigir-testes] [--sem-regressoes] PEDIDO /diff /aplicar /rejeitar /rollback /gates /agentes /agente NOME\n"
                   "/abrir PASTA /sair — texto sem barra conversa com a IA; Enter envia.")
         elif command == "/status":
             info = self.workspace.inspect_project(self.project)
@@ -192,6 +192,9 @@ class TerminalApp:
             elif w in ("--exigir-testes", "--require-tests"):
                 policy.require_tests = True
                 i += 1
+            elif w in ("--sem-regressoes", "--no-regressions"):
+                policy.test_mode = "no_regression"
+                i += 1
             elif w in ("--permitir-testes", "--allow-tests"):
                 policy.allow_protected = True
                 i += 1
@@ -257,6 +260,8 @@ def parser():
             cmd.add_argument("--test", action="append", default=[],
                              help="Comando de teste aprovado por você (rodado na cópia, sem rede)")
             cmd.add_argument("--require-tests", action="store_true")
+            cmd.add_argument("--no-regressions", action="store_true",
+                             help="Libera se nenhum teste que passava deixar de passar e algum passar a passar")
             cmd.add_argument("--allow-tests", action="store_true", help="Permite alterar arquivos de teste")
         cmd.add_argument("prompt")
     return p
@@ -302,6 +307,8 @@ def main(argv=None):
                     opts += ["--teste", t]
                 if args.require_tests:
                     opts.append("--exigir-testes")
+                if args.no_regressions:
+                    opts.append("--sem-regressoes")
                 if args.allow_tests:
                     opts.append("--permitir-testes")
                 argument = " ".join(shlex.quote(o) for o in opts + [argument]) if opts else argument

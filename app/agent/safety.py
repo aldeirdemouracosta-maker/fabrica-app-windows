@@ -61,6 +61,10 @@ class ProposalPolicy:
     test_commands: tuple[tuple[str, ...], ...] = ()  # aprovados pelo usuário, nunca do modelo
     require_tests: bool = False
     test_timeout_s: int = 120
+    # "all_pass": todos os testes aprovados precisam passar na cópia.
+    # "no_regression": roda também no original; libera se nenhum teste que passava
+    # deixar de passar e ao menos um teste passar a passar (útil em projeto que já falha).
+    test_mode: str = "all_pass"
 
     def with_files(self, files) -> "ProposalPolicy":
         files = tuple(normalize_rel(f) for f in files if f and f.strip())
@@ -82,6 +86,7 @@ class TestRun:
     duration_s: float
     output: str
     network_blocked: bool | None = None
+    junit: dict | None = None
 
 
 @dataclass
@@ -96,6 +101,7 @@ class ProposalReport:
     require_tests: bool = False
     original_hashes: dict = field(default_factory=dict)   # caminho -> sha256 | None
     proposal_digest: str = ""
+    comparison: dict | None = None   # modo sem regressões: antes/depois por teste
 
     @property
     def problems(self) -> list[str]:
@@ -125,7 +131,19 @@ class ProposalReport:
         for w in self.warnings:
             lines.append(f"aviso: {w}")
         if not self.problems:
-            if self.tests == TESTS_PASSED:
+            c = self.comparison
+            if c:
+                head = (f"testes (modo sem regressões, na cópia, sem rede): "
+                        f"{c['baseline_passed']} → {c['passed']} de {c['total']} passam")
+                lines.append(head + (" — aprovados" if self.tests == TESTS_PASSED
+                                     else " — FALHARAM" if self.tests == TESTS_FAILED else ""))
+                gains = c["gains"]
+                lines.append("  novos acertos: " + (", ".join(gains[:8]) + (" …" if len(gains) > 8 else "")
+                                                      if gains else "nenhum"))
+                regs = c["regressions"]
+                lines.append("  regressões: " + (", ".join(regs[:8]) + (" …" if len(regs) > 8 else "")
+                                                if regs else "nenhuma"))
+            elif self.tests == TESTS_PASSED:
                 lines.append("testes (na cópia, sem rede): aprovados")
             elif self.tests == TESTS_FAILED:
                 lines.append("testes (na cópia, sem rede): FALHARAM")
@@ -229,6 +247,15 @@ def check_syntax(rel: str, content: str) -> str | None:
     return None
 
 
+def load_verify_mode(root: Path) -> str | None:
+    path = Path(root) / ".fabrica" / "verify.json"
+    try:
+        mode = json.loads(path.read_text(encoding="utf-8")).get("mode")
+    except (OSError, ValueError, AttributeError):
+        return None
+    return mode if mode in ("all_pass", "no_regression") else None
+
+
 def load_verify_config(root: Path) -> tuple[list[list[str]], int | None]:
     """Comandos de teste aprovados pelo usuário em ``.fabrica/verify.json``.
 
@@ -262,28 +289,96 @@ def approved_test_commands(root: Path, policy: ProposalPolicy, work: Path) -> tu
             from app.gates.runner import GateRunner
             python = GateRunner.python_for(work)
             if python:
-                cmds = [[python, "-m", "pytest", "-q", "-x", "-p", "no:cacheprovider"]]
+                stop_first = [] if policy.test_mode == "no_regression" else ["-x"]
+                cmds = [[python, "-m", "pytest", "-q", *stop_first, "-p", "no:cacheprovider"]]
         if not cmds:
             note = "nenhum teste configurado (use .fabrica/verify.json ou --teste)"
     return cmds, timeout, note
 
 
-def run_tests(work: Path, commands, timeout_s: int) -> list[TestRun]:
+def _is_pytest(command) -> bool:
+    return any(Path(part).name.lower() in ("pytest", "pytest.exe", "py.test") or part == "pytest"
+               for part in command)
+
+
+def _with_junit(command, xml_path: Path) -> list[str]:
+    return list(command) + [f"--junitxml={xml_path}"] if _is_pytest(command) else list(command)
+
+
+def parse_junit(path: Path) -> dict[str, str] | None:
+    """{id do teste: 'passed' | 'failed' | 'skipped'} ou None se o XML não existe/é inválido."""
+    import xml.etree.ElementTree as ET
+    try:
+        root = ET.parse(path).getroot()
+    except (OSError, ET.ParseError):
+        return None
+    out = {}
+    for case in root.iter("testcase"):
+        name = f"{case.get('classname', '')}::{case.get('name', '')}".strip(":")
+        if case.find("failure") is not None or case.find("error") is not None:
+            out[name] = "failed"
+        elif case.find("skipped") is not None:
+            out[name] = "skipped"
+        else:
+            out[name] = "passed"
+    return out
+
+
+def run_tests(work: Path, commands, timeout_s: int, junit_dir: Path | None = None, tag: str = "") -> list[TestRun]:
     from app.sandbox.runner import SandboxRunner, SandboxPolicy, SandboxError
     runs = []
-    for command in commands:
+    for i, command in enumerate(commands):
+        xml = (Path(junit_dir) / f"{tag}-{i}.xml") if junit_dir else None
+        final = _with_junit(command, xml) if xml else list(command)
         runner = SandboxRunner(SandboxPolicy(
             timeout_s=timeout_s, copy_project=False, preserve_temp=False,
             memory_limit_mb=768, network_policy="block"))
         try:
-            result = runner.run(list(command), work)
+            result = runner.run(final, work)
         except (SandboxError, OSError) as exc:
             runs.append(TestRun(list(command), "ERROR", None, 0.0, str(exc)))
             continue
         out = (result.stdout + ("\n" if result.stdout and result.stderr else "") + result.stderr).strip()
-        runs.append(TestRun(list(command), result.status, result.returncode, result.duration_s,
-                            out[-6000:], getattr(result, "network_enforced", None)))
+        run = TestRun(list(command), result.status, result.returncode, result.duration_s,
+                      out[-6000:], getattr(result, "network_enforced", None))
+        run.junit = parse_junit(xml) if xml else None
+        runs.append(run)
     return runs
+
+
+def compare_runs(base_runs, new_runs) -> dict | None:
+    """Antes/depois por teste. None se a base não é utilizável (erro/timeout/sem resultado)."""
+    base, new = {}, {}
+    for i, (b, n) in enumerate(zip(base_runs, new_runs)):
+        if b.status in ("TIMEOUT", "ERROR") or b.returncode == 5:
+            return None
+        if getattr(b, "junit", None) is not None:
+            bj, nj = b.junit, getattr(n, "junit", None) or {}
+            for k, v in bj.items():
+                base[f"{i}:{k}"] = v
+            for k, v in nj.items():
+                new[f"{i}:{k}"] = v
+            if n.status in ("TIMEOUT", "ERROR") and not nj:
+                for k in bj:
+                    new[f"{i}:{k}"] = "failed"
+        else:   # comando sem relatório por teste: só o resultado do comando
+            key = f"{i}:{' '.join(b.command)}"
+            base[key] = "passed" if b.status == "PASS" else "failed"
+            new[key] = "passed" if n.status == "PASS" else "failed"
+    base = {k: v for k, v in base.items() if v != "skipped"}
+    if not base:
+        return None
+    regressions = sorted(k.split(":", 1)[1] for k, v in base.items()
+                         if v == "passed" and new.get(k) != "passed")
+    gains = sorted(k.split(":", 1)[1] for k, v in base.items()
+                   if v == "failed" and new.get(k) == "passed")
+    return {
+        "total": len(base),
+        "baseline_passed": sum(1 for v in base.values() if v == "passed"),
+        "passed": sum(1 for k in base if new.get(k) == "passed"),
+        "gains": gains,
+        "regressions": regressions,
+    }
 
 
 def verify_proposal(project_root: Path, proposal: ChangeProposal,
@@ -329,6 +424,14 @@ def verify_proposal(project_root: Path, proposal: ChangeProposal,
     try:
         copy = work / "projeto"
         shutil.copytree(root, copy, ignore=COPY_IGNORE, symlinks=True)
+        # Cópia separada do original (baseline): evita que bytecode da 1ª execução vaze para a 2ª.
+        mode = policy.test_mode
+        if mode == "all_pass" and load_verify_mode(root) == "no_regression" and not policy.test_commands:
+            mode = "no_regression"
+        baseline_copy = None
+        if mode == "no_regression":
+            baseline_copy = work / "baseline"
+            shutil.copytree(root, baseline_copy, ignore=COPY_IGNORE, symlinks=True)
         for ch in proposal.changes:
             target = copy / normalize_rel(ch.path)
             if target.is_symlink():
@@ -336,9 +439,33 @@ def verify_proposal(project_root: Path, proposal: ChangeProposal,
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(ch.content, encoding="utf-8")
 
-        commands, timeout, note = approved_test_commands(root, policy, copy)
+        eff = policy if mode == policy.test_mode else ProposalPolicy(**{**policy.__dict__, "test_mode": mode})
+        commands, timeout, note = approved_test_commands(root, eff, copy)
         if not commands:
             report.tests, report.tests_note = TESTS_NOT_VERIFIED, note
+            return report
+        if mode == "no_regression":
+            junit_dir = work / "junit"
+            junit_dir.mkdir()
+            base_runs = run_tests(baseline_copy, commands, timeout, junit_dir, "base")
+            report.test_runs = run_tests(copy, commands, timeout, junit_dir, "novo")
+            comp = compare_runs(base_runs, report.test_runs)
+            if comp is None:
+                report.tests = TESTS_NOT_VERIFIED
+                report.tests_note = ("não foi possível medir os testes do original "
+                                     "(erro, tempo esgotado ou nenhum teste coletado)")
+            else:
+                report.comparison = comp
+                had_failures = comp["baseline_passed"] < comp["total"]
+                if comp["regressions"]:
+                    report.tests = TESTS_FAILED
+                elif had_failures and not comp["gains"]:
+                    report.tests = TESTS_FAILED
+                    report.tests_note = "nenhum teste passou a passar"
+                else:
+                    report.tests = TESTS_PASSED
+            if any(r.network_blocked is False for r in report.test_runs):
+                report.warnings.append("o sistema não bloqueou a rede para os testes (só o limite de tempo foi aplicado)")
             return report
         report.test_runs = run_tests(copy, commands, timeout)
         statuses = [r.status for r in report.test_runs]

@@ -259,5 +259,8 @@ rejeição da proposta inteira), **cópia temporária** (sintaxe de `.py/.json/.
 aprovados por você** (`--teste "cmd"` ou `.fabrica/verify.json`, na cópia, sem rede e com tempo
 limite — nunca comandos sugeridos pelo modelo). Estados: *modelo respondeu* → *proposta inválida* /
 *testes falharam* / *pronta para aprovação* (com "testes: não verificado" quando não há testes;
-`--exigir-testes` trata isso como bloqueio). `/aplicar` só libera "pronta", reconfere os hashes dos
+`--exigir-testes` trata isso como bloqueio). Em projeto que já tem testes falhando use
+`--sem-regressoes` (ou `"mode": "no_regression"` em `.fabrica/verify.json`): os testes rodam também no
+original e a proposta só é liberada se nenhum teste que passava deixar de passar **e** algum passar a
+passar (mostra "3 → 6 de 28"); se o original não puder ser medido, fica "não verificado". `/aplicar` só libera "pronta", reconfere os hashes dos
 originais, pede confirmação, faz backup e permite `/rollback`.
