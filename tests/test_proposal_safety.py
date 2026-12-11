@@ -288,3 +288,99 @@ def test_markdown_fence_around_whole_file_is_removed_and_reported(project):
     # cerca no meio do arquivo não é mexida: a sintaxe reprova
     agent, _ = agent_with(reply(("agenda/billing.py", BILLING_OK + "```\nlixo\n```\n")))
     assert agent.propose(project, "corrija").report.state == STATE_INVALID
+
+
+# ---------- modo sem regressões (projeto que já tem testes falhando) ----------
+
+M_OLD = "def a():\n    return 1\n\n\ndef b():\n    return 0\n\n\ndef c():\n    return 0\n"
+M_TESTS = ("from m import a, b, c\n\n"
+           "def test_a():\n    assert a() == 1\n\n"
+           "def test_b():\n    assert b() == 2\n\n"
+           "def test_c():\n    assert c() == 3\n")
+
+
+@pytest.fixture
+def failing_project(tmp_path):
+    root = tmp_path / "ja_falha"
+    (root / "tests").mkdir(parents=True)
+    (root / "m.py").write_text(M_OLD, encoding="utf-8")
+    (root / "tests" / "test_m.py").write_text(M_TESTS, encoding="utf-8")
+    (root / "tests" / "conftest.py").write_text("import sys, pathlib\nsys.path.insert(0, str(pathlib.Path(__file__).parent.parent))\n", encoding="utf-8")
+    return root
+
+
+def nr_agent(*answers):
+    return agent_with(*answers, test_mode="no_regression")
+
+
+def test_all_pass_mode_blocks_a_good_partial_fix_but_no_regression_mode_allows_it(failing_project):
+    good = "def a():\n    return 1\n\n\ndef b():\n    return 2\n\n\ndef c():\n    return 0\n"   # conserta só b
+    agent, _ = agent_with(reply(("m.py", good)))
+    assert agent.propose(failing_project, "x").report.state == STATE_TESTS_FAILED
+    before = snapshot(failing_project)
+    agent, _ = nr_agent(reply(("m.py", good)))
+    report = agent.propose(failing_project, "x").report
+    assert report.state == STATE_READY and report.can_apply
+    assert (report.comparison["baseline_passed"], report.comparison["passed"], report.comparison["total"]) == (1, 2, 3)
+    assert report.comparison["gains"] == ["tests.test_m::test_b"] or any("test_b" in g for g in report.comparison["gains"])
+    assert report.comparison["regressions"] == []
+    text = report.describe()
+    assert "1 → 2 de 3 passam" in text and "regressões: nenhuma" in text
+    assert snapshot(failing_project) == before
+
+
+def test_no_regression_mode_blocks_when_a_passing_test_breaks_even_with_a_gain(failing_project):
+    swap = "def a():\n    return 0\n\n\ndef b():\n    return 2\n\n\ndef c():\n    return 0\n"   # conserta b, quebra a
+    before = snapshot(failing_project)
+    agent, _ = nr_agent(reply(("m.py", swap)))
+    proposal = agent.propose(failing_project, "x")
+    report = proposal.report
+    assert report.state == STATE_TESTS_FAILED and not report.can_apply
+    assert any("test_a" in r for r in report.comparison["regressions"])
+    assert any("test_b" in g for g in report.comparison["gains"])
+    with pytest.raises(ProposalBlocked):
+        agent.apply(failing_project, proposal)
+    assert snapshot(failing_project) == before
+
+
+def test_no_regression_mode_blocks_when_nothing_improves(failing_project):
+    same = M_OLD + "\n# comentário\n"
+    agent, _ = nr_agent(reply(("m.py", same)))
+    report = agent.propose(failing_project, "x").report
+    assert report.state == STATE_TESTS_FAILED
+    assert "nenhum teste passou a passar" in report.tests_note
+    assert report.comparison["gains"] == []
+
+
+def test_no_regression_mode_with_baseline_already_green_just_needs_no_regressions(project):
+    agent, _ = nr_agent(reply(("agenda/billing.py", BILLING_OK)))
+    report = agent.propose(project, "x").report
+    assert report.state == STATE_READY
+    assert report.comparison["regressions"] == [] and report.comparison["passed"] == report.comparison["total"]
+
+
+def test_no_regression_mode_unmeasurable_baseline_is_not_verified_never_approved(tmp_path):
+    root = tmp_path / "base_quebrada"
+    (root / "tests").mkdir(parents=True)
+    (root / "m.py").write_text("def f(:\n", encoding="utf-8")        # original nem importa
+    (root / "tests" / "test_m.py").write_text("def test_x():\n    assert True\n", encoding="utf-8")
+    (root / ".fabrica").mkdir()
+    (root / ".fabrica" / "verify.json").write_text(json.dumps(
+        {"commands": [["python3", "-c", "import time; time.sleep(30)"]], "timeout_s": 1}), encoding="utf-8")
+    agent, _ = nr_agent(reply(("m.py", "def f():\n    return 1\n")))
+    report = agent.propose(root, "x").report
+    assert report.tests == TESTS_NOT_VERIFIED and "original" in report.tests_note
+    assert "aprovados" not in report.describe()
+
+
+def test_terminal_flag_sem_regressoes_applies_and_rolls_back_by_hash(tmp_path, failing_project, capsys):
+    good = "def a():\n    return 1\n\n\ndef b():\n    return 2\n\n\ndef c():\n    return 0\n"
+    term = make_terminal(tmp_path, failing_project, FakeAI(reply(("m.py", good))))
+    h0 = hashlib.sha256((failing_project / "m.py").read_bytes()).hexdigest()
+    term.execute("/propor --sem-regressoes --arquivos m.py conserte b")
+    out = capsys.readouterr().out
+    assert "modo sem regressões" in out and "1 → 2 de 3 passam" in out and "pronta para aprovação" in out
+    term.execute("/aplicar")
+    assert (failing_project / "m.py").read_text() == good
+    term.execute("/rollback")
+    assert hashlib.sha256((failing_project / "m.py").read_bytes()).hexdigest() == h0
