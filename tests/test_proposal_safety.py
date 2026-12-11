@@ -444,3 +444,12 @@ def test_cli_flag_disables_feedback():
     from app.cli import TerminalApp as T
     import inspect
     assert "sem-feedback" in inspect.getsource(T)
+
+
+def test_decimal_guidance_only_for_money_requests(project):
+    agent, ai = agent_with(GOOD)
+    agent.propose(project, "corrija o arredondamento de centavos")
+    assert "Decimal" in ai.calls[0]["prompt"] and "ROUND_HALF_UP" in ai.calls[0]["prompt"]
+    agent, ai = agent_with(GOOD)
+    agent.propose(project, "renomeie uma variável")
+    assert "Decimal" not in ai.calls[0]["prompt"]

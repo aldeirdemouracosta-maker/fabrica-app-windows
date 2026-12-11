@@ -1,6 +1,7 @@
 
 from __future__ import annotations
 from pathlib import Path
+import re
 import inspect
 
 from app.agent.context_builder import ContextBuilder
@@ -136,7 +137,7 @@ class EngineeringAgent:
                      + "\n".join(f"- {f}" for f in policy.allowed_files))
         head = (
             SYSTEM_INSTRUCTION
-            + "\n\nPEDIDO DO USUÁRIO:\n" + request + scope
+            + "\n\nPEDIDO DO USUÁRIO:\n" + request + scope + guidance_for(request)
             + self._extra_context(project_root, request)
             + "\n\nCONTEXTO DO PROJETO:\n"
         )
@@ -212,6 +213,25 @@ class EngineeringAgent:
 
     def rollback(self, project_root: Path, tx_id: str):
         ChangeTransaction(project_root).rollback(tx_id)
+
+
+_MONEY_WORDS = re.compile(
+    r"centavo|dinheiro|pre[çc]o|cobran[çc]a|moeda|arredond|desconto|estorno|reembolso|"
+    r"money|price|currency|rounding|refund|discount|cents", re.I)
+
+DECIMAL_GUIDANCE = (
+    "\n\nORIENTAÇÃO PARA VALORES EM DINHEIRO E ARREDONDAMENTO:\n"
+    "- Não use float para dinheiro: 1.1 * 100 vira 110.00000000000001.\n"
+    "- Use decimal.Decimal construído a partir de TEXTO (Decimal(str(valor))) e arredonde com "
+    "quantize(Decimal(1), rounding=ROUND_HALF_UP) (\"meio centavo para cima\").\n"
+    "- Não use math.ceil nem round(): ceil sobe sempre (1.10 viraria 1.11) e round() arredonda "
+    "metade para o par.\n"
+    "- Mantenha as assinaturas e devolva int quando a função promete centavos inteiros.\n")
+
+
+def guidance_for(request: str) -> str:
+    """Orientação genérica, só quando o pedido trata de dinheiro/arredondamento."""
+    return DECIMAL_GUIDANCE if _MONEY_WORDS.search(request or "") else ""
 
 
 def _render_changes(proposal: ChangeProposal, limit: int = 24000) -> str:
