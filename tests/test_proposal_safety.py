@@ -34,7 +34,8 @@ class FakeAI:
 
     def chat(self, prompt, task="chat", schema=None, on_token=None):
         self.calls.append({"prompt": prompt, "task": task, "schema": schema})
-        return self.answers.pop(0)
+        # sem resposta nova, repete a última (a rodada de correção refaz o mesmo erro)
+        return self.answers.pop(0) if len(self.answers) > 1 else self.answers[0]
 
 
 def reply(*changes, summary="corrige"):
@@ -384,3 +385,62 @@ def test_terminal_flag_sem_regressoes_applies_and_rolls_back_by_hash(tmp_path, f
     assert (failing_project / "m.py").read_text() == good
     term.execute("/rollback")
     assert hashlib.sha256((failing_project / "m.py").read_bytes()).hexdigest() == h0
+
+
+# ---------- 5. segunda tentativa com o resultado dos testes ----------
+
+BAD_SYNTAX = reply(("agenda/billing.py", "def cents(v:\n    return 1\n"))
+BAD_LOGIC = reply(("agenda/billing.py", "def cents(v):\n    return 0\n"))
+GOOD = reply(("agenda/billing.py", BILLING_OK))
+
+
+def test_feedback_round_fixes_syntax_error_and_is_verified_again(project):
+    agent, ai = agent_with(BAD_SYNTAX, GOOD)
+    report = agent.propose(project, "corrija").report
+    assert len(ai.calls) == 2 and report.can_apply
+    assert "SINTAXE" in ai.calls[1]["prompt"] and ai.calls[1]["schema"] == PROPOSAL_SCHEMA
+    assert len(report.attempts) == 2 and "proposta inválida" in report.attempts[0]
+    assert "tentativa 2" in report.describe()
+
+
+def test_feedback_has_failing_assertion_but_never_the_test_source(project):
+    agent, ai = agent_with(BAD_LOGIC, GOOD)
+    report = agent.propose(project, "corrija").report
+    prompt = ai.calls[1]["prompt"]
+    assert report.can_apply
+    assert "assert 0 == 115" in prompt            # linha de falha do pytest
+    assert "def test_cents" not in prompt.split("RESULTADO REAL DA VERIFICAÇÃO")[1]
+    assert "return 0" in prompt                    # a proposta anterior é reenviada
+
+
+def test_still_failing_after_feedback_stays_blocked_with_at_most_two_model_calls(project):
+    before = snapshot(project)
+    agent, ai = agent_with(BAD_LOGIC, BAD_LOGIC)
+    proposal = agent.propose(project, "corrija")
+    assert len(ai.calls) == 2 and not proposal.report.can_apply
+    with pytest.raises(ProposalBlocked):
+        agent.apply(project, proposal)
+    assert snapshot(project) == before
+
+
+def test_feedback_can_be_turned_off(project):
+    agent, ai = agent_with(BAD_LOGIC, GOOD, feedback_rounds=0)
+    report = agent.propose(project, "corrija").report
+    assert len(ai.calls) == 1 and not report.can_apply and len(report.attempts) == 1
+
+
+def test_unparseable_second_answer_keeps_first_report(project):
+    agent, ai = agent_with(BAD_LOGIC, "lixo", "lixo")
+    report = agent.propose(project, "corrija").report
+    assert report.state == STATE_TESTS_FAILED and "resposta inválida" in report.attempts[-1]
+
+
+def test_ready_first_proposal_makes_no_second_call(project):
+    agent, ai = agent_with(GOOD)
+    assert agent.propose(project, "corrija").report.can_apply and len(ai.calls) == 1
+
+
+def test_cli_flag_disables_feedback():
+    from app.cli import TerminalApp as T
+    import inspect
+    assert "sem-feedback" in inspect.getsource(T)

@@ -264,3 +264,5 @@ limite — nunca comandos sugeridos pelo modelo). Estados: *modelo respondeu* �
 original e a proposta só é liberada se nenhum teste que passava deixar de passar **e** algum passar a
 passar (mostra "3 → 6 de 28"); se o original não puder ser medido, fica "não verificado". `/aplicar` só libera "pronta", reconfere os hashes dos
 originais, pede confirmação, faz backup e permite `/rollback`.
+
+**Segunda tentativa com o resultado da verificação.** Se a primeira proposta for bloqueada (sintaxe, escopo ou testes), o Fábrica envia ao modelo uma única vez o que a verificação encontrou — erros de sintaxe/escopo, nomes dos testes e as linhas de falha do pytest (nunca o código-fonte dos testes) — junto com a proposta anterior. A segunda proposta passa por toda a verificação de novo; no máximo 2 chamadas ao modelo (além da repetição de formato JSON) e a decisão de aplicar continua sendo sua. As linhas de falha podem conter valores esperados dos seus testes; use `--sem-feedback` para desligar.
