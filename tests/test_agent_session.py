@@ -333,3 +333,36 @@ def test_append_duplicate_check_covers_go_and_js(tmp_path):
         ov.edit("a.go", "", "func Greet() string { return \"y\" }")
     with pytest.raises(AgentToolError):
         ov.edit("b.js", "", "function total() { return 1 }")
+
+
+def test_run_gates_without_edits_reuses_result_and_is_not_rerun(project):
+    calls = []
+
+    def gates(ov):
+        calls.append(1)
+        return False, "Gates: 1 FAIL"
+
+    chat = scripted({"thought": "", "action": "run_gates"})
+    result = AgentSession(chat, Overlay(project), gates_fn=gates, max_steps=10).run("x")
+    assert len(calls) == 1                                   # só a primeira rodada executa
+    assert "Nada foi editado" in result.steps[1].observation
+    assert "Gates: 1 FAIL" in result.steps[1].observation
+    assert result.status == "error"                          # repetição sem progresso aborta
+
+
+def test_run_gates_runs_again_after_an_edit(project):
+    calls = []
+
+    def gates(ov):
+        calls.append(1)
+        return len(calls) > 1, "Gates"
+
+    chat = scripted(
+        {"thought": "", "action": "run_gates"},
+        {"thought": "", "action": "read_file", "path": "calc.py"},
+        {"thought": "", "action": "edit_file", "path": "calc.py", "old": "a - b", "new": "a + b"},
+        {"thought": "", "action": "run_gates"},
+        {"thought": "", "action": "finish", "summary": "ok"},
+    )
+    result = AgentSession(chat, Overlay(project), gates_fn=gates).run("x")
+    assert len(calls) == 2 and result.status == "finished" and result.gates_green is True

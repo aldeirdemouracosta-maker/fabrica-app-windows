@@ -168,6 +168,7 @@ class AgentSession:
         self._plan_warned = False
         self._compacted = 0
         self._rep_warned: set = set()
+        self._last_gates_text: str | None = None
 
     # ----- ciclo principal -----
 
@@ -318,9 +319,17 @@ class AgentSession:
     def _run_gates(self) -> tuple[str, bool]:
         if self.gates_fn is None:
             return "Gates indisponíveis nesta sessão.", False
+        if self._last_gates_text is not None and not self.edited_since_gates:
+            # Sem edição desde a última rodada o resultado seria idêntico: não gasta
+            # tempo rodando de novo e empurra o modelo para editar (ou encerrar).
+            hint = ("Nada foi editado desde o último run_gates; o resultado é o mesmo. "
+                    + ("Os gates estão verdes: use finish." if self.last_gates_green
+                       else "Edite o código com edit_file e rode run_gates de novo."))
+            return f"{hint}\n\n{self._last_gates_text}", bool(self.last_gates_green)
         self.on_event({"type": "gates"})
         green, text = self.gates_fn(self.overlay)
         self.last_gates_green = green
+        self._last_gates_text = text
         self.edited_since_gates = False
         return text, green
 
@@ -367,7 +376,7 @@ class AgentSession:
         self.on_event({"type": "step", "step": step})
 
     def _is_repeating(self, action: str, args: dict) -> bool:
-        if action in ("run_gates", "finish"):
+        if action == "finish":
             return False
         same = 0
         for s in reversed(self.steps):
