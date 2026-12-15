@@ -107,7 +107,8 @@ def test_repetition_is_stopped(project):
     chat = scripted({"thought": "", "action": "read_file", "path": "calc.py"})
     result = AgentSession(chat, Overlay(project), max_steps=10).run("x")
     assert result.status == "error"
-    assert len(result.steps) == 3
+    assert len(result.steps) == 4
+    assert "Mude de estratégia" in result.steps[2].observation      # avisa antes de abortar
 
 
 def test_cancel_stops_before_next_step(project):
@@ -266,3 +267,102 @@ def test_single_huge_step_does_not_break_prompt(project):
     AgentSession(chat, Overlay(project), context_tokens=4096, max_tokens=1024).run("x")
     assert len(chat.prompts) == 2 and len(chat.prompts[1]) <= (4096 - 1024) * 3
     assert "### Passo 1" in chat.prompts[1]
+
+
+def test_repetition_warning_lets_agent_recover(project):
+    chat = scripted(
+        {"thought": "", "action": "read_file", "path": "calc.py"},
+        {"thought": "", "action": "read_file", "path": "calc.py"},
+        {"thought": "", "action": "read_file", "path": "calc.py"},   # avisado, não aborta
+        {"thought": "", "action": "edit_file", "path": "calc.py", "old": "a - b", "new": "a + b"},
+        {"thought": "", "action": "finish", "summary": "ok"},
+    )
+    result = AgentSession(chat, Overlay(project)).run("x")
+    assert result.status == "finished"
+    assert "a + b" in result.diff
+
+
+def test_edit_keeps_line_break_when_model_drops_it(project):
+    (project / "f.py").write_text("def f()\n    return 1\n")
+    ov = Overlay(project)
+    ov.edit("f.py", "def f()\n", "def f():")
+    assert ov.read("f.py") == "def f():\n    return 1\n"
+
+
+def test_green_mode_refuses_editing_existing_tests(project):
+    chat = scripted(
+        {"thought": "", "action": "read_file", "path": "tests/test_calc.py"},
+        {"thought": "mudar o teste", "action": "edit_file", "path": "tests/test_calc.py",
+         "old": "== 4", "new": "== 0"},
+        {"thought": "", "action": "write_file", "path": "tests/test_novo.py", "content": "def test_x():\n    assert 1\n"},
+        {"thought": "", "action": "edit_file", "path": "tests/test_novo.py", "old": "assert 1", "new": "assert 2"},
+        {"thought": "", "action": "finish", "summary": "x"},
+    )
+    session = AgentSession(chat, Overlay(project), gates_fn=lambda ov: (True, "ok"), green_mode=True)
+    result = session.run("x")
+    # steps[0] é o run_gates inicial do modo verde
+    assert result.steps[2].ok is False and "não pode ser alterado" in result.steps[2].observation
+    assert result.steps[3].ok and result.steps[4].ok          # teste novo do próprio agente pode
+    assert "tests/test_calc.py" not in {c.path for c in result.changes}
+
+
+def test_normal_mode_still_edits_tests(project):
+    chat = scripted(
+        {"thought": "", "action": "read_file", "path": "tests/test_calc.py"},
+        {"thought": "", "action": "edit_file", "path": "tests/test_calc.py", "old": "== 4", "new": "== 5"},
+        {"thought": "", "action": "finish", "summary": "x"},
+    )
+    result = AgentSession(chat, Overlay(project)).run("x")
+    assert result.steps[1].ok
+
+
+def test_append_refuses_duplicate_definitions(project):
+    ov = Overlay(project)
+    with pytest.raises(AgentToolError, match="já define add"):
+        ov.edit("calc.py", "", "def add(a, b):\n    return a + b\n")
+    assert ov.read("calc.py") == "def add(a, b):\n    return a - b\n"   # nada mudou
+    ov.edit("calc.py", "", "def sub(a, b):\n    return a - b\n")          # função nova: ok
+    assert "def sub" in ov.read("calc.py")
+
+
+def test_append_duplicate_check_covers_go_and_js(tmp_path):
+    (tmp_path / "a.go").write_text("package a\n\nfunc Greet() string { return \"x\" }\n")
+    (tmp_path / "b.js").write_text("function total() {}\n")
+    ov = Overlay(tmp_path)
+    with pytest.raises(AgentToolError):
+        ov.edit("a.go", "", "func Greet() string { return \"y\" }")
+    with pytest.raises(AgentToolError):
+        ov.edit("b.js", "", "function total() { return 1 }")
+
+
+def test_run_gates_without_edits_reuses_result_and_is_not_rerun(project):
+    calls = []
+
+    def gates(ov):
+        calls.append(1)
+        return False, "Gates: 1 FAIL"
+
+    chat = scripted({"thought": "", "action": "run_gates"})
+    result = AgentSession(chat, Overlay(project), gates_fn=gates, max_steps=10).run("x")
+    assert len(calls) == 1                                   # só a primeira rodada executa
+    assert "Nada foi editado" in result.steps[1].observation
+    assert "Gates: 1 FAIL" in result.steps[1].observation
+    assert result.status == "error"                          # repetição sem progresso aborta
+
+
+def test_run_gates_runs_again_after_an_edit(project):
+    calls = []
+
+    def gates(ov):
+        calls.append(1)
+        return len(calls) > 1, "Gates"
+
+    chat = scripted(
+        {"thought": "", "action": "run_gates"},
+        {"thought": "", "action": "read_file", "path": "calc.py"},
+        {"thought": "", "action": "edit_file", "path": "calc.py", "old": "a - b", "new": "a + b"},
+        {"thought": "", "action": "run_gates"},
+        {"thought": "", "action": "finish", "summary": "ok"},
+    )
+    result = AgentSession(chat, Overlay(project), gates_fn=gates).run("x")
+    assert len(calls) == 2 and result.status == "finished" and result.gates_green is True

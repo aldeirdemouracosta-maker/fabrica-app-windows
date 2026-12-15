@@ -13,7 +13,7 @@ from app.audit.ai_audit import AIAuditRecord
 from app.privacy.redaction import redact_secrets
 from app.privacy.external_guard import decide_external_call
 from app.privacy.confirmation import ExternalConfirmationRequired
-from app.ai.profiles import AUTO_MODELS, is_auto_model
+from app.ai.profiles import is_auto_model
 from app.ai.endpoints import is_external
 
 

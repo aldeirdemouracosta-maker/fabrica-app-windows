@@ -28,9 +28,10 @@ def inventory(window):
                 walk(action.menu(), prefix + action.text() + " / ")
             elif not action.isSeparator():
                 menu.append({"label": prefix + action.text(), "enabled": action.isEnabled()})
-    walk(window.config_menu)
+    if hasattr(window, "config_menu"):
+        walk(window.config_menu)
     return {"buttons": buttons, "config_actions": menu,
-            "shortcuts": [{"label": a.text(), "key": a.shortcut().toString()} for a in window.desktop_actions]}
+            "shortcuts": [{"label": a.text(), "key": a.shortcut().toString()} for a in getattr(window, "desktop_actions", [])]}
 
 
 def main():
