@@ -7,7 +7,7 @@ from PySide6.QtCore import Signal
 from PySide6.QtGui import QFont, QTextCursor
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QPlainTextEdit, QPushButton, QLabel,
-    QLineEdit, QMessageBox, QSizePolicy
+    QLineEdit, QSizePolicy
 )
 
 from app.editor.document import DocumentState, load_document

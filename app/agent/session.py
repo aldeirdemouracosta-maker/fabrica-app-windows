@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 import json
+import re
 import shutil
 from typing import Callable
 
@@ -77,6 +78,10 @@ GREEN_RULE = """
 MODO "CORRIGIR ATÉ FICAR VERDE": o objetivo só está cumprido quando run_gates
 não tiver nenhum FAIL/ERROR depois da sua última edição. finish antes disso é recusado.
 """
+
+TEST_FILE_RE = re.compile(
+    r"(^|/)(tests?|__tests__|spec)/|(^|/)test_[^/]*$|(^|/)[^/]*_test\.[a-z]+$|"
+    r"(^|/)test\.[a-z]+$|\.(test|spec)\.[a-z]+$", re.I)
 
 CHARS_PER_TOKEN = 3
 INSTRUCTION_FILES = ("AGENTS.md", "CLAUDE.md", ".fabrica/instrucoes.md", "CONVENTIONS.md")
@@ -162,6 +167,7 @@ class AgentSession:
         self.plan: list[tuple[str, bool]] = []
         self._plan_warned = False
         self._compacted = 0
+        self._rep_warned: set = set()
 
     # ----- ciclo principal -----
 
@@ -196,6 +202,13 @@ class AgentSession:
             action = decision["action"]
             args = {k: v for k, v in decision.items() if k not in ("thought", "action")}
             if self._is_repeating(action, args):
+                key = (action, json.dumps(args, sort_keys=True, default=str))
+                if key not in self._rep_warned:
+                    self._rep_warned.add(key)
+                    self._record(decision.get("thought", ""), action, args,
+                                 "Ação repetida sem progresso. Mude de estratégia: edite o arquivo, "
+                                 "procure outro trecho ou rode run_gates.", ok=False)
+                    continue
                 self._record(decision.get("thought", ""), action, args,
                              "Ação repetida várias vezes sem progresso.", ok=False)
                 status, summary = "error", "O agente entrou em repetição e foi interrompido."
@@ -244,6 +257,7 @@ class AgentSession:
             if action in ("edit_file", "write_file"):
                 path = str(args.get("path", ""))
                 self._require_read(path)
+                self._guard_tests(path)
                 before = self.overlay.read(path) if self.overlay.exists(self.overlay._rel(path)) else None
                 if action == "edit_file":
                     rel = self.overlay.edit(path, str(args.get("old", "")), str(args.get("new", "")))
@@ -275,6 +289,15 @@ class AgentSession:
             # Ex.: nome de arquivo longo demais ou inválido inventado pelo modelo.
             return f"ERRO: caminho inválido ({e.strerror or e.__class__.__name__}).", False
         return f"ERRO: ação desconhecida '{action}'.", False
+
+    def _guard_tests(self, path: str):
+        """No modo "corrigir até ficar verde" não se altera teste existente: ajustar a
+        asserção ao bug daria um verde falso (regra 2 do produto)."""
+        rel = self.overlay._rel(path)
+        if self.green_mode and TEST_FILE_RE.search(rel) and (self.overlay.root / rel).is_file():
+            raise AgentToolError(
+                f"{rel} é um teste existente e não pode ser alterado neste modo. "
+                "Corrija o código que o teste exercita, não o teste.")
 
     def _require_read(self, path: str):
         """Como no Claude Code: só edita arquivo existente depois de lê-lo nesta sessão

@@ -229,6 +229,10 @@ class Overlay:
         if not old:
             return self.append(rel, new)
         text = self.read(rel)
+        # Modelo pequeno costuma copiar a quebra de linha de "old" mas esquecer a de "new",
+        # o que cola a linha seguinte na editada ("def f():    x = 1").
+        if new and old.endswith("\n") and not new.endswith("\n"):
+            new += "\n"
         count = text.count(old)
         if count > 1:
             raise AgentToolError(

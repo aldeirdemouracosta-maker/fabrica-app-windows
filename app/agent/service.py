@@ -5,7 +5,7 @@ import inspect
 
 from app.agent.context_builder import ContextBuilder
 from app.agent.proposal import parse_proposal, ChangeProposal, ProposalError, PROPOSAL_SCHEMA
-from app.agent.safety import ProposalPolicy, ProposalBlocked, verify_proposal, feedback_for, sha256_file, resolve_in_root, normalize_rel
+from app.agent.safety import ProposalPolicy, ProposalBlocked, verify_proposal, feedback_for, sha256_file, resolve_in_root
 from app.agent.transaction import ChangeTransaction
 from app.memory.store import ProjectMemory
 from app.skills.library import SkillLibrary

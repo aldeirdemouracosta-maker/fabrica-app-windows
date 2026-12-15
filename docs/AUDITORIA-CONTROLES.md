@@ -115,7 +115,7 @@ Os 12 atalhos constam do [guia desktop](GUIA-DESKTOP.md). Ctrl+S foi acionado po
 - **327 linhas** em sete construtores/helpers antigos da janela foram removidas após substituição pela composição nova.
 - O CSS anterior foi substituído por um tema compartilhado; `theme.py` apenas preserva o caminho de importação antigo.
 - Imports ligados à construção antiga e o indicador “GPU não medida” foram removidos da janela.
-- Módulos novos separam apresentação (`desktop_shell`, `desktop_components`, `desktop_theme`) de operações (`desktop_actions`) e serviços existentes. A arte decorativa fica em `app/ui/assets`.
+- A interface é montada em `app/ui/main_window.py` (tema em `desktop_theme`) e as operações ficam nos mixins `*_actions.py`. A camada `desktop_shell`/`desktop_components`/`desktop_actions` nunca foi ligada à janela e foi removida; a arte em `app/ui/assets` ficou sem uso.
 - Pastas antigas `app/terminal` e `app/widgets` contêm somente scaffolding vazio: não implementam um terminal e não foram apresentadas como funcionalidade. Seu custo de execução é desprezível; não é correto atribuir ganho de desempenho significativo à remoção de arquivos vazios.
 - Capturas, testes, relatórios e scripts de validação são material de desenvolvimento. Não são carregados pela interface durante o uso; sua presença no pacote de código-fonte não implica consumo de memória em execução.
 
