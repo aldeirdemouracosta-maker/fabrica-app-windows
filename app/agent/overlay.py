@@ -10,12 +10,17 @@ from __future__ import annotations
 from pathlib import Path
 import difflib
 import os
+import re
 import shutil
 import subprocess
 import tempfile
 
 from app.agent.proposal import FileChange
 from app.history.checkpoints import SKIP_DIRS
+
+# Definição de topo (Python, JS/TS, Go, Rust, Java/C#-like simples): nome capturado no grupo 2.
+DEF_RE = re.compile(
+    r"^(?:async\s+)?(def|class|function|func|fn)\s+(?:\([^)]*\)\s*)?([A-Za-z_][A-Za-z0-9_]*)", re.M)
 
 MAX_READ_CHARS = 12000
 MAX_LIST = 300
@@ -219,6 +224,12 @@ class Overlay:
         if not (new or "").strip():
             raise AgentToolError("Informe 'new' com o texto a acrescentar.")
         text = self.read(rel) if self.exists(rel) else ""
+        existing = {m.group(2) for m in DEF_RE.finditer(text)}
+        repeated = sorted({m.group(2) for m in DEF_RE.finditer(new)} & existing)
+        if repeated:
+            raise AgentToolError(
+                f"{rel} já define {', '.join(repeated)}. Acrescentar duplicaria o código: "
+                'use edit_file com "old" (o trecho atual copiado do arquivo) e "new" (o corrigido).')
         if text.strip():
             text = text.rstrip("\n") + "\n\n"
         self.changes[rel] = text + new.strip("\n") + "\n"

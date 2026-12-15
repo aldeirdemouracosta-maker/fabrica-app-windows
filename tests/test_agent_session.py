@@ -314,3 +314,22 @@ def test_normal_mode_still_edits_tests(project):
     )
     result = AgentSession(chat, Overlay(project)).run("x")
     assert result.steps[1].ok
+
+
+def test_append_refuses_duplicate_definitions(project):
+    ov = Overlay(project)
+    with pytest.raises(AgentToolError, match="já define add"):
+        ov.edit("calc.py", "", "def add(a, b):\n    return a + b\n")
+    assert ov.read("calc.py") == "def add(a, b):\n    return a - b\n"   # nada mudou
+    ov.edit("calc.py", "", "def sub(a, b):\n    return a - b\n")          # função nova: ok
+    assert "def sub" in ov.read("calc.py")
+
+
+def test_append_duplicate_check_covers_go_and_js(tmp_path):
+    (tmp_path / "a.go").write_text("package a\n\nfunc Greet() string { return \"x\" }\n")
+    (tmp_path / "b.js").write_text("function total() {}\n")
+    ov = Overlay(tmp_path)
+    with pytest.raises(AgentToolError):
+        ov.edit("a.go", "", "func Greet() string { return \"y\" }")
+    with pytest.raises(AgentToolError):
+        ov.edit("b.js", "", "function total() { return 1 }")
