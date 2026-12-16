@@ -203,7 +203,8 @@ class AgentSession:
             action = decision["action"]
             args = {k: v for k, v in decision.items() if k not in ("thought", "action")}
             if self._is_repeating(action, args):
-                key = (action, json.dumps(args, sort_keys=True, default=str))
+                key = (action, "" if action == "run_gates"
+                       else json.dumps(args, sort_keys=True, default=str))
                 if key not in self._rep_warned:
                     self._rep_warned.add(key)
                     self._record(decision.get("thought", ""), action, args,
@@ -380,7 +381,9 @@ class AgentSession:
             return False
         same = 0
         for s in reversed(self.steps):
-            if s.action == action and s.args == args:
+            # run_gates ignora argumentos: modelos que preenchem campos inventados
+            # ("summary", "note"...) a cada chamada não devem escapar da detecção.
+            if s.action == action and (action == "run_gates" or s.args == args):
                 same += 1
             else:
                 break

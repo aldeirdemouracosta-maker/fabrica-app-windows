@@ -366,3 +366,12 @@ def test_run_gates_runs_again_after_an_edit(project):
     )
     result = AgentSession(chat, Overlay(project), gates_fn=gates).run("x")
     assert len(calls) == 2 and result.status == "finished" and result.gates_green is True
+
+
+def test_run_gates_repetition_ignores_invented_arguments(project):
+    """Caso real (SWE-agent-LM-7B): run_gates com "summary"/"note" diferentes a cada chamada."""
+    replies = [{"thought": "", "action": "run_gates", "summary": f"tentativa {i}"} for i in range(8)]
+    result = AgentSession(scripted(*replies), Overlay(project), gates_fn=lambda ov: (False, "FAIL"),
+                          max_steps=10).run("x")
+    assert result.status == "error"
+    assert len(result.steps) <= 5                     # antes só abortava quando os argumentos coincidiam
