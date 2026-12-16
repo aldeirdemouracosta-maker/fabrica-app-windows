@@ -56,6 +56,9 @@ Ações:
               "old" deve conter TODAS as linhas a substituir: o que não estiver em
               "old" continua no arquivo.
               "old" vazio ("") acrescenta "new" no FIM do arquivo.
+- edit_file   {"path": "arq", "start_line": 9, "end_line": 10, "new": "linhas novas"}
+              troca as linhas 9 a 10 pelo texto "new" (sem "old"); use quando não conseguir
+              copiar o trecho exato. read_file com start_line/end_line mostra os números.
 - write_file  {"path": "arq", "content": "conteúdo completo"}   cria/substitui arquivo
 - run_gates   {}                                     roda compilação/testes reais
 - update_plan {"plan": ["[x] etapa feita", "[ ] próxima etapa"]}   plano/checklist
@@ -261,7 +264,11 @@ class AgentSession:
                 self._require_read(path)
                 self._guard_tests(path)
                 before = self.overlay.read(path) if self.overlay.exists(self.overlay._rel(path)) else None
-                if action == "edit_file":
+                if action == "edit_file" and args.get("start_line") and not args.get("old"):
+                    rel = self.overlay.edit_lines(path, args.get("start_line"), args.get("end_line"),
+                                                  str(args.get("new", "")))
+                    message = "Linhas trocadas (pendente de aprovação; os números de linha mudaram, releia)"
+                elif action == "edit_file":
                     rel = self.overlay.edit(path, str(args.get("old", "")), str(args.get("new", "")))
                     message = "Editado (pendente de aprovação)"
                 else:

@@ -28,6 +28,27 @@ MAX_SEARCH_HITS = 40
 VENV_DIRS = (".venv", "venv")
 
 
+def closest_block_hint(text: str, old: str, max_lines: int = 8) -> str:
+    """Quando "old" não existe, mostra o trecho do arquivo mais parecido, com números de
+    linha, para o modelo copiar de volta ou usar start_line/end_line."""
+    want = [l.strip() for l in old.strip("\n").splitlines() if l.strip()][:max_lines]
+    have = text.splitlines()
+    if not want or not have:
+        return ""
+    n = len(want)
+    key = "\n".join(want)
+    best, best_i = 0.0, -1
+    for i in range(max(1, len(have) - n + 1)):
+        ratio = difflib.SequenceMatcher(None, key, "\n".join(l.strip() for l in have[i:i + n])).ratio()
+        if ratio > best:
+            best, best_i = ratio, i
+    if best_i < 0 or best < 0.55:
+        return ""
+    block = "\n".join(f"{best_i + 1 + j}| {l}" for j, l in enumerate(have[best_i:best_i + n]))
+    return (f"\nTrecho mais parecido (linhas {best_i + 1}-{best_i + n}):\n{block}\n"
+            f'Copie exatamente esse texto em "old", ou use edit_file com start_line/end_line e "new".')
+
+
 class AgentToolError(RuntimeError):
     """Erro devolvido ao modelo como observação (não interrompe a sessão)."""
 
@@ -143,8 +164,10 @@ class Overlay:
                 raise AgentToolError("start_line/end_line precisam ser números.")
             if start > len(lines):
                 raise AgentToolError(f"O arquivo tem só {len(lines)} linhas.")
-            chunk = "".join(lines[start - 1:end])
-            return f"[linhas {start}-{end} de {len(lines)}]\n" + chunk[:MAX_READ_CHARS]
+            chunk = "".join(f"{n}| {l}" if l.endswith("\n") else f"{n}| {l}\n"
+                            for n, l in enumerate(lines[start - 1:end], start))
+            return (f"[linhas {start}-{end} de {len(lines)}] (o prefixo 'N| ' é só a numeração, "
+                    f"não faz parte do arquivo)\n" + chunk[:MAX_READ_CHARS])
         if len(text) > MAX_READ_CHARS:
             cut = text[:MAX_READ_CHARS]
             shown = cut.count("\n")
@@ -257,8 +280,28 @@ class Overlay:
         if fixed is None:
             raise AgentToolError(
                 f"'old' não encontrado em {rel}. Leia o arquivo de novo (read_file) e copie o trecho."
+                + closest_block_hint(text, old)
             )
         self.changes[rel] = fixed
+        return rel
+
+    def edit_lines(self, path: str, start_line, end_line, new: str):
+        """Troca as linhas start..end (1-based, inclusive) por ``new``. Alternativa a ``old``
+        para modelos que não copiam o trecho exato; ``new`` vazio apaga as linhas."""
+        rel = self._rel(path)
+        text = self.read(rel)
+        lines = text.splitlines(keepends=True)
+        try:
+            start = int(start_line)
+            end = int(end_line if end_line not in (None, "") else start)
+        except (TypeError, ValueError):
+            raise AgentToolError("start_line/end_line precisam ser números.")
+        if start < 1 or end < start or end > len(lines):
+            raise AgentToolError(f"Faixa {start}-{end} inválida: {rel} tem {len(lines)} linhas.")
+        replacement = new or ""
+        if replacement and not replacement.endswith("\n"):
+            replacement += "\n"
+        self.changes[rel] = "".join(lines[:start - 1]) + replacement + "".join(lines[end:])
         return rel
 
     # ----- resultado -----

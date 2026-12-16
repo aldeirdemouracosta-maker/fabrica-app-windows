@@ -375,3 +375,64 @@ def test_run_gates_repetition_ignores_invented_arguments(project):
                           max_steps=10).run("x")
     assert result.status == "error"
     assert len(result.steps) <= 5                     # antes só abortava quando os argumentos coincidiam
+
+
+GO_SRC = (
+    "package greet\n\nimport (\n\t\"fmt\"\n\t\"strings\"\n)\n\n"
+    "func Greet(names []string) string {\n"
+    "\treturn fmt.Sprintf(\"Ol\u00e1, %s!\", strings.Join(names, \" e \")\n}\n"
+)
+
+
+def test_ranged_read_is_numbered(tmp_path):
+    (tmp_path / "a.go").write_text(GO_SRC)
+    out = Overlay(tmp_path).read_for_model("a.go", 8, 9)
+    assert out.startswith("[linhas 8-9 de 10]")
+    assert "8| func Greet" in out and "9| \treturn fmt.Sprintf" in out
+
+
+def test_edit_lines_replaces_range_and_keeps_rest(tmp_path):
+    (tmp_path / "a.go").write_text(GO_SRC)
+    ov = Overlay(tmp_path)
+    ov.edit_lines("a.go", 9, 9, '\treturn fmt.Sprintf("Ol\u00e1, %s!", strings.Join(names, " e "))')
+    text = ov.read("a.go")
+    assert text.count("\n") == GO_SRC.count("\n")                    # mesmas linhas
+    assert 'strings.Join(names, " e "))\n}' in text and text.startswith("package greet")
+    ov.edit_lines("a.go", 9, 9, "")                                  # new vazio apaga
+    assert "Sprintf" not in ov.read("a.go")
+
+
+def test_edit_lines_rejects_bad_range(tmp_path):
+    (tmp_path / "a.go").write_text(GO_SRC)
+    ov = Overlay(tmp_path)
+    for s, e in ((0, 1), (5, 2), (1, 99)):
+        with pytest.raises(AgentToolError, match="inválida"):
+            ov.edit_lines("a.go", s, e, "x")
+    with pytest.raises(AgentToolError, match="números"):
+        ov.edit_lines("a.go", "a", 2, "x")
+
+
+def test_not_found_old_shows_closest_block_with_line_numbers(tmp_path):
+    (tmp_path / "a.go").write_text(GO_SRC)
+    ov = Overlay(tmp_path)
+    wrong = '\treturn fmt.Sprintf("Ol\u00e1, %s!", string(strings.Join(names, " e ")'   # cópia imprecisa
+    with pytest.raises(AgentToolError) as err:
+        ov.edit("a.go", wrong, "x")
+    msg = str(err.value)
+    assert "Trecho mais parecido (linhas 9-9)" in msg and "9| \treturn fmt.Sprintf" in msg
+    with pytest.raises(AgentToolError) as err:                          # nada parecido: sem dica
+        ov.edit("a.go", "completamente diferente\noutra coisa totalmente", "x")
+    assert "Trecho mais parecido" not in str(err.value)
+
+
+def test_agent_can_fix_with_line_range(tmp_path):
+    (tmp_path / "a.go").write_text(GO_SRC)
+    chat = scripted(
+        {"thought": "", "action": "read_file", "path": "a.go", "start_line": 8, "end_line": 10},
+        {"thought": "", "action": "edit_file", "path": "a.go", "start_line": 9, "end_line": 9,
+         "new": '\treturn fmt.Sprintf("Ol\u00e1, %s!", strings.Join(names, " e "))'},
+        {"thought": "", "action": "finish", "summary": "ok"},
+    )
+    result = AgentSession(chat, Overlay(tmp_path)).run("x")
+    assert result.status == "finished" and result.steps[1].ok
+    assert '" e "))' in result.diff
