@@ -75,6 +75,7 @@ impl Studio {
     fn send(&mut self, edit: bool, ctx: &egui::Context) {
         let (tx, rx) = mpsc::channel();
         self.job = Some((edit, rx));
+        self.answer.clear();
         let (port, m, g, c, ctx) = (
             self.port,
             self.model.clone(),
@@ -144,15 +145,15 @@ impl Studio {
             egui::Visuals::dark()
         };
         if !self.light {
-            visuals.panel_fill = rgb(5, 18, 30);
-            visuals.window_fill = rgb(9, 27, 43);
-            visuals.extreme_bg_color = rgb(3, 13, 23);
-            visuals.widgets.inactive.bg_fill = rgb(10, 42, 68);
-            visuals.widgets.inactive.weak_bg_fill = rgb(10, 42, 68);
+            visuals.panel_fill = rgb(26, 36, 46);
+            visuals.window_fill = rgb(35, 48, 61);
+            visuals.extreme_bg_color = rgb(17, 28, 37);
+            visuals.widgets.inactive.bg_fill = rgb(43, 60, 72);
+            visuals.widgets.inactive.weak_bg_fill = rgb(43, 60, 72);
             visuals.widgets.hovered.weak_bg_fill = rgb(10, 81, 130);
             visuals.override_text_color = Some(rgb(218, 235, 248));
             visuals.selection.bg_fill = rgb(7, 89, 151);
-            visuals.widgets.noninteractive.bg_stroke = egui::Stroke::new(1., rgb(42, 73, 94));
+            visuals.widgets.noninteractive.bg_stroke = egui::Stroke::new(1., rgb(73, 94, 106));
         }
         ctx.set_visuals(visuals);
         let accent = if self.light {
@@ -267,7 +268,7 @@ impl Studio {
                         let b = egui::Button::new(RichText::new(*label).size(14.))
                             .frame(active)
                             .fill(if active {
-                                rgb(8, 86, 145)
+                                rgb(27, 85, 101)
                             } else {
                                 Color32::TRANSPARENT
                             })
@@ -458,7 +459,7 @@ impl Studio {
                             .size((r.width() / 34.).clamp(12., 21.))
                             .color(rgb(89, 228, 253)),
                     );
-                    ui.add_space(r.height() * 0.07);
+                    ui.add_space(r.height() * 0.09);
                     ui.label(
                         RichText::new(
                             "Abra seu projeto, revise o código com a Ada e execute os testes.",
@@ -466,28 +467,16 @@ impl Studio {
                         .size((r.width() / 50.).clamp(13., 18.))
                         .color(Color32::WHITE),
                     );
-                    ui.add_space(r.height() * 0.1);
+                    ui.add_space(r.height() * 0.095);
                     ui.horizontal(|ui| {
-                        let pad = (r.width() * 0.13).min(125.);
+                        let pad = ((r.width() - 545.) * 0.34).clamp(6., 150.);
                         let w = (r.width() - 2. * pad - 16.) / 3.;
                         ui.add_space(pad);
                         for (i, name) in ["IMPORTAR ZIP", "ABRIR PROJETO", "NOVO PROJETO"]
                             .iter()
                             .enumerate()
                         {
-                            let b = egui::Button::new(
-                                RichText::new(*name)
-                                    .color(Color32::WHITE)
-                                    .size((w / 13.).clamp(11., 15.)),
-                            )
-                            .fill(if i == 0 {
-                                rgb(3, 111, 197)
-                            } else {
-                                rgb(5, 49, 86)
-                            })
-                            .stroke(egui::Stroke::new(1., rgb(95, 199, 255)))
-                            .min_size(egui::vec2(w, 48.));
-                            if ui.add_enabled(clean, b).clicked() {
+                            if metal_button(ui, i, name, w, clean) {
                                 match i {
                                     0 => self.import(ctx),
                                     1 => self.pick(),
@@ -565,12 +554,12 @@ fn background(ui: &egui::Ui, r: egui::Rect) {
         for i in 0..=40 {
             let (x, y) = (i as f32 / 40., j as f32 / 40.);
             let k = ((1. - (x - 0.5).abs() * 2.).max(0.)
-                * (0.3 + 0.7 * y)
-                * (1. - (y - 0.83).abs() * 0.75)
+                * (1. - 0.6 * y)
+                * (1. - (y - 0.1).abs() * 0.75)
                 * 90.) as u8;
             mesh.colored_vertex(
                 r.min + egui::vec2(r.width() * x, r.height() * y),
-                rgb(3 + k / 6, 12 + k * 2 / 3, 24 + k),
+                rgb(14 + k / 6, 24 + k / 3, 32 + k / 2),
             );
             if i > 0 && j > 0 {
                 let n = j * 41 + i;
@@ -581,16 +570,140 @@ fn background(ui: &egui::Ui, r: egui::Rect) {
     }
     let p = ui.painter_at(r);
     p.add(egui::Shape::mesh(mesh));
-    for n in -6..=6 {
-        let t = n as f32 * 0.12;
+    use egui::{pos2, vec2, Stroke};
+    for i in 0..32 {
+        let d = i as f32 * 50.;
+        let grid = Stroke::new(0.7, rgb(35, 52, 62));
         p.line_segment(
-            [
-                r.center() + egui::vec2(t * r.width() * 0.5, r.height() * 0.17),
-                r.center_bottom() + egui::vec2(t * r.width(), 0.),
-            ],
-            egui::Stroke::new(1., Color32::from_rgba_unmultiplied(37, 123, 175, 24)),
+            [r.left_top() + vec2(d, 0.), r.left_bottom() + vec2(d, 0.)],
+            grid,
+        );
+        p.line_segment(
+            [r.left_top() + vec2(0., d), r.right_top() + vec2(0., d)],
+            grid,
         );
     }
+    for sign in [-1., 1.] {
+        let corner = if sign < 0. {
+            r.right_top()
+        } else {
+            r.left_bottom()
+        };
+        let loc = |x: f32, y: f32| corner + vec2(x * sign, -y * sign);
+        for i in 0..5 {
+            let d = i as f32;
+            let line = Stroke::new(1.5, rgb(33, 63, 75));
+            let end = loc(135. + 15. * d, 22. + 12. * d);
+            p.add(egui::Shape::line(
+                vec![
+                    loc(0., 63. + 12. * d),
+                    loc(55. + d * 8., 63. + 12. * d),
+                    loc(96. + d * 8., 22. + 12. * d),
+                    end,
+                ],
+                line,
+            ));
+            p.circle_stroke(end, 3., line);
+        }
+        let x = corner.x + sign * 2.;
+        p.line_segment(
+            [pos2(x, r.center().y - 31.), pos2(x, r.center().y + 31.)],
+            Stroke::new(3., rgb(71, 217, 246)),
+        );
+    }
+    let a = r.min
+        + vec2(
+            r.width() * 0.19,
+            r.height() * 0.21
+                + (r.width() / 20.).clamp(20., 42.) * 1.2
+                + (r.width() / 34.).clamp(12., 21.) * 1.2
+                + 17.,
+        );
+    p.line_segment(
+        [a, a + vec2(r.width() * 0.62, 0.)],
+        Stroke::new(1., rgb(54, 117, 138)),
+    );
+    p.line_segment(
+        [a, a + vec2(r.width() * 0.10, 0.)],
+        Stroke::new(3., rgb(71, 224, 247)),
+    );
+}
+fn metal_button(ui: &mut egui::Ui, i: usize, name: &str, w: f32, enabled: bool) -> bool {
+    use egui::{pos2, vec2, Stroke};
+    let (r, response) = ui.allocate_exact_size(vec2(w, 56.), egui::Sense::click());
+    let light = [rgb(68, 227, 255), rgb(255, 184, 65), rgb(255, 97, 163)][i];
+    let p = ui.painter();
+    let poly = |pad: f32, fill: Color32, edge: Color32| {
+        let b = r.shrink(pad);
+        let (l, t, h, z) = (b.left(), b.top(), b.right(), b.bottom());
+        let n = 8. - pad * 0.5;
+        p.add(egui::Shape::convex_polygon(
+            vec![
+                pos2(l + n, t),
+                pos2(h - n, t),
+                pos2(h, t + n),
+                pos2(h, z - n),
+                pos2(h - n, z),
+                pos2(l + n, z),
+                pos2(l, z - n),
+                pos2(l, t + n),
+            ],
+            fill,
+            Stroke::new(1., edge),
+        ));
+    };
+    poly(0., rgb(57, 72, 82), rgb(116, 135, 146));
+    poly(3., rgb(14, 22, 31), rgb(31, 41, 51));
+    poly(
+        6.,
+        if enabled && response.hovered() {
+            rgb(57, 84, 102)
+        } else {
+            rgb(35, 51, 63)
+        },
+        light.gamma_multiply(0.65),
+    );
+    for y in [r.top() + 3., r.bottom() - 3.] {
+        for (size, k) in [(9., 0.08), (5., 0.18), (2.5, 1.)] {
+            p.line_segment(
+                [
+                    pos2(r.center().x - w * 0.22, y),
+                    pos2(r.center().x + w * 0.22, y),
+                ],
+                Stroke::new(size, light.gamma_multiply(k)),
+            );
+        }
+    }
+    let fs = (w / 13.).clamp(10., 16.);
+    let logo = if w > 155. {
+        ["⬇", "📂", "➕"][i]
+    } else {
+        ""
+    };
+    if !logo.is_empty() {
+        p.text(
+            r.left_center() + vec2(w * 0.13, 0.),
+            egui::Align2::CENTER_CENTER,
+            logo,
+            egui::FontId::proportional(18.),
+            light,
+        );
+    }
+    p.text(
+        r.center() + vec2(if logo.is_empty() { 0. } else { 10. }, 0.),
+        egui::Align2::CENTER_CENTER,
+        name,
+        egui::FontId::proportional(fs),
+        if enabled {
+            Color32::WHITE
+        } else {
+            Color32::GRAY
+        },
+    );
+    enabled
+        && response
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .clicked()
 }
 impl Studio {
     fn open(&mut self, p: PathBuf) {
