@@ -1,0 +1,65 @@
+name: Ada Windows x64
+on:
+  push:
+    branches: ["windows/ada-rust-asm"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 35
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: packaging/windows/fabrica-rs
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: fabrica-go/go.mod
+          cache-dependency-path: fabrica-go/go.sum
+      - name: Check x64 toolchains
+        run: |
+          rustup default stable-x86_64-pc-windows-msvc
+          rustc -Vv
+          go version
+          if ((go env GOARCH) -ne 'amd64') { throw 'Expected amd64' }
+      - name: Test and build Rust, SSE2 and Go
+        run: ./build.ps1
+      - name: Validate PE architecture and AdaTools
+        run: |
+          foreach ($name in 'Fabrica.exe','Fabrica-Go.exe','AdaTools.exe') {
+            $bytes = [IO.File]::ReadAllBytes((Resolve-Path "build/$name").Path)
+            $offset = [BitConverter]::ToInt32($bytes,60)
+            if ([BitConverter]::ToUInt16($bytes,$offset+4) -ne 0x8664) { throw "Invalid architecture $name" }
+            (Get-FileHash "build/$name").Hash + "  $name" | Add-Content build/SHA256.txt
+          }
+          $dir = Join-Path $env:RUNNER_TEMP 'ação teste'
+          New-Item -ItemType Directory -Path $dir
+          Set-Content "$dir/go.mod" "module example.org/smoke`ngo 1.23"
+          Set-Content "$dir/ok_test.go" 'package smoke; import "testing"; func TestOK(t *testing.T) {}'
+          $result = ./build/AdaTools.exe test $dir | Out-String
+          Write-Host $result
+          if ($LASTEXITCODE -ne 0 -or $result -notmatch 'PASS.*go test') { throw 'AdaTools failed' }
+      - name: Open Ada window
+        run: |
+          $proc = Start-Process ./build/Fabrica.exe -PassThru
+          try {
+            for ($i=0; $i -lt 40; $i++) {
+              Start-Sleep -Milliseconds 500
+              $proc.Refresh()
+              if ($proc.HasExited) { throw "Exited early ($($proc.ExitCode))" }
+              if ($proc.MainWindowTitle -like '*Windows x64*' -and $proc.Responding) { break }
+            }
+            if ($proc.MainWindowTitle -notlike '*Windows x64*' -or !$proc.Responding) { throw 'No responsive Ada window' }
+            Write-Host $proc.MainWindowTitle
+            if (!$proc.CloseMainWindow() -or !$proc.WaitForExit(10000) -or $proc.ExitCode -ne 0) { throw 'Shutdown failed' }
+          } finally { if (!$proc.HasExited) { $proc.Kill() } }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Fabrica-Ada-Windows-x64
+          path: packaging/windows/fabrica-rs/build/
+          if-no-files-found: error
