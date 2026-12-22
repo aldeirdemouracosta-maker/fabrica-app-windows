@@ -122,3 +122,30 @@ def test_unchanged_files_are_not_rehashed(tmp_path, monkeypatch):
     (root / "README.md").write_text("mudou\n")
     store.create("dois")
     assert hashed == ["README.md"]
+
+
+def test_same_mtime_and_size_do_not_hide_changes(tmp_path):
+    import os
+    root = make_project(tmp_path)
+    path = root / "README.md"
+    store = CheckpointStore(root)
+    path.write_bytes(b"123")
+    stamp = path.stat().st_mtime_ns
+    first = store.create("original")
+    path.write_bytes(b"456")
+    os.utime(path, ns=(stamp, stamp))
+    second = store.create("editado")
+    assert second != first
+    assert (first / "files" / "README.md").read_bytes() == b"123"
+    assert (second / "files" / "README.md").read_bytes() == b"456"
+
+
+def test_order_fixed_clock(tmp_path, monkeypatch):
+    import app.history.checkpoints as module
+    monkeypatch.setattr(module.time, "time_ns", lambda: 1700000000000000000)
+    root = make_project(tmp_path)
+    store = CheckpointStore(root, max_checkpoints=3)
+    for i in range(14):
+        (root / "README.md").write_text(str(i))
+        store.create(f"v{99-i}")
+    assert [c.reason for c in store.list()] == ["v86", "v87", "v88"]

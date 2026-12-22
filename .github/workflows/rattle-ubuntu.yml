@@ -25,13 +25,24 @@ jobs:
       - name: Instalar Qt e X virtual
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y xvfb xauth libegl1 libgl1 libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0 libxcb-xinerama0
+          sudo apt-get install -y xvfb xauth libegl1 libgl1 libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0 libxcb-xinerama0 libx11-xcb1 libxcb-xkb1 libxcb-randr0 libxcb-shape0 libxcb-xfixes0 libxcb-sync1 libxcb-shm0 libxcb-util1 libxcb-render0 libfontconfig1 libdbus-1-3
           python -m pip install -r requirements.txt
+          ldd "$(python -c 'import PySide6,os; print(os.path.dirname(PySide6.__file__))')/Qt/plugins/platforms/libqxcb.so"
       - name: Suíte Python
-        run: QT_QPA_PLATFORM=offscreen python -m pytest -q
+        run: QT_QPA_PLATFORM=offscreen python -m pytest -q -rs
       - name: Janela e editor em tela virtual
         if: always()
         run: xvfb-run -a -s '-screen 0 1920x1080x24' env QT_QPA_PLATFORM=xcb python -m pytest -s -q tests/test_ubuntu_desktop.py
       - name: Paridade com auxiliar C
         if: always()
         run: python rattle/paridade.py
+      - name: Capturar tela da Fábrica em projeto descartável
+        if: always()
+        run: xvfb-run -a -s '-screen 0 1920x1080x24' env QT_QPA_PLATFORM=xcb python rattle/capturas.py "$RUNNER_TEMP/prints"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Fabrica-Ubuntu-Prints
+          path: ${{ runner.temp }}/prints/*.png
+          if-no-files-found: error
+          retention-days: 7
