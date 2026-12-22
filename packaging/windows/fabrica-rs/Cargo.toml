@@ -9,8 +9,12 @@ serde_json="1"
 similar="2"
 ureq={version="2.12",default-features=false,features=["json"]}
 tempfile="3"
-eframe={version="0.31",default-features=false,features=["default_fonts","glow","x11"]}
+eframe={version="0.31",default-features=false,features=["default_fonts","wgpu","x11"]}
 rfd="0.15"
 image={version="0.25",default-features=false,features=["jpeg"]}
 [profile.release]
 strip=true
+
+# Enable Direct3D 12, including WARP on headless Windows hosts.
+[target.'cfg(windows)'.dependencies]
+wgpu={version="24",default-features=false,features=["dx12"]}

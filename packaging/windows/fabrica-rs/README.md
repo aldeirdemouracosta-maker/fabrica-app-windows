@@ -1,6 +1,6 @@
 # Fábrica App com Ada • Windows x64 • 0.1.0 experimental
 
-Extraia o ZIP inteiro e abra Fabrica.exe. Mantenha os três executáveis juntos. A tela principal requer Windows 10/11 x64 e driver gráfico com OpenGL compatível. O aplicativo não inclui modelo, servidor de IA nem ferramentas de compilação dos projetos.
+Extraia o ZIP inteiro e abra Fabrica.exe. Mantenha os três executáveis juntos. A tela principal requer Windows 10/11 x64 e driver gráfico compatível com wgpu (Direct3D 12 ou Vulkan). O aplicativo não inclui modelo, servidor de IA nem ferramentas de compilação dos projetos.
 
 ## Primeiro uso
 
@@ -17,4 +17,4 @@ Rust com eframe/egui para a interface inspirada no painel clássico, retrato de 
 
 Para compilar a partir da branch completa no Windows x64, instale Rust estável com MSVC, Visual Studio Build Tools com C++, SDK Windows e Go 1.25. Execute ./build.ps1 nesta pasta pelo PowerShell. Os binários ficam em build. O script usa overlay do Go sem alterar o arquivo de configuração original.
 
-Pacote de bancada compilado no Linux com Rust 1.88, MinGW e Go 1.25. Testes locais com servidor simulado. A execução em Windows real, a integração com modelos reais e o script PowerShell ainda precisam de validação. Sem assinatura digital.
+O fluxo Ada Windows x64 usa Windows Server 2022 com MSVC e PowerShell. Verifica os três executáveis e a abertura e o fechamento da janela antes de gerar o artefato. Confira o resultado da execução no GitHub Actions. Os testes de IA usam um servidor simulado. Modelos reais e Windows 10/11 em máquina física ainda precisam de validação. Sem assinatura digital.

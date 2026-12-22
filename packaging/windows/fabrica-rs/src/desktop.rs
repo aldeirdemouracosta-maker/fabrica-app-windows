@@ -153,7 +153,7 @@ impl Studio {
             visuals.widgets.hovered.weak_bg_fill = rgb(10, 81, 130);
             visuals.override_text_color = Some(rgb(218, 235, 248));
             visuals.selection.bg_fill = rgb(7, 89, 151);
-            visuals.widgets.noninteractive.bg_stroke = egui::Stroke::new(1., rgb(73, 94, 106));
+            visuals.widgets.noninteractive.bg_stroke = egui::Stroke::new(1.0_f32, rgb(73, 94, 106));
         }
         ctx.set_visuals(visuals);
         let accent = if self.light {
@@ -573,7 +573,7 @@ fn background(ui: &egui::Ui, r: egui::Rect) {
     use egui::{pos2, vec2, Stroke};
     for i in 0..32 {
         let d = i as f32 * 50.;
-        let grid = Stroke::new(0.7, rgb(35, 52, 62));
+        let grid = Stroke::new(0.7_f32, rgb(35, 52, 62));
         p.line_segment(
             [r.left_top() + vec2(d, 0.), r.left_bottom() + vec2(d, 0.)],
             grid,
@@ -592,7 +592,7 @@ fn background(ui: &egui::Ui, r: egui::Rect) {
         let loc = |x: f32, y: f32| corner + vec2(x * sign, -y * sign);
         for i in 0..5 {
             let d = i as f32;
-            let line = Stroke::new(1.5, rgb(33, 63, 75));
+            let line = Stroke::new(1.5_f32, rgb(33, 63, 75));
             let end = loc(135. + 15. * d, 22. + 12. * d);
             p.add(egui::Shape::line(
                 vec![
@@ -608,7 +608,7 @@ fn background(ui: &egui::Ui, r: egui::Rect) {
         let x = corner.x + sign * 2.;
         p.line_segment(
             [pos2(x, r.center().y - 31.), pos2(x, r.center().y + 31.)],
-            Stroke::new(3., rgb(71, 217, 246)),
+            Stroke::new(3.0_f32, rgb(71, 217, 246)),
         );
     }
     let a = r.min
@@ -621,11 +621,11 @@ fn background(ui: &egui::Ui, r: egui::Rect) {
         );
     p.line_segment(
         [a, a + vec2(r.width() * 0.62, 0.)],
-        Stroke::new(1., rgb(54, 117, 138)),
+        Stroke::new(1.0_f32, rgb(54, 117, 138)),
     );
     p.line_segment(
         [a, a + vec2(r.width() * 0.10, 0.)],
-        Stroke::new(3., rgb(71, 224, 247)),
+        Stroke::new(3.0_f32, rgb(71, 224, 247)),
     );
 }
 fn metal_button(ui: &mut egui::Ui, i: usize, name: &str, w: f32, enabled: bool) -> bool {
@@ -649,7 +649,7 @@ fn metal_button(ui: &mut egui::Ui, i: usize, name: &str, w: f32, enabled: bool) 
                 pos2(l, t + n),
             ],
             fill,
-            Stroke::new(1., edge),
+            Stroke::new(1.0_f32, edge),
         ));
     };
     poly(0., rgb(57, 72, 82), rgb(116, 135, 146));
@@ -664,7 +664,7 @@ fn metal_button(ui: &mut egui::Ui, i: usize, name: &str, w: f32, enabled: bool) 
         light.gamma_multiply(0.65),
     );
     for y in [r.top() + 3., r.bottom() - 3.] {
-        for (size, k) in [(9., 0.08), (5., 0.18), (2.5, 1.)] {
+        for (size, k) in [(9.0_f32, 0.08), (5., 0.18), (2.5, 1.)] {
             p.line_segment(
                 [
                     pos2(r.center().x - w * 0.22, y),

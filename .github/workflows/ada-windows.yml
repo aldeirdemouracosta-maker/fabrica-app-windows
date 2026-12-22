@@ -1,7 +1,8 @@
 name: Ada Windows x64
 on:
   push:
-    branches: ["windows/ada-rust-asm"]
+    branches: ["windows/ada-rust-asm", "main"]
+    paths: ["packaging/windows/fabrica-rs/**", "fabrica-go/**", ".github/workflows/ada-windows.yml"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -51,16 +52,24 @@ jobs:
           Write-Host $result
           if ($LASTEXITCODE -ne 0 -or $result -notmatch 'PASS.*go test') { throw 'AdaTools failed' }
       - name: Open Ada window
+        env:
+          FABRICA_WINDOW_TEST: '1'
         run: |
           $proc = Start-Process ./build/Fabrica.exe -PassThru
           try {
             for ($i=0; $i -lt 40; $i++) {
               Start-Sleep -Milliseconds 500
               $proc.Refresh()
-              if ($proc.HasExited) { throw "Exited early ($($proc.ExitCode))" }
+              if ($proc.HasExited) {
+                if (Test-Path ada-window-error.log) { Get-Content ada-window-error.log }
+                throw "Exited early ($($proc.ExitCode))"
+              }
               if ($proc.MainWindowTitle -like '*Windows x64*' -and $proc.Responding) { break }
             }
             if ($proc.MainWindowTitle -notlike '*Windows x64*' -or !$proc.Responding) { throw 'No responsive Ada window' }
+            Start-Sleep -Seconds 3
+            $proc.Refresh()
+            if ($proc.HasExited -or !$proc.Responding) { throw 'Ada stopped responding' }
             Write-Host $proc.MainWindowTitle
             if (!$proc.CloseMainWindow() -or !$proc.WaitForExit(10000) -or $proc.ExitCode -ne 0) { throw 'Shutdown failed' }
           } finally { if (!$proc.HasExited) { $proc.Kill() } }
