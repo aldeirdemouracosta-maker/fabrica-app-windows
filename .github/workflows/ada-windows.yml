@@ -7,7 +7,19 @@ on:
 permissions:
   contents: read
 jobs:
+  robot-ubuntu:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Exercise Ada controls and edit lifecycle without a display
+        working-directory: packaging/windows/fabrica-rs
+        run: cargo test --locked
   windows:
+    env:
+      PY_PYTHON3: '3.12'
     runs-on: windows-2022
     timeout-minutes: 35
     defaults:
@@ -25,7 +37,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: python -m pip install "pytest>=8,<9"
+      - name: Prepare the interpreter used by Windows gates
+        run: |
+          py -3 -m pip install pytest
+          if ($LASTEXITCODE -ne 0) { throw 'pytest installation failed' }
+          py -3 -c "import sys,pytest; print(sys.executable, pytest.__version__)"
       - name: Check x64 toolchains
         run: |
           rustup default stable-x86_64-pc-windows-msvc

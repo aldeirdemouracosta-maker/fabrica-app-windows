@@ -794,3 +794,7 @@ impl Studio {
         });
     }
 }
+
+#[cfg(test)]
+#[path = "../tests/ui/robot.rs"]
+mod robot;
