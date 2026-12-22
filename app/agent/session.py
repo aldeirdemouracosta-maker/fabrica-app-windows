@@ -6,6 +6,7 @@ próximo prompt. Edições ficam no ``Overlay`` (memória) até o usuário aprov
 o diff final; o agente não roda comandos livres, só os gates do app.
 """
 from __future__ import annotations
+from app.agent.rattle_policy import policy
 
 from dataclasses import dataclass, field
 import json
@@ -13,6 +14,7 @@ import re
 import shutil
 from typing import Callable
 
+from app.agent.rattle_policy import decide
 from app.agent.overlay import Overlay, AgentToolError, edited_snippet
 from app.agent.lint import quick_check, tidy_edit
 from app.agent.memory import add_note, load_memory
@@ -103,9 +105,7 @@ def load_project_instructions(root) -> str:
                 if total >= MAX_INSTRUCTION_CHARS:
                     break
     return "\n\n".join(parts)
-MAX_BAD_REPLIES = 3
 MAX_PLAN_ITEMS = 12
-MAX_REPEATS = 3
 
 
 @dataclass
@@ -180,13 +180,19 @@ class AgentSession:
         if self.green_mode:
             self._record("Verificar o estado atual dos testes.", "run_gates", {}, *self._run_gates())
 
-        for n in range(1, self.max_steps + 1):
-            if self.should_stop():
+        n = 0
+        while True:
+            exhausted = n >= self.max_steps
+            control = policy(19, not exhausted and bool(self.should_stop()), exhausted)
+            if control == 58:
+                break
+            if control == 57:
                 status, summary = "cancelled", "Cancelado pelo usuário."
                 break
+            n += 1
             self.on_event({"type": "thinking", "step": n})
             raw = self.chat_fn(self._build_prompt())
-            if self.should_stop():
+            if policy(19, bool(self.should_stop()), False) == 57:
                 status, summary = "cancelled", "Cancelado pelo usuário."
                 break
             try:
@@ -194,7 +200,7 @@ class AgentSession:
             except ProposalError as e:
                 bad_replies += 1
                 self._record("", "resposta_invalida", {}, f"Resposta recusada: {e}. Responda só o JSON.", ok=False)
-                if bad_replies >= MAX_BAD_REPLIES:
+                if decide(0, bad=bad_replies) == 21:
                     status, summary = "error", "O modelo devolveu respostas inválidas repetidamente."
                     break
                 continue
@@ -202,10 +208,16 @@ class AgentSession:
 
             action = decision["action"]
             args = {k: v for k, v in decision.items() if k not in ("thought", "action")}
-            if self._is_repeating(action, args):
-                key = (action, "" if action == "run_gates"
-                       else json.dumps(args, sort_keys=True, default=str))
-                if key not in self._rep_warned:
+            repeats = self._repeat_count(action, args)
+            key = (action, "" if action == "run_gates"
+                   else json.dumps(args, sort_keys=True, default=str)) if repeats else None
+            code = decide(ACTIONS.index(action) + 1, repeats=repeats,
+                          warned=key in self._rep_warned,
+                          pending=not self._plan_warned and any(not d for _, d in self.plan),
+                          green_mode=self.green_mode, changed=self.edited_since_gates,
+                          passed=self.last_gates_green)
+            if code in (22, 23):
+                if code == 22:
                     self._rep_warned.add(key)
                     self._record(decision.get("thought", ""), action, args,
                                  "Ação repetida sem progresso. Mude de estratégia: edite o arquivo, "
@@ -216,8 +228,8 @@ class AgentSession:
                 status, summary = "error", "O agente entrou em repetição e foi interrompido."
                 break
 
-            if action == "finish":
-                refusal = self._finish_refusal()
+            if code in (9, 24, 25, 26):
+                refusal = self._finish_refusal(code)
                 if refusal:
                     self._record(decision.get("thought", ""), action, args, refusal, ok=False)
                     continue
@@ -226,7 +238,7 @@ class AgentSession:
                 status = "finished"
                 break
 
-            observation, ok = self._execute(action, args)
+            observation, ok = self._execute(ACTIONS[code - 1], args)
             self._record(decision.get("thought", ""), action, args, observation, ok=ok)
 
         return AgentResult(
@@ -258,8 +270,7 @@ class AgentSession:
                 return "\n".join(hits) if hits else "Nenhuma ocorrência.", True
             if action in ("edit_file", "write_file"):
                 path = str(args.get("path", ""))
-                self._require_read(path)
-                self._guard_tests(path)
+                self._check_edit(path)
                 before = self.overlay.read(path) if self.overlay.exists(self.overlay._rel(path)) else None
                 if action == "edit_file":
                     rel = self.overlay.edit(path, str(args.get("old", "")), str(args.get("new", "")))
@@ -292,22 +303,17 @@ class AgentSession:
             return f"ERRO: caminho inválido ({e.strerror or e.__class__.__name__}).", False
         return f"ERRO: ação desconhecida '{action}'.", False
 
-    def _guard_tests(self, path: str):
-        """No modo "corrigir até ficar verde" não se altera teste existente: ajustar a
-        asserção ao bug daria um verde falso (regra 2 do produto)."""
+    def _check_edit(self, path: str):
         rel = self.overlay._rel(path)
-        if self.green_mode and TEST_FILE_RE.search(rel) and (self.overlay.root / rel).is_file():
+        unread = rel not in self.overlay.changes and rel not in self.read_paths and self.overlay.exists(rel)
+        protected = self.green_mode and TEST_FILE_RE.search(rel) and (self.overlay.root / rel).is_file()
+        code = decide(10, unread=unread, green_mode=self.green_mode, protected=protected)
+        if code == 30:
+            raise AgentToolError(f"Leia {rel} com read_file antes de alterá-lo.")
+        if code == 31:
             raise AgentToolError(
                 f"{rel} é um teste existente e não pode ser alterado neste modo. "
                 "Corrija o código que o teste exercita, não o teste.")
-
-    def _require_read(self, path: str):
-        """Como no Claude Code: só edita arquivo existente depois de lê-lo nesta sessão
-        (evita "old" inventado e edições que deixam a linha antiga no arquivo)."""
-        rel = self.overlay._rel(path)
-        if rel in self.overlay.changes or rel in self.read_paths or not self.overlay.exists(rel):
-            return
-        raise AgentToolError(f"Leia {rel} com read_file antes de alterá-lo.")
 
     def _after_edit(self, rel: str, message: str, snippet: str = "") -> tuple[str, bool]:
         problems = quick_check(rel, self.overlay.changes.get(rel, ""), self.overlay.root)
@@ -320,7 +326,7 @@ class AgentSession:
     def _run_gates(self) -> tuple[str, bool]:
         if self.gates_fn is None:
             return "Gates indisponíveis nesta sessão.", False
-        if self._last_gates_text is not None and not self.edited_since_gates:
+        if decide(11, cached=self._last_gates_text is not None, changed=self.edited_since_gates) == 32:
             # Sem edição desde a última rodada o resultado seria idêntico: não gasta
             # tempo rodando de novo e empurra o modelo para editar (ou encerrar).
             hint = ("Nada foi editado desde o último run_gates; o resultado é o mesmo. "
@@ -355,17 +361,15 @@ class AgentSession:
     def _render_plan(self) -> str:
         return "\n".join(f"[{'x' if d else ' '}] {t}" for t, d in self.plan)
 
-    def _finish_refusal(self) -> str:
+    def _finish_refusal(self, code: int) -> str:
         pending = [t for t, d in self.plan if not d]
-        if pending and not self._plan_warned:
+        if code == 24:
             self._plan_warned = True
             return ("Recusado: o plano ainda tem etapas pendentes: " + "; ".join(pending)
                     + ". Conclua-as, ou envie update_plan marcando [x] o que já foi feito.")
-        if not self.green_mode:
-            return ""
-        if self.edited_since_gates:
+        if code == 25:
             return "Recusado: houve edições depois do último run_gates. Rode run_gates antes de finish."
-        if not self.last_gates_green:
+        if code == 26:
             return "Recusado: os gates ainda têm FAIL/ERROR. Corrija e rode run_gates."
         return ""
 
@@ -376,9 +380,9 @@ class AgentSession:
         self.steps.append(step)
         self.on_event({"type": "step", "step": step})
 
-    def _is_repeating(self, action: str, args: dict) -> bool:
+    def _repeat_count(self, action: str, args: dict) -> int:
         if action == "finish":
-            return False
+            return 0
         same = 0
         for s in reversed(self.steps):
             # run_gates ignora argumentos: modelos que preenchem campos inventados
@@ -387,7 +391,7 @@ class AgentSession:
                 same += 1
             else:
                 break
-        return same >= MAX_REPEATS - 1
+        return same
 
     def _parse(self, raw: str) -> dict:
         data = extract_json_object(raw)

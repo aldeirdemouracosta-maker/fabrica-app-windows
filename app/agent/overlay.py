@@ -6,6 +6,7 @@ diff final. Para rodar gates, ``materialize`` cria uma cópia temporária do
 projeto com as edições aplicadas.
 """
 from __future__ import annotations
+from app.agent.rattle_policy import policy, unique_match
 
 from pathlib import Path
 import difflib
@@ -41,11 +42,9 @@ def fuzzy_replace(text: str, old: str, new: str) -> str | None:
         return None
     key = [l.strip() for l in old_lines]
     n = len(key)
-    matches = [i for i in range(len(lines) - n + 1)
-               if [lines[i + j].strip() for j in range(n)] == key]
-    if len(matches) != 1:
+    i = unique_match(lines, key)
+    if i is None:
         return None
-    i = matches[0]
     # Ajusta a indentação do trecho novo pela diferença encontrada na 1ª linha não vazia.
     first = next(j for j, l in enumerate(old_lines) if l.strip())
     file_indent = _indent(lines[i + first])
@@ -237,19 +236,20 @@ class Overlay:
 
     def edit(self, path: str, old: str, new: str):
         rel = self._rel(path)
-        if not old:
+        text = self.read(rel) if old else ""
+        count = text.count(old) if old else 0
+        result = policy(17, bool(old), min(count, 2))
+        if result == 53:
             return self.append(rel, new)
-        text = self.read(rel)
         # Modelo pequeno costuma copiar a quebra de linha de "old" mas esquecer a de "new",
         # o que cola a linha seguinte na editada ("def f():    x = 1").
         if new and old.endswith("\n") and not new.endswith("\n"):
             new += "\n"
-        count = text.count(old)
-        if count > 1:
+        if result == 54:
             raise AgentToolError(
                 f"'old' aparece {count} vezes em {rel}. Inclua mais linhas para torná-lo único."
             )
-        if count == 1:
+        if result == 55:
             self.changes[rel] = text.replace(old, new or "", 1)
             return rel
         # Tolerância (ideia do Aider): modelos pequenos erram espaços e indentação.

@@ -1,0 +1,10 @@
+{
+  "name": "Fábrica Rattle • compilação Linux",
+  "image": "mcr.microsoft.com/devcontainers/base:ubuntu-24.04",
+  "features": {
+    "ghcr.io/devcontainers/features/rust:1": {},
+    "ghcr.io/devcontainers/features/go:1": {"version": "1.25"}
+  },
+  "hostRequirements": {"cpus": 8, "memory": "32gb", "storage": "64gb"},
+  "postCreateCommand": "bash .devcontainer/setup.sh"
+}

@@ -1,5 +1,6 @@
 
 from __future__ import annotations
+from app.agent.rattle_policy import policy as choose
 from pathlib import Path
 import inspect
 
@@ -151,7 +152,7 @@ class EngineeringAgent:
         # Uma única rodada com o resultado real da verificação (nunca mais que isso).
         rounds = max(0, min(policy.feedback_rounds, 1))
         feedback = feedback_for(proposal.report) if rounds and not proposal.report.can_apply else ""
-        if feedback:
+        if choose(15, bool(rounds), proposal.report.can_apply, bool(feedback), False) == 47:
             retry_prompt = (
                 prompt + "\n\nSUA PROPOSTA ANTERIOR (arquivos completos):\n" + _render_changes(proposal)
                 + "\n\nRESULTADO REAL DA VERIFICAÇÃO (feito pelo Fábrica numa cópia):\n" + feedback
@@ -194,14 +195,14 @@ class EngineeringAgent:
         report = getattr(proposal, "report", None)
         if report is None:
             return  # proposta montada à mão (sem verificação); a confirmação humana continua
-        if not report.can_apply:
+        if choose(16, report.can_apply, False, False) == 49:
             raise ProposalBlocked(f"Proposta bloqueada — {report.state}.\n{report.describe()}")
         from app.agent.safety import proposal_digest
-        if proposal_digest(proposal) != report.proposal_digest:
+        if choose(16, True, proposal_digest(proposal) != report.proposal_digest, False) == 50:
             raise ProposalBlocked("A proposta mudou depois da verificação. Gere e verifique de novo.")
         root = Path(project_root).resolve()
         for rel, digest in report.original_hashes.items():
-            if sha256_file(resolve_in_root(root, rel)) != digest:
+            if choose(16, True, False, sha256_file(resolve_in_root(root, rel)) != digest) == 51:
                 raise ProposalBlocked(
                     f"{rel} mudou desde a revisão. Gere uma nova proposta; nada foi alterado.")
 

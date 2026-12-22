@@ -57,7 +57,8 @@ class Panel(QFrame):
 class MainWindow(AIActionsMixin, AgentActionsMixin, ProjectActionsMixin, GateActionsMixin, DialogActionsMixin, QMainWindow):
     def __init__(self, paths: AppPaths | None = None):
         super().__init__()
-        self.setWindowTitle(f"FÁBRICA - APP {APP_VERSION} — Local AI Software Engineering")
+        motor = "Rattle + Python" if os.environ.get("FABRICA_RATTLE") else "Python"
+        self.setWindowTitle(f"FÁBRICA - APP {APP_VERSION} — Prévia Rattle • {motor}")
         self.resize(1600, 920)
         self.setMinimumSize(1180, 720)
         self.setStyleSheet(STYLE)
