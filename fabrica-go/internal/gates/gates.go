@@ -94,6 +94,11 @@ func hasPyTests(root string) bool {
 
 // Detect escolhe os gates pelo tipo de projeto.
 func Detect(root string) []Gate {
+	return detect(root, root)
+}
+
+// Keep the original interpreter, but include tests staged in the temporary copy.
+func detect(root, staged string) []Gate {
 	var gs []Gate
 	if exists(root, "go.mod") {
 		gs = append(gs, Gate{"go build", []string{"go", "build", "./..."}}, Gate{"go test", []string{"go", "test", "./..."}})
@@ -111,10 +116,10 @@ func Detect(root string) []Gate {
 			gs = append(gs, Gate{"npm test", []string{npm, "test", "--silent"}})
 		}
 	}
-	if hasPyFiles(root) {
+	if hasPyFiles(staged) {
 		py := python(root)
 		gs = append(gs, Gate{"python compile", append(append([]string{}, py...), "-m", "compileall", "-q", ".")})
-		if hasPyTests(root) {
+		if hasPyTests(staged) {
 			gs = append(gs, Gate{"pytest", append(append([]string{}, py...), "-m", "pytest", "-q", "-x", "--no-header", "-p", "no:cacheprovider")})
 		}
 	}
@@ -131,7 +136,7 @@ type Pending struct {
 // Run copia o projeto para uma pasta temporária, aplica as edições e roda os gates.
 func Run(ctx context.Context, root string, pending []Pending, timeout time.Duration, progress func(string)) ([]Result, error) {
 	gs := Detect(root)
-	if len(gs) == 0 {
+	if len(gs) == 0 && len(pending) == 0 {
 		return nil, nil
 	}
 	tmp, err := os.MkdirTemp("", "fabrica-gates-")
@@ -144,8 +149,8 @@ func Run(ctx context.Context, root string, pending []Pending, timeout time.Durat
 	}
 	for _, p := range pending {
 		dst := filepath.Join(tmp, filepath.FromSlash(p.Rel))
-		if !strings.HasPrefix(dst, tmp) {
-			continue
+		if !filepath.IsLocal(p.Rel) {
+			return nil, fmt.Errorf("caminho inválido: %s", p.Rel)
 		}
 		if p.Delete {
 			_ = os.Remove(dst)
@@ -157,6 +162,9 @@ func Run(ctx context.Context, root string, pending []Pending, timeout time.Durat
 		}
 	}
 	var out []Result
+	if len(pending) > 0 {
+		gs = detect(root, tmp)
+	}
 	for _, g := range gs {
 		if progress != nil {
 			progress(g.Name)

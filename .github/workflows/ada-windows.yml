@@ -21,6 +21,10 @@ jobs:
         with:
           go-version-file: fabrica-go/go.mod
           cache-dependency-path: fabrica-go/go.sum
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install "pytest>=8,<9"
       - name: Check x64 toolchains
         run: |
           rustup default stable-x86_64-pc-windows-msvc
@@ -28,6 +32,8 @@ jobs:
           go version
           if ((go env GOARCH) -ne 'amd64') { throw 'Expected amd64' }
       - name: Test and build Rust, SSE2 and Go
+        env:
+          FABRICA_REQUIRE_PYTEST: '1'
         run: ./build.ps1
       - name: Validate PE architecture and AdaTools
         run: |
@@ -63,3 +69,4 @@ jobs:
           name: Fabrica-Ada-Windows-x64
           path: packaging/windows/fabrica-rs/build/
           if-no-files-found: error
+
