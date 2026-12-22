@@ -35,7 +35,10 @@ func TestRealPygameScreenTest(t *testing.T) {
 	if _, err := e.Send("crie testes de tela para o jogo"); err != nil {
 		t.Fatal(err)
 	}
-	tk := waitTask(t, e, func(t tasks.Task) bool { return t.Status != tasks.Queued && t.Status != tasks.Running })
+	// Review is also published during automatic application. Wait for completion.
+	tk := waitTask(t, e, func(t tasks.Task) bool {
+		return t.Status != tasks.Queued && t.Status != tasks.Running && !e.Status().Working
+	})
 	if tk.Status != tasks.Applied || tk.Gates != "verdes" {
 		t.Fatalf("status %s, testes %s: %s\n%s", tk.Status, tk.Gates, tk.Summary, strings.Join(tk.Log, "\n"))
 	}

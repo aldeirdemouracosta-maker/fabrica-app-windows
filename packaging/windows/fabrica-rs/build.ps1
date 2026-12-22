@@ -5,7 +5,7 @@ function Invoke-Checked {
     & $Exe @Params
     if ($LASTEXITCODE -ne 0) { throw "$Exe falhou ($LASTEXITCODE)" }
 }
-Invoke-Checked cargo @('test','--locked')
+Invoke-Checked cargo @('test','--release','--locked')
 Invoke-Checked cargo @('build','--release','--locked')
 $out = (New-Item -ItemType Directory -Force build).FullName
 Copy-Item target/release/fabrica.exe "$out/Fabrica.exe"
