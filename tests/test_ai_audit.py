@@ -1,6 +1,6 @@
 
 from pathlib import Path
-import tempfile, json
+import tempfile
 from app.audit.ai_audit import AIAuditLogger, AIAuditRecord
 
 def test_audit_does_not_need_prompt_content():

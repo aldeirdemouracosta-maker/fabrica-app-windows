@@ -75,6 +75,32 @@ class EditorTabs(QTabWidget):
             dirty = bool(widget.state and widget.state.dirty)
             self.setTabText(idx, path.name + (" *" if dirty else ""))
 
+    def reload_from_disk(self) -> list[str]:
+        """Recarrega abas sem alterações pendentes; fecha as de arquivos removidos.
+
+        Devolve os nomes das abas com edições não salvas (não são tocadas).
+        """
+        kept_dirty = []
+        for i in reversed(range(self.count())):
+            w = self.widget(i)
+            if not isinstance(w, EditorWidget) or not w.state:
+                continue
+            path = w.state.path
+            if w.state.dirty:
+                kept_dirty.append(path.name)
+                continue
+            if not path.exists():
+                self._by_path.pop(str(path.resolve()).lower(), None)
+                self.removeTab(i)
+                w.deleteLater()
+                continue
+            try:
+                w.open_file(path)
+                self._sync_title(path, w)
+            except Exception:
+                pass
+        return kept_dirty
+
     def open_file_at_line(self, path: Path, line: int, column: int = 1):
         widget = self.open_file(path)
         block = widget.editor.document().findBlockByNumber(max(0, int(line)-1))

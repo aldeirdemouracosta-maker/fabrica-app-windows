@@ -49,3 +49,15 @@ def test_summary():
     assert s["FAIL"] == 1
     assert s["SKIP"] == 1
     assert s["total"] == 4
+
+
+def test_conclusion_score_ignores_skip_and_counts_errors():
+    from app.gates.runner import GateResult, conclusion_score
+
+    def R(status):
+        return GateResult("g", status, [], 0, 0.0, "")
+
+    assert conclusion_score([]) is None
+    assert conclusion_score([R("SKIP"), R("SKIP")]) is None
+    assert conclusion_score([R("PASS"), R("SKIP")]) == 100
+    assert conclusion_score([R("PASS"), R("FAIL"), R("ERROR"), R("SKIP")]) == 33

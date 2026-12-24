@@ -3,10 +3,23 @@ from __future__ import annotations
 
 from dataclasses import dataclass, asdict
 from pathlib import Path
-import json
 from app.core.atomic_json import AtomicJSONStore
 
 TASKS = ("chat", "code", "analysis", "ui", "fix", "light")
+
+# Respostas de código trazem arquivos inteiros: 1024 tokens cortavam o JSON no meio.
+TASK_DEFAULTS = {
+    "chat": {"max_tokens": 1024, "context_window": 8192},
+    "light": {"max_tokens": 512, "context_window": 4096},
+    "analysis": {"max_tokens": 2048, "context_window": 16384},
+    "code": {"max_tokens": 4096, "context_window": 16384},
+    "fix": {"max_tokens": 4096, "context_window": 16384},
+    "ui": {"max_tokens": 4096, "context_window": 16384},
+}
+
+
+def default_policy(task: str) -> "TaskPolicy":
+    return TaskPolicy(task=task, **TASK_DEFAULTS.get(task, {}))
 
 @dataclass
 class TaskPolicy:
@@ -36,10 +49,10 @@ class TaskPolicyManager:
     def get(self, task: str) -> TaskPolicy:
         for item in self._load().get("policies", []):
             if item.get("task") == task:
-                base = asdict(TaskPolicy(task=task))
+                base = asdict(default_policy(task))
                 base.update(item)
                 return TaskPolicy(**base)
-        return TaskPolicy(task=task)
+        return default_policy(task)
 
     def set(self, policy: TaskPolicy):
         data = self._load()

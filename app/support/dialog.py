@@ -11,9 +11,11 @@ from app.support.bundle import SupportBundleBuilder
 
 
 class SupportDialog(QDialog):
-    def __init__(self, app_root, parent=None):
+    def __init__(self, app_root, paths=None, parent=None, state_root=None):
         super().__init__(parent)
         self.app_root = Path(app_root)
+        self.paths = paths
+        self.state_root = Path(state_root) if state_root else self.app_root
         self.setWindowTitle("Suporte / Diagnóstico")
         self.resize(700, 500)
 
@@ -45,7 +47,8 @@ class SupportDialog(QDialog):
         outer.addWidget(btn)
 
     def generate_bundle(self):
-        default = str(self.app_root / "support" / "fabrica-app-support.zip")
+        out_dir = self.paths.support_dir if self.paths else self.app_root / "support"
+        default = str(out_dir / "fabrica-app-support.zip")
         filename, _ = QFileDialog.getSaveFileName(
             self,
             "Salvar pacote de suporte",
@@ -55,7 +58,13 @@ class SupportDialog(QDialog):
         if not filename:
             return
 
-        result = SupportBundleBuilder(self.app_root).build(Path(filename))
+        builder = SupportBundleBuilder(
+            self.app_root,
+            state_root=self.state_root,
+            config_dir=self.paths.config_dir if self.paths else None,
+            logs_dir=self.paths.logs_dir if self.paths else None,
+        )
+        result = builder.build(Path(filename))
         QMessageBox.information(
             self,
             "Pacote de suporte",

@@ -52,9 +52,12 @@ class FirstRunDialog(QDialog):
         w = QWidget()
         l = QVBoxLayout(w)
         l.addWidget(QLabel(
-            "O Fábrica App pode trabalhar com IA local ou com API externa.\n\n"
-            "Nesta configuração inicial vamos detectar hardware, Vulkan e backends "
-            "como Ollama, LM Studio e llama.cpp. Nenhuma chave de API é obrigatória."
+            "O Fábrica é um agente de programação que usa IA local.\n\n"
+            "Recomendado: llama.cpp (llama-server, build Vulkan), por exemplo:\n"
+            "  llama-server -m modelo.gguf -ngl 99 -c 16384 --jinja --port 8080\n\n"
+            "Também funcionam KoboldCpp, Jan, llamafile, LocalAI, LM Studio e Ollama. "
+            "Nesta configuração vamos detectar hardware, Vulkan e servidores locais. "
+            "Nenhuma chave de API é obrigatória."
         ))
         l.addStretch()
         return w
@@ -146,19 +149,19 @@ class FirstRunDialog(QDialog):
     def _populate_profiles(self):
         self.profile_combo.clear()
         profiles = self.pm.list_profiles()
-        selected = 0
+        selected = None
 
         for i, p in enumerate(profiles):
             self.profile_combo.addItem(
                 f"{p.name} — {p.base_url} — {p.model}",
                 p.id
             )
-            if self.recommendation and p.provider == self.recommendation.provider:
+            if selected is None and self.recommendation and p.provider == self.recommendation.provider:
                 if p.base_url.rstrip("/") == self.recommendation.endpoint.rstrip("/"):
                     selected = i
 
         if profiles:
-            self.profile_combo.setCurrentIndex(selected)
+            self.profile_combo.setCurrentIndex(selected or 0)
 
         if self.recommendation:
             self.backend_summary.setText(

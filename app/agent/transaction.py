@@ -4,7 +4,8 @@ from pathlib import Path
 import difflib
 import json
 import shutil
-import time
+
+from app.history.checkpoints import unique_id
 
 class TransactionError(RuntimeError):
     pass
@@ -47,18 +48,8 @@ class ChangeTransaction:
         return "\n".join(p for p in parts if p.strip())
 
     def apply(self, changes, summary: str = "") -> str:
-        # Ids únicos: duas aplicações no mesmo segundo reutilizavam o diretório e o segundo backup
-        # sobrescrevia o original, tornando o rollback incapaz de restaurar o arquivo.
-        base_id = time.strftime("%Y%m%d-%H%M%S")
-        tx_id, n = base_id, 1
-        while True:
-            tx_dir = self.tx_root / tx_id
-            try:
-                tx_dir.mkdir(parents=True, exist_ok=False)
-                break
-            except FileExistsError:
-                n += 1
-                tx_id = f"{base_id}-{n}"
+        tx_id = unique_id(self.tx_root)
+        tx_dir = self.tx_root / tx_id
         backup_dir = tx_dir / "backup"
         backup_dir.mkdir(parents=True, exist_ok=True)
 

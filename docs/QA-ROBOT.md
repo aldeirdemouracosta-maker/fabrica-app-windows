@@ -1,7 +1,7 @@
 # Robô de QA
 
-`validation/qa_robot.py` roda cenários reais do app contra 16 projetos genéricos descartáveis
-(`validation/sample_projects.py`: Python, Node, Rust, Go, Java, C/CMake, .NET, site estático, nomes Unicode,
+`packaging/windows/validation/qa_robot.py` roda cenários reais do app contra 16 projetos genéricos descartáveis
+(`packaging/windows/validation/sample_projects.py`: Python, Node, Rust, Go, Java, C/CMake, .NET, site estático, nomes Unicode,
 arquivos grandes/binários, projeto vazio, segredo no código) e 4 ZIPs. Sem rede e sem IA real (IA roteirizada).
 
 Cenários por projeto: abrir + detectar stack + checkpoint; montar contexto; propor→diff→aplicar→rollback;
@@ -9,7 +9,7 @@ ids de transação distintos; recusa de caminhos hostis; recusa de saída invál
 ZIPs: válido, Zip Slip, caminho absoluto, 64 MiB de zeros.
 
 ```bash
-python validation/qa_robot.py --out relatorio.json
+python packaging/windows/validation/qa_robot.py --out relatorio.json
 ```
 
 Status: PASS, FAIL/ERROR (código de saída 1) e GAP (lacuna conhecida, não falha a execução).

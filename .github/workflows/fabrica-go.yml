@@ -1,0 +1,172 @@
+name: fabrica-go
+
+on:
+  push:
+    paths: ["fabrica-go/**", ".github/workflows/fabrica-go.yml"]
+  pull_request:
+    paths: ["fabrica-go/**", ".github/workflows/fabrica-go.yml"]
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: fabrica-go } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version-file: fabrica-go/go.mod, cache-dependency-path: fabrica-go/go.sum }
+      - run: go vet ./internal/... ./cmd/...
+      - run: go test ./internal/... -count=1
+      # Baixa de verdade um repositório externo (anthropics/skills), fora do
+      # nosso controle — se ele mudar de estrutura ou o GitHub estiver fora do
+      # ar, isso não pode travar o CI do Fábrica; só avisa.
+      - name: Instalar skills de verdade do GitHub (anthropics/skills)
+        continue-on-error: true
+        run: FABRICA_NET=1 go test ./internal/skills -run TestInstallFromGitHub -count=1 -v
+
+  # Robô (Playwright) que abre a tela real no navegador e clica em todos os botões,
+  # com o motor de verdade e uma IA falsa.
+  e2e:
+    runs-on: ubuntu-24.04 # o Playwright 1.56 ainda não suporta o ubuntu-latest (26.04)
+    needs: test
+    defaults: { run: { working-directory: fabrica-go } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version-file: fabrica-go/go.mod, cache-dependency-path: fabrica-go/go.sum }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm install --no-save playwright@1.56.1 && npx playwright install --with-deps chromium
+      - run: SHOTS=$PWD/e2e-prints bash e2e/run.sh
+      - name: Robô de tela de verdade (Playwright MCP) clicando num botão
+        run: |
+          exe=$(ls -d ~/.cache/ms-playwright/chromium-*/chrome-linux*/chrome | head -1)
+          FABRICA_REAL_PLAYWRIGHT=1 PLAYWRIGHT_EXECUTABLE="$exe" go test ./internal/engine -run TestRealPlaywright -count=1 -v
+      - name: Teste de tela de verdade num jogo pygame (skill "testar a tela")
+        run: |
+          python3 -m venv /tmp/uivenv && /tmp/uivenv/bin/pip install -q pytest pygame
+          FABRICA_UI_VENV=/tmp/uivenv go test ./internal/engine -run TestRealPygame -count=1 -v
+      # mini-SWE-agent de verdade (versão fixa) corrigindo um bug pelo motor do
+      # Fábrica, contra um servidor de IA falso: prova a cadeia inteira.
+      - name: mini-SWE-agent de verdade corrigindo um bug
+        run: |
+          python3 -m venv /tmp/minivenv && /tmp/minivenv/bin/pip install -q mini-swe-agent==2.4.6
+          FABRICA_REAL_MINI=1 FABRICA_MINI_BIN=/tmp/minivenv/bin go test ./internal/engine -run TestRealMiniSWEAgent -count=1 -v
+      # Robô visual: Midscene.js de verdade (versão fixa) + Chrome, contra um
+      # modelo de visão falso. Pesado (~550 MB) e depende do npm: só avisa.
+      - name: Midscene de verdade clicando num botão (robô visual)
+        continue-on-error: true
+        run: |
+          mkdir -p /tmp/ms && cd /tmp/ms && npm install --silent @midscene/cli@1.19.0
+          cd "$GITHUB_WORKSPACE/fabrica-go"
+          exe=$(ls -d ~/.cache/ms-playwright/chromium-*/chrome-linux*/chrome | head -1)
+          FABRICA_REAL_MIDSCENE=1 FABRICA_MIDSCENE_BIN=/tmp/ms/node_modules/.bin PUPPETEER_EXECUTABLE_PATH="$exe" go test ./internal/visual -run TestRealMidscene -count=1 -v
+      - uses: actions/upload-artifact@v4
+        if: always()
+        continue-on-error: true
+        with: { retention-days: 3, name: Fabrica-telas, path: fabrica-go/e2e-prints }
+
+  windows:
+    runs-on: windows-latest
+    needs: test
+    defaults: { run: { working-directory: fabrica-go } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version-file: fabrica-go/go.mod, cache-dependency-path: fabrica-go/go.sum }
+      - run: go test ./internal/... -count=1
+      - run: go build -tags desktop,production -ldflags "-H windowsgui -s -w" -o build/Fabrica.exe .
+      - run: go build -ldflags "-s -w" -o build/fabrica-cli.exe ./cmd/fabrica-cli
+      - uses: actions/upload-artifact@v4
+        continue-on-error: true  # cota de armazenamento da conta pode estar cheia
+        with: { retention-days: 3, name: Fabrica-Windows, path: fabrica-go/build/*.exe }
+
+  linux-cli:
+    runs-on: ubuntu-latest
+    needs: test
+    defaults: { run: { working-directory: fabrica-go } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version-file: fabrica-go/go.mod, cache-dependency-path: fabrica-go/go.sum }
+      - run: go build -ldflags "-s -w" -o build/fabrica-cli ./cmd/fabrica-cli
+      - uses: actions/upload-artifact@v4
+        continue-on-error: true  # cota de armazenamento da conta pode estar cheia
+        with: { retention-days: 3, name: Fabrica-Linux-terminal, path: fabrica-go/build/fabrica-cli }
+
+  # Versão gráfica para Linux, leve: empacota o fabrica-web (a MESMA tela do
+  # Fabrica.exe, com a Ada) que roda um servidor local e abre no navegador.
+  # Sem GTK/WebKit — funciona em qualquer distro e também no WSL.
+  linux-gui:
+    runs-on: ubuntu-latest
+    needs: test
+    defaults: { run: { working-directory: fabrica-go } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version-file: fabrica-go/go.mod, cache-dependency-path: fabrica-go/go.sum }
+      - run: go build -ldflags "-s -w" -o dist/fabrica-web ./cmd/fabrica-web
+      - run: cp setup-linux.sh dist/setup-linux.sh
+      - name: Script de iniciar + LEIA-ME
+        run: |
+          cat > dist/iniciar-fabrica.sh <<'SH'
+          #!/usr/bin/env bash
+          # Sobe o Fábrica localmente e abre no navegador. Fecha com Ctrl+C.
+          set -e
+          cd "$(dirname "$0")"
+          ADDR="${FABRICA_ADDR:-127.0.0.1:8765}"
+          ./fabrica-web -addr "$ADDR" "$@" &
+          PID=$!
+          trap 'kill $PID 2>/dev/null' EXIT INT TERM
+          sleep 1
+          URL="http://$ADDR"
+          echo "Fábrica aberta em $URL  (Ctrl+C para fechar)"
+          (xdg-open "$URL" || sensible-browser "$URL" || true) >/dev/null 2>&1
+          wait $PID
+          SH
+          chmod +x dist/iniciar-fabrica.sh
+          cat > dist/LEIA-ME.txt <<'TXT'
+          Fábrica — versão Linux (gráfica, via navegador)
+          ===============================================
+
+          Como usar:
+            1. Abra um terminal nesta pasta.
+            2. Rode:  ./iniciar-fabrica.sh
+            3. A tela abre sozinha no navegador (http://127.0.0.1:8765).
+               Se não abrir, acesse esse endereço no navegador manualmente.
+            4. Para fechar: Ctrl+C no terminal.
+
+          É a mesma interface do Fabrica.exe do Windows, com a Ada.
+          Roda 100% local — nada sai da sua máquina.
+
+          Deixar a máquina pronta (robô de desktop, Playwright, navegador):
+            bash setup-linux.sh          (instala o que falta)
+            bash setup-linux.sh --check  (só mostra o que tem/falta)
+          Depois, no app: Config -> "Checar ambiente" para conferir.
+          O robô de desktop (programas de janela) usa dogtail/AT-SPI;
+          ative "Robô de desktop" nos Ajustes.
+          TXT
+      - uses: actions/upload-artifact@v4
+        continue-on-error: true  # cota de armazenamento da conta pode estar cheia
+        with: { retention-days: 3, name: Fabrica-Linux-grafico, path: fabrica-go/dist/* }
+
+  # Janela NATIVA de Linux (Wails/GTK+WebKit), como o Fabrica.exe é no Windows.
+  # Compila em ubuntu-22.04 (glibc mais antiga = roda em mais distros) e
+  # empacota em .tar.gz (sempre) e .AppImage (um arquivo só, clicável).
+  linux-gui-native:
+    runs-on: ubuntu-22.04
+    needs: test
+    defaults: { run: { working-directory: fabrica-go } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version-file: fabrica-go/go.mod, cache-dependency-path: fabrica-go/go.sum }
+      - name: Dependências GTK3 + WebKit2GTK 4.1
+        run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev
+      - name: Build da janela nativa (Wails)
+        run: CGO_ENABLED=1 go build -tags desktop,production,webkit2_41 -ldflags "-s -w" -o build/fabrica .
+      - name: Empacotar (.tar.gz garantido + .AppImage best-effort)
+        run: bash build-appimage-linux.sh build/fabrica dist
+      - uses: actions/upload-artifact@v4
+        continue-on-error: true  # cota de armazenamento da conta pode estar cheia
+        with: { retention-days: 3, name: Fabrica-Linux-nativo, path: fabrica-go/dist/* }

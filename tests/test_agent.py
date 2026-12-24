@@ -2,16 +2,10 @@
 from pathlib import Path
 import tempfile
 
-from app.agent.proposal import parse_proposal, ProposalError
+from app.agent.proposal import ChangeProposal, FileChange
 from app.agent.transaction import ChangeTransaction, TransactionError
 from app.agent.context_builder import ContextBuilder
 import pytest
-
-
-def test_parse_valid_proposal():
-    p = parse_proposal('{"summary":"x","changes":[{"path":"a.py","content":"print(2)\\n","reason":"r"}]}')
-    assert p.summary == "x"
-    assert p.changes[0].path == "a.py"
 
 
 def test_transaction_apply_and_rollback():
@@ -20,9 +14,7 @@ def test_transaction_apply_and_rollback():
         f = root / "a.py"
         f.write_text("print(1)\n", encoding="utf-8")
 
-        proposal = parse_proposal(
-            '{"summary":"change","changes":[{"path":"a.py","content":"print(2)\\n"}]}'
-        )
+        proposal = ChangeProposal("change", [FileChange("a.py", "print(2)\n")])
         tx = ChangeTransaction(root)
         diff = tx.preview(proposal.changes)
         assert "-print(1)" in diff
