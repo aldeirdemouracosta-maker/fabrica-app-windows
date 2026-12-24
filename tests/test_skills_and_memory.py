@@ -68,3 +68,9 @@ def test_agent_injects_skills_and_memory_when_enabled(tmp_path):
     p = ai.prompts[0]
     assert "SKILL: hunt-sqli" in p and "f-string" in p
     assert any("corrige sql" in n["text"] for n in ProjectMemory(tmp_path).recall("query SQL login"))
+
+
+def test_windows_spec_bundles_knowledge_folder():
+    """O .exe empacotado lê skills de sys._MEIPASS/knowledge; o .spec precisa incluir a pasta."""
+    spec = (Path(__file__).resolve().parents[1] / "packaging" / "windows" / "Fabrica-App.spec").read_text(encoding="utf-8")
+    assert "'knowledge'), 'knowledge')" in spec
