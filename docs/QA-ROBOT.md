@@ -17,5 +17,9 @@ Status: PASS, FAIL/ERROR (código de saída 1) e GAP (lacuna conhecida, não fal
 abrir projeto → analisar → proposta/DIFF → aplicar → rollback → gates).
 No Linux sem tela instale `libegl1 libgl1 libxkbcommon0 libfontconfig1 libdbus-1-3`.
 
-## Lacunas conhecidas
-- O gate `security_check` só olha nomes/extensões de arquivo; não detecta chaves de API no código.
+## Segredos no código
+O gate `security_check` também varre os arquivos de texto (até 512 KiB) atrás de chaves/tokens literais
+(`app/gates/secret_scan.py`): prefixos conhecidos (OpenAI, AWS, GitHub, Google, Slack, Stripe, JWT, chave privada)
+e valores literais em campos como `api_key`, `token`, `password`. Reporta só arquivo, linha e tipo, nunca o valor.
+Ignora placeholders e leituras de ambiente; `.env.example`/`.sample`/`.template` não são varridos.
+Falso positivo: acrescente `fabrica:allow-secret` num comentário da mesma linha.
