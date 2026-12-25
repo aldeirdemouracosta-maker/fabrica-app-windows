@@ -1,0 +1,55 @@
+name: Fábrica App .exe (Windows)
+on:
+  workflow_dispatch:
+  push:
+    branches: ["claude/windows-exe-build"]
+    paths: ["packaging/windows/Fabrica-App.spec", ".github/workflows/windows-exe.yml"]
+permissions:
+  contents: read
+jobs:
+  exe:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Dependências
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt pyinstaller "pytest>=8,<9"
+      - name: Testes (Qt offscreen)
+        shell: pwsh
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: python -m pytest -q -p no:cacheprovider
+      - name: Gerar o .exe (PyInstaller)
+        shell: pwsh
+        run: pyinstaller --noconfirm --clean packaging\windows\Fabrica-App.spec
+      - name: Conferir conteúdo do pacote
+        shell: pwsh
+        run: |
+          $exe = "dist\Fabrica-App\Fabrica-App.exe"
+          if (-not (Test-Path $exe)) { throw "Fabrica-App.exe não foi gerado" }
+          $skills = Get-ChildItem -Path dist\Fabrica-App -Recurse -Filter SKILL.md -ErrorAction SilentlyContinue
+          Write-Host "Skills empacotadas: $($skills.Count)"
+          if ($skills.Count -lt 1) { throw "knowledge/skills não foi empacotado no .exe" }
+          $bytes = [IO.File]::ReadAllBytes((Resolve-Path $exe).Path)
+          $off = [BitConverter]::ToInt32($bytes,60)
+          if ([BitConverter]::ToUInt16($bytes,$off+4) -ne 0x8664) { throw "Arquitetura inesperada (esperado x64)" }
+          Write-Host ("Tamanho do .exe: {0:N1} MB" -f ($bytes.Length/1MB))
+      - name: Smoke test (o app abre e permanece ativo 8 s)
+        shell: pwsh
+        run: powershell -ExecutionPolicy Bypass -File packaging\windows\build_scripts\windows_smoke_test.ps1
+      - name: Compactar
+        shell: pwsh
+        run: Compress-Archive -Path dist\Fabrica-App -DestinationPath Fabrica-App-windows-x64.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Fabrica-App-windows-x64
+          path: Fabrica-App-windows-x64.zip
+          retention-days: 14
