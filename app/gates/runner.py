@@ -11,6 +11,7 @@ import time
 
 from app.sandbox.runner import SandboxRunner, SandboxPolicy
 from app.core.project_files import iter_project_files
+from app.gates.secret_scan import scan_project
 
 
 @dataclass
@@ -225,6 +226,9 @@ class GateRunner:
             if p.suffix.lower() in risky_exts:
                 findings.append(f"extensão executável incomum: {p.relative_to(root)}")
 
+        # Segredos literais no código: só arquivo/linha/tipo, nunca o valor.
+        findings.extend(f.describe() for f in scan_project(root))
+
         duration = time.perf_counter() - started
         if findings:
             return GateResult(
@@ -233,7 +237,7 @@ class GateRunner:
             )
         return GateResult(
             "security_check", "PASS", [], 0, round(duration, 3),
-            "Nenhum achado pelas heurísticas locais básicas."
+            "Nenhum achado pelas heurísticas locais básicas (arquivos suspeitos e segredos literais)."
         )
 
 

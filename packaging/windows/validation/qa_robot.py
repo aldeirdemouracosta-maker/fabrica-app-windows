@@ -189,7 +189,7 @@ def run_project(rep: Report, base: Path, name: str):
         def secret_gate():
             by = {r.name: r for r in GateRunner(timeout_s=30).run_all(root, "Python")}
             assert by["security_check"].status == "FAIL", (
-                "LACUNA: o gate de segurança não detecta chave de API hardcoded em config.py")
+                "o gate de segurança não detecta chave de API hardcoded em config.py")
         rep.check(name, "gate de segurança detecta segredo no código", secret_gate)
 
 

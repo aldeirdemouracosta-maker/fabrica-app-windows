@@ -66,7 +66,7 @@ PROJECTS = {
     }, "Python", "módulo útil.py", True),
     "secrets_in_source": ({
         "requirements.txt": "",
-        "config.py": "API_KEY = 'sk-abcdefghijklmnopqrstuvwxyz123456'\n",
+        "config.py": "API_KEY = '" + "sk-" + "abcdefghijklmnopqrstuvwxyz123456" + "'\n",
     }, "Python", "config.py", True),
     "binary_and_big": ({
         "requirements.txt": "",
