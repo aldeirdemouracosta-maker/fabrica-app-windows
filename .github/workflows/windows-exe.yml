@@ -2,8 +2,7 @@ name: Fábrica App .exe (Windows)
 on:
   workflow_dispatch:
   push:
-    branches: ["claude/windows-exe-build"]
-    paths: ["app/**", "tests/**", "packaging/windows/Fabrica-App.spec", ".github/workflows/windows-exe.yml"]
+    branches: ["main"]
 permissions:
   contents: read
 jobs:
