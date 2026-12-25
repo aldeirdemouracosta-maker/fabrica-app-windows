@@ -19,7 +19,7 @@ def test_cancel_kills_command(tmp_path):
 
 
 def test_result_for_ai_masks_secrets(tmp_path):
-    r = run_shell("echo OPENAI_API_KEY=sk-abcdefghijklmnopqrstuvwxyz123456", str(tmp_path))
+    r = run_shell("echo OPENAI_API_KEY=sk-abcdefghijklmnopqrstuvwxyz123456", str(tmp_path))  # fabrica:allow-secret
     text = r.for_ai("por que falhou?")
-    assert "sk-abcdefghijklmnopqrstuvwxyz123456" not in text
+    assert "sk-abcdefghijklmnopqrstuvwxyz123456" not in text  # fabrica:allow-secret
     assert "por que falhou?" in text and "código de saída 0" in text
