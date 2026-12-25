@@ -1,7 +1,10 @@
+import os
+import pytest
 
 from app.core.paths import default_paths, migrate_legacy_config, AppPaths
 
 
+@pytest.mark.skipif(os.name == "nt", reason="XDG é do Linux; no Windows vale LOCALAPPDATA")
 def test_xdg_paths(tmp_path):
     env = {"HOME": str(tmp_path), "XDG_DATA_HOME": str(tmp_path / "d")}
     p = default_paths(env)
@@ -10,6 +13,7 @@ def test_xdg_paths(tmp_path):
     assert p.logs_dir == tmp_path / "d" / "fabrica-app" / "logs"
 
 
+@pytest.mark.skipif(os.name == "nt", reason="XDG é do Linux; no Windows vale LOCALAPPDATA")
 def test_xdg_defaults_under_home(tmp_path):
     p = default_paths({"HOME": str(tmp_path)})
     assert p.config_dir == tmp_path / ".local" / "share" / "fabrica-app" / "config"
@@ -40,3 +44,9 @@ def test_migration_copies_once_without_overwriting_or_deleting(tmp_path):
 
     (legacy / "task_routes.json").write_text("x", encoding="utf-8")
     assert migrate_legacy_config(legacy, paths) == []  # só uma vez
+
+
+@pytest.mark.skipif(os.name != "nt", reason="caminho específico do Windows")
+def test_windows_paths_use_localappdata(tmp_path):
+    p = default_paths({"HOME": str(tmp_path), "LOCALAPPDATA": str(tmp_path / "l")})
+    assert p.config_dir == tmp_path / "l" / "FabricaApp" / "config"

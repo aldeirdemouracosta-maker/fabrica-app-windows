@@ -23,7 +23,7 @@ def scripted(*replies):
 def project(tmp_path):
     root = tmp_path / "proj"
     (root / "tests").mkdir(parents=True)
-    (root / "calc.py").write_text("def add(a, b):\n    return a - b\n")
+    (root / "calc.py").write_bytes(b"def add(a, b):\n    return a - b\n")
     (root / "tests" / "test_calc.py").write_text(
         "import sys, pathlib\nsys.path.insert(0, str(pathlib.Path(__file__).parents[1]))\n"
         "from calc import add\n\ndef test_add():\n    assert add(2, 2) == 4\n"
@@ -283,7 +283,7 @@ def test_repetition_warning_lets_agent_recover(project):
 
 
 def test_edit_keeps_line_break_when_model_drops_it(project):
-    (project / "f.py").write_text("def f()\n    return 1\n")
+    (project / "f.py").write_bytes(b"def f()\n    return 1\n")
     ov = Overlay(project)
     ov.edit("f.py", "def f()\n", "def f():")
     assert ov.read("f.py") == "def f():\n    return 1\n"

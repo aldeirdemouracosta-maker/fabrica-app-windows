@@ -56,7 +56,7 @@ class StreamServer:
                             break
                     end = json.dumps({"response": "", "done": True}) + "\n" if ollama else "data: [DONE]\n\n"
                     self.wfile.write(end.encode())
-                except (BrokenPipeError, ConnectionResetError):
+                except ConnectionError:  # no Windows é ConnectionAbortedError
                     fake.disconnected.set()
 
         self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), Handler)

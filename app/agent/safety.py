@@ -477,7 +477,7 @@ def verify_proposal(project_root: Path, proposal: ChangeProposal,
             if target.is_symlink():
                 target.unlink()
             target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text(ch.content, encoding="utf-8")
+            target.write_bytes(ch.content.encode("utf-8"))
 
         eff = policy if mode == policy.test_mode else ProposalPolicy(**{**policy.__dict__, "test_mode": mode})
         commands, timeout, note = approved_test_commands(root, eff, copy)
