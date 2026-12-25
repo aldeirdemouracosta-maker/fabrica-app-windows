@@ -41,6 +41,20 @@ class AIPolicyDialog(QDialog):
         self.max_daily.setPrefix("US$ ")
         form.addRow("", self.budget_enabled)
         form.addRow("Máximo por dia:", self.max_daily)
+        self.max_daily_tokens = QSpinBox()
+        self.max_daily_tokens.setRange(0, 100_000_000)
+        self.max_daily_tokens.setSingleStep(10_000)
+        self.max_daily_tokens.setSpecialValueText("sem limite")
+        self.max_daily_tokens.setValue(cfg.max_daily_tokens)
+        self.economy = QCheckBox("Modo econômico em API externa (envia menos contexto)")
+        self.economy.setChecked(cfg.economy_external)
+        self.max_input_tokens = QSpinBox()
+        self.max_input_tokens.setRange(1000, 1_000_000)
+        self.max_input_tokens.setSingleStep(1000)
+        self.max_input_tokens.setValue(cfg.max_input_tokens)
+        form.addRow("Máximo de tokens por dia:", self.max_daily_tokens)
+        form.addRow("", self.economy)
+        form.addRow("Entrada por pedido (tokens):", self.max_input_tokens)
         outer.addWidget(box)
 
         grid = QGridLayout()
@@ -115,6 +129,9 @@ class AIPolicyDialog(QDialog):
         self.budget.save_config(BudgetConfig(
             enabled=self.budget_enabled.isChecked(),
             max_daily_usd=self.max_daily.value(),
+            max_daily_tokens=self.max_daily_tokens.value(),
+            economy_external=self.economy.isChecked(),
+            max_input_tokens=self.max_input_tokens.value(),
         ))
 
         for task, widgets in self.rows.items():

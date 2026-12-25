@@ -21,6 +21,34 @@ class GenerationCancelled(RuntimeError):
     """A geração em streaming foi interrompida (on_token devolveu False)."""
 
 
+MAX_RATE_RETRIES = 2
+MAX_RATE_WAIT_S = 30
+
+
+def _retry_after(r) -> float | None:
+    """Segundos pedidos pelo provedor; sem o cabeçalho, uma espera curta padrão."""
+    value = (getattr(r, "headers", None) or {}).get("Retry-After")
+    if value is None:
+        return 5.0
+    try:
+        return max(0.0, float(value))
+    except ValueError:
+        return None
+
+
+def _take_usage(data, usage: dict) -> None:
+    """Lê os tokens reais de respostas OpenAI, Anthropic ou Ollama, se presentes."""
+    if not isinstance(data, dict):
+        return
+    u = data.get("usage") or (data.get("x_groq") or {}).get("usage") or data
+    for key, names in (("in", ("prompt_tokens", "input_tokens", "prompt_eval_count")),
+                       ("out", ("completion_tokens", "output_tokens", "eval_count"))):
+        for name in names:
+            if isinstance(u.get(name), int):
+                usage[key] = u[name]
+                break
+
+
 class AIRouter:
     def __init__(
         self,
@@ -195,6 +223,7 @@ class AIRouter:
         started = time.perf_counter()
         response_text = ""
         estimated_cost = 0.0
+        usage: dict = {}   # contagem real informada pelo provedor, quando vier
 
         try:
             if p.provider == "ollama":
@@ -219,20 +248,20 @@ class AIRouter:
                     payload.pop("format", None)
                     r = self._post(f"{p.base_url}/api/generate", payload, None, p.timeout_s, on_token)
                 r.raise_for_status()
-                response_text = self._read(r, "ollama", on_token)
+                response_text = self._read(r, "ollama", on_token, usage)
 
             elif p.provider == "anthropic":
-                r = requests.post(
+                r = self._post(
                     f"{p.base_url}/messages",
-                    headers=self._headers_for(p),
-                    json={"model": model, "max_tokens": max_tokens,
-                          "messages": [{"role": "user", "content": prompt}]},
-                    timeout=p.timeout_s,
-                    allow_redirects=False,
+                    {"model": model, "max_tokens": max_tokens,
+                     "messages": [{"role": "user", "content": prompt}]},
+                    self._headers_for(p), p.timeout_s, None,
                 )
                 r.raise_for_status()
+                data = r.json()
+                _take_usage(data, usage)
                 response_text = "\n".join(
-                    block.get("text", "") for block in r.json().get("content", [])
+                    block.get("text", "") for block in data.get("content", [])
                     if block.get("type") == "text"
                 )
 
@@ -264,14 +293,14 @@ class AIRouter:
                     payload.pop("response_format", None)
                     r = self._post(url, payload, headers, p.timeout_s, on_token)
                 r.raise_for_status()
-                response_text = self._read(r, "openai", on_token)
+                response_text = self._read(r, "openai", on_token, usage)
 
             else:
                 raise RuntimeError(f"Provider não suportado: {p.provider}")
 
             if external and self.budget_manager is not None:
-                in_tok = self.budget_manager.estimate_tokens(prompt)
-                out_tok = self.budget_manager.estimate_tokens(response_text)
+                in_tok = usage.get("in") or self.budget_manager.estimate_tokens(prompt)
+                out_tok = usage.get("out") or self.budget_manager.estimate_tokens(response_text)
                 estimated_cost = self.budget_manager.estimate_cost(
                     in_tok,
                     out_tok,
@@ -309,14 +338,28 @@ class AIRouter:
 
     @staticmethod
     def _post(url, payload, headers, timeout, on_token):
-        # allow_redirects=False: um redirecionamento não pode levar a chave/código a outro host.
-        return requests.post(url, json=payload, headers=headers, timeout=timeout,
-                             stream=on_token is not None, allow_redirects=False)
+        """POST com espera curta em limite de taxa (429): falhar no meio de uma tarefa
+        obrigaria a repetir (e pagar de novo) todos os passos anteriores."""
+        for attempt in range(MAX_RATE_RETRIES + 1):
+            # allow_redirects=False: um redirecionamento não pode levar a chave/código a outro host.
+            r = requests.post(url, json=payload, headers=headers, timeout=timeout,
+                              stream=on_token is not None, allow_redirects=False)
+            if getattr(r, "status_code", None) != 429:
+                return r
+            wait = _retry_after(r)
+            if attempt == MAX_RATE_RETRIES or wait is None or wait > MAX_RATE_WAIT_S:
+                r.close()
+                hint = f" O provedor pede para esperar {int(wait)} s." if wait else ""
+                raise RuntimeError("Limite de uso da API atingido (HTTP 429)." + hint)
+            r.close()
+            time.sleep(wait)
 
     @staticmethod
-    def _read(r, kind: str, on_token) -> str:
+    def _read(r, kind: str, on_token, usage: dict | None = None) -> str:
+        usage = {} if usage is None else usage
         if on_token is None:
             data = r.json()
+            _take_usage(data, usage)
             if kind == "ollama":
                 return data.get("response", "")
             return data["choices"][0]["message"]["content"] or ""
@@ -334,6 +377,7 @@ class AIRouter:
                     continue
                 if kind == "ollama":
                     obj = json.loads(line)
+                    _take_usage(obj, usage)
                     piece, done = obj.get("response", ""), bool(obj.get("done"))
                 else:
                     if not line.startswith("data:"):
@@ -342,7 +386,9 @@ class AIRouter:
                     data = line[5:].strip()
                     if data == "[DONE]":
                         break
-                    choice = (json.loads(data).get("choices") or [{}])[0]
+                    obj = json.loads(data)
+                    _take_usage(obj, usage)
+                    choice = (obj.get("choices") or [{}])[0]
                     piece = (choice.get("delta") or {}).get("content") or ""
                     done = False
                 if piece:
@@ -404,7 +450,13 @@ class AIRouter:
         ctx = self.server_context_tokens(p) or (policy.context_window if policy else 8192)
         max_tokens = policy.max_tokens if policy else 1024
         # A resposta nunca pode ocupar mais da metade do contexto.
-        return ctx, max(256, min(max_tokens, ctx // 2))
+        max_tokens = max(256, min(max_tokens, ctx // 2))
+        if is_external(p) and self.budget_manager is not None:
+            cfg = self.budget_manager.load_config()
+            if cfg.economy_external and cfg.max_input_tokens > 0:
+                # Quem monta o prompt (contexto e agente) usa ctx - resposta.
+                ctx = min(ctx, cfg.max_input_tokens + max_tokens)
+        return ctx, max_tokens
 
     def context_budget(self, task: str = "chat"):
         p, _model = self.resolved_target(task)

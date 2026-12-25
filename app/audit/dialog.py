@@ -12,8 +12,12 @@ class AIAuditDialog(QDialog):
         self.resize(900, 620)
 
         outer = QVBoxLayout(self)
+        tok_in, tok_out = self.budget.tokens_today()
+        limit = self.budget.load_config().max_daily_tokens
         outer.addWidget(QLabel(
-            f"Gasto estimado hoje: US$ {self.budget.spent_today():.6f}"
+            f"Gasto estimado hoje: US$ {self.budget.spent_today():.6f}\n"
+            f"Tokens em API externa hoje: {tok_in} de entrada + {tok_out} de saída"
+            + (f" (limite diário: {limit})" if limit else "")
         ))
 
         out = QPlainTextEdit()

@@ -10,6 +10,10 @@ import time
 class BudgetConfig:
     enabled: bool = False
     max_daily_usd: float = 0.0
+    # Tokens: API gratuita tem cota, não preço, então o limite em US$ não protege.
+    max_daily_tokens: int = 0          # 0 = sem limite
+    economy_external: bool = True      # limita o que cada pedido envia a APIs externas
+    max_input_tokens: int = 6000       # teto de entrada por pedido no modo econômico
 
 @dataclass
 class SpendRecord:
@@ -67,8 +71,22 @@ class BudgetManager:
             if str(x.get("timestamp", "")).startswith(today)
         ), 8)
 
+    def tokens_today(self) -> tuple[int, int]:
+        """(entrada, saída) das chamadas externas de hoje."""
+        today = time.strftime("%Y-%m-%d")
+        rows = [x for x in self._load_ledger() if str(x.get("timestamp", "")).startswith(today)]
+        return (sum(int(x.get("input_tokens_est", 0)) for x in rows),
+                sum(int(x.get("output_tokens_est", 0)) for x in rows))
+
     def ensure_allowed(self):
         cfg = self.load_config()
+        if cfg.max_daily_tokens > 0:
+            used = sum(self.tokens_today())
+            if used >= cfg.max_daily_tokens:
+                raise RuntimeError(
+                    f"Limite diário de tokens atingido: {used} / {cfg.max_daily_tokens}. "
+                    "Ajuste em Políticas de IA ou use um modelo local."
+                )
         if not cfg.enabled or cfg.max_daily_usd <= 0:
             return
         spent = self.spent_today()
