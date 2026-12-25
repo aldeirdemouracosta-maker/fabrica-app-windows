@@ -121,7 +121,7 @@ def test_tidy_edit_keeps_crlf_and_markdown_breaks():
 
 
 def test_agent_edit_is_tidied_and_reported(tmp_path):
-    (tmp_path / "m.py").write_text("x = 1\n")
+    (tmp_path / "m.py").write_bytes(b"x = 1\n")
     chat = scripted(
         {"thought": "", "action": "read_file", "path": "m.py"},
         {"thought": "", "action": "edit_file", "path": "m.py", "old": "x = 1", "new": "x = 2   "},

@@ -52,8 +52,10 @@ def run_shell(command: str, cwd: str, should_stop=lambda: False, timeout_s: int 
                 if os.name != "nt":
                     os.killpg(proc.pid, signal.SIGTERM)
                 else:
-                    proc.terminate()
-            except OSError:
+                    # terminate() mataria só o cmd.exe; o filho seguiria segurando a saída.
+                    subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)],
+                                   capture_output=True, timeout=10)
+            except (OSError, subprocess.TimeoutExpired):
                 pass
             break
         time.sleep(0.05)

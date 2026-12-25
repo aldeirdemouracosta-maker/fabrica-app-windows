@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: ["claude/windows-exe-build"]
-    paths: ["packaging/windows/Fabrica-App.spec", ".github/workflows/windows-exe.yml"]
+    paths: ["app/**", "tests/**", "packaging/windows/Fabrica-App.spec", ".github/workflows/windows-exe.yml"]
 permissions:
   contents: read
 jobs:
@@ -22,8 +22,7 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install -r requirements.txt pyinstaller "pytest>=8,<9"
-      - name: Testes (Qt offscreen; informativo — o alvo principal dos testes é Linux)
-        continue-on-error: true
+      - name: Testes (Qt offscreen)
         shell: pwsh
         env:
           QT_QPA_PLATFORM: offscreen

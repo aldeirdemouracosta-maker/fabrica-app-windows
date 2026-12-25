@@ -3,7 +3,7 @@ import subprocess
 from app.core.git_commit import commit_files, is_git_repo
 
 ENV = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t",
-       "GIT_COMMITTER_EMAIL": "t@t", "PATH": "/usr/bin:/bin"}
+       "GIT_COMMITTER_EMAIL": "t@t"}
 
 
 def test_commit_only_ai_files(tmp_path, monkeypatch):

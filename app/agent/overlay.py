@@ -305,5 +305,5 @@ class Overlay:
         for rel, content in self.changes.items():
             target = dest / rel
             target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text(content, encoding="utf-8")
+            target.write_bytes(content.encode("utf-8"))
         return dest

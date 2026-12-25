@@ -87,7 +87,7 @@ class ChangeTransaction:
         try:
             for ch, target in targets:
                 target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_text(ch.content, encoding="utf-8")
+                target.write_bytes(ch.content.encode("utf-8"))
         except Exception:
             self.rollback(tx_id)
             raise
