@@ -37,14 +37,30 @@ class CheckpointError(RuntimeError):
 
 def unique_id(parent: Path, suffix: str = "") -> str:
     """Identificador ordenável por data e único dentro de ``parent``."""
-    base = time.strftime("%Y%m%d-%H%M%S") + f"-{int(time.time() * 1000) % 1000:03d}"
+    instant = time.time_ns()
+    base = time.strftime("%Y%m%d-%H%M%S", time.localtime(instant // 10**9)) + f"-{instant % 10**9:09d}"
     suffix = re.sub(r"[^A-Za-z0-9_-]+", "-", suffix).strip("-")[:40]
-    candidate = f"{base}-{suffix}" if suffix else base
-    n = 1
-    while (parent / candidate).exists() or (parent / f"{candidate}.json").exists():
-        n += 1
-        candidate = f"{base}-{n}-{suffix}" if suffix else f"{base}-{n}"
-    return candidate
+    # Desempate antes do motivo para preservar ordem mesmo com relógio fixo.
+    n = 0
+    if parent.exists():
+        for item in parent.glob(base + "-*"):
+            part = item.stem[len(base)+1:].split("-", 1)[0]
+            if len(part) == 8 and part.isdigit():
+                n = max(n, int(part) + 1)
+    return f"{base}-{n:08d}" + (f"-{suffix}" if suffix else "")
+
+
+def _same_bytes(current: Path, snapshot: Path) -> bool:
+    try:
+        with current.open("rb") as a, snapshot.open("rb") as b:
+            while True:
+                block = a.read(65536)
+                if block != b.read(65536):
+                    return False
+                if not block:
+                    return True
+    except OSError:
+        return False
 
 
 def _sha256(path: Path) -> str:
@@ -141,8 +157,9 @@ class CheckpointStore:
                 complete = False
                 break
             old = prev_files.get(rel)
-            if old and old.get("size") == st.st_size and old.get("mtime_ns") == st.st_mtime_ns:
-                digest = old.get("sha256")  # inalterado: evita reler o arquivo
+            if (old and old.get("size") == st.st_size and old.get("mtime_ns") == st.st_mtime_ns
+                    and _same_bytes(p, previous.path / "files" / rel)):
+                digest = old.get("sha256")
             else:
                 digest = _sha256(p)
             entries.append({"path": rel, "size": st.st_size, "mtime_ns": st.st_mtime_ns, "sha256": digest})

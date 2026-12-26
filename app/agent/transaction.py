@@ -2,6 +2,8 @@
 from __future__ import annotations
 from pathlib import Path
 import difflib
+import hashlib
+from app.agent.rattle_policy import policy
 import json
 import shutil
 
@@ -77,6 +79,7 @@ class ChangeTransaction:
             manifest["files"].append({
                 "path": rel.as_posix(),
                 "existed": existed,
+                "applied_sha256": hashlib.sha256(ch.content.encode("utf-8")).hexdigest(),
             })
 
         (tx_dir / "manifest.json").write_text(
@@ -89,7 +92,7 @@ class ChangeTransaction:
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_bytes(ch.content.encode("utf-8"))
         except Exception:
-            self.rollback(tx_id)
+            self._restore(tx_dir, manifest)
             raise
 
         return tx_id
@@ -103,6 +106,22 @@ class ChangeTransaction:
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         backup_dir = tx_dir / "backup"
 
+        # Conferir todos os alvos antes de restaurar o primeiro.
+        for item in manifest.get("files", []):
+            rel = item["path"]
+            target = self.validate_relative_path(rel)
+            if item["existed"] and not (backup_dir / rel).is_file():
+                raise TransactionError(f"Backup ausente: {rel}")
+            expected = item.get("applied_sha256")
+            if expected:
+                changed = (target != self.root / rel or not target.is_file()
+                           or hashlib.sha256(target.read_bytes()).hexdigest() != expected)
+                if policy(16, True, False, changed) == 51:
+                    raise TransactionError(f"{rel} mudou após a aplicação. Rollback cancelado.")
+        self._restore(tx_dir, manifest)
+
+    def _restore(self, tx_dir, manifest):
+        backup_dir = tx_dir / "backup"
         for item in manifest.get("files", []):
             target = self.validate_relative_path(item["path"])
             backup = backup_dir / item["path"]

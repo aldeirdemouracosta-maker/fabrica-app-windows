@@ -6,9 +6,11 @@ diff final. Para rodar gates, ``materialize`` cria uma cópia temporária do
 projeto com as edições aplicadas.
 """
 from __future__ import annotations
+from app.agent.rattle_policy import policy, unique_match
 
 from pathlib import Path
 import difflib
+import hashlib
 import os
 import re
 import shutil
@@ -41,11 +43,9 @@ def fuzzy_replace(text: str, old: str, new: str) -> str | None:
         return None
     key = [l.strip() for l in old_lines]
     n = len(key)
-    matches = [i for i in range(len(lines) - n + 1)
-               if [lines[i + j].strip() for j in range(n)] == key]
-    if len(matches) != 1:
+    i = unique_match(lines, key)
+    if i is None:
         return None
-    i = matches[0]
     # Ajusta a indentação do trecho novo pela diferença encontrada na 1ª linha não vazia.
     first = next(j for j, l in enumerate(old_lines) if l.strip())
     file_indent = _indent(lines[i + first])
@@ -90,6 +90,19 @@ class Overlay:
     def __init__(self, project_root: Path):
         self.root = Path(project_root).resolve()
         self.changes: dict[str, str] = {}
+        self.originals: dict[str, bytes | None] = {}
+
+    def _baseline(self, rel):
+        if rel not in self.originals:
+            try:
+                self.originals[rel] = (self.root / rel).read_bytes()
+            except FileNotFoundError:
+                self.originals[rel] = None
+        return self.originals[rel]
+
+    def original_hashes(self, changes):
+        return {c.path: None if (data := self._baseline(c.path)) is None
+                else hashlib.sha256(data).hexdigest() for c in changes}
 
     # ----- caminhos -----
 
@@ -214,6 +227,7 @@ class Overlay:
         rel = self._rel(path)
         if not isinstance(content, str):
             raise AgentToolError("'content' precisa ser texto.")
+        self._baseline(rel)
         self.changes[rel] = content
         return rel
 
@@ -223,7 +237,10 @@ class Overlay:
         rel = self._rel(path)
         if not (new or "").strip():
             raise AgentToolError("Informe 'new' com o texto a acrescentar.")
-        text = self.read(rel) if self.exists(rel) else ""
+        data = self._baseline(rel)
+        text = self.changes.get(rel, (data or b"").decode("utf-8", errors="replace"))
+        if "\x00" in text[:4096]:
+            raise AgentToolError(f"Arquivo binário: {rel}")
         existing = {m.group(2) for m in DEF_RE.finditer(text)}
         repeated = sorted({m.group(2) for m in DEF_RE.finditer(new)} & existing)
         if repeated:
@@ -237,19 +254,28 @@ class Overlay:
 
     def edit(self, path: str, old: str, new: str):
         rel = self._rel(path)
-        if not old:
+        if old and rel not in self.changes:
+            data = self._baseline(rel)
+            if data is None:
+                raise AgentToolError(f"Arquivo não existe: {rel}")
+            if b"\x00" in data[:4096]:
+                raise AgentToolError(f"Arquivo binário: {rel}")
+            text = data.decode("utf-8", errors="replace")
+        else:
+            text = self.changes.get(rel, "") if old else ""
+        count = text.count(old) if old else 0
+        result = policy(17, bool(old), min(count, 2))
+        if result == 53:
             return self.append(rel, new)
-        text = self.read(rel)
         # Modelo pequeno costuma copiar a quebra de linha de "old" mas esquecer a de "new",
         # o que cola a linha seguinte na editada ("def f():    x = 1").
         if new and old.endswith("\n") and not new.endswith("\n"):
             new += "\n"
-        count = text.count(old)
-        if count > 1:
+        if result == 54:
             raise AgentToolError(
                 f"'old' aparece {count} vezes em {rel}. Inclua mais linhas para torná-lo único."
             )
-        if count == 1:
+        if result == 55:
             self.changes[rel] = text.replace(old, new or "", 1)
             return rel
         # Tolerância (ideia do Aider): modelos pequenos erram espaços e indentação.
@@ -266,12 +292,16 @@ class Overlay:
     def diff(self) -> str:
         parts = []
         for rel in sorted(self.changes):
-            p = self.root / rel
-            old = p.read_text(encoding="utf-8", errors="replace") if p.is_file() else ""
+            data = self._baseline(rel)
+            old = (data or b"").decode("utf-8", errors="replace")
+            if data is None and not self.changes[rel]:
+                parts.append(f"--- /dev/null\n+++ b/{rel} (novo arquivo vazio)\n")
+                continue
             new = self.changes[rel]
             if old == new:
                 continue
-            parts.append("".join(difflib.unified_diff(
+            parts.append("".join(line if line.endswith("\n") else line + "\n\\ Sem quebra de linha no fim do arquivo\n"
+                                 for line in difflib.unified_diff(
                 old.splitlines(True), new.splitlines(True),
                 fromfile=f"a/{rel}", tofile=f"b/{rel}",
             )))
@@ -280,8 +310,8 @@ class Overlay:
     def file_changes(self) -> list[FileChange]:
         out = []
         for rel in sorted(self.changes):
-            p = self.root / rel
-            old = p.read_text(encoding="utf-8", errors="replace") if p.is_file() else None
+            data = self._baseline(rel)
+            old = data.decode("utf-8", errors="replace") if data is not None else None
             if old != self.changes[rel]:
                 out.append(FileChange(path=rel, content=self.changes[rel], reason="agente"))
         return out

@@ -130,7 +130,7 @@ class AgentActionsMixin:
         if not res.changes:
             self.chat.appendPlainText(f"Agente: {res.summary} (nenhuma alteração proposta).")
             return
-        self.pending_proposal = ChangeProposal(summary=f"Agente: {res.summary}", changes=res.changes)
+        self.pending_proposal = ChangeProposal(summary=f"Agente: {res.summary}", changes=res.changes, review=res.review)
         self.diff_view.setPlainText(res.diff)
         self.center_tabs.setCurrentWidget(self.diff_view)
         self.chat.appendPlainText(
@@ -147,4 +147,3 @@ class AgentActionsMixin:
         if dlg.resume_with:
             goal, green = dlg.resume_with
             self.run_agent(green=green, goal=goal)
-
