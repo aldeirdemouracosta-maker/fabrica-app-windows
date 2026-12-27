@@ -18,3 +18,14 @@ Rust com eframe/egui para a interface inspirada no painel clássico, retrato de 
 Para compilar a partir da branch completa no Windows x64, instale Rust estável com MSVC, Visual Studio Build Tools com C++, SDK Windows e Go 1.25. Execute ./build.ps1 nesta pasta pelo PowerShell. Os binários ficam em build. O script usa overlay do Go sem alterar o arquivo de configuração original.
 
 O fluxo Ada Windows x64 usa Windows Server 2022 com MSVC e PowerShell. Verifica os três executáveis e a abertura e o fechamento da janela antes de gerar o artefato. Confira o resultado da execução no GitHub Actions. Os testes de IA usam um servidor simulado. Modelos reais e Windows 10/11 em máquina física ainda precisam de validação. Sem assinatura digital.
+
+## Laboratório de testes
+
+Abra Laboratório no menu esquerdo. Fechar a janela não interrompe uma operação já enviada.
+
+- GitHub Actions usa o GitHub CLI no diretório padrão, com gh auth login e acesso ao fluxo ada-windows.yml. A suíte nativa verifica Windows x64 e Ubuntu. O ZIP fica nos artefatos.
+- Midscene executa TestRealMidscene no Ubuntu com Chromium e um modelo de visão simulado. A página e o clique são reais. O teste não mede a precisão de um modelo comercial.
+- As duas opções usam a branch main de aldeirdemouracosta-maker/fabrica-app-windows. O projeto aberto não é enviado. O histórico mostra oito execuções. Ver resultados abre os logs e artefatos no GitHub.
+- VirtualBox local exige instalação padrão. Liste as máquinas e informe o UUID sem chaves. Para restaurar, desligue a máquina, salve um snapshot do estado que deseja preservar e informe o UUID do snapshot de destino. A restauração descarta mudanças posteriores. Iniciar VM abre o convidado sem copiar arquivos ou credenciais para ele.
+
+No Windows, os executáveis esperados ficam em GitHub CLI/gh.exe e Oracle/VirtualBox/VBoxManage.exe dentro de Program Files. No Linux, são aceitos /usr/bin, /usr/local/bin e /snap/bin.

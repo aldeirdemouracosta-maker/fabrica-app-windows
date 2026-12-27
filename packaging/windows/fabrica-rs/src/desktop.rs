@@ -8,6 +8,7 @@ use std::{
 const MINT: Color32 = Color32::from_rgb(100, 226, 192);
 #[derive(Default)]
 pub struct Studio {
+    lab: crate::lab::Lab,
     home: bool,
     settings: bool,
     help: bool,
@@ -156,6 +157,7 @@ impl Studio {
             visuals.widgets.noninteractive.bg_stroke = egui::Stroke::new(1.0_f32, rgb(73, 94, 106));
         }
         ctx.set_visuals(visuals);
+        self.lab.show(ctx);
         let accent = if self.light {
             rgb(0, 95, 145)
         } else {
@@ -252,6 +254,7 @@ impl Studio {
                         "📝    Editor",
                         "☑    Testes",
                         "⚙    Configuração",
+                        "Laboratório",
                         "•••    Mais opções",
                     ]
                     .iter()
@@ -284,6 +287,7 @@ impl Studio {
                                 6 => self.undo(),
                                 7 => self.home = false,
                                 8 => self.confirm = true,
+                                10 => self.lab.open = true,
                                 _ => self.advanced(),
                             }
                         }

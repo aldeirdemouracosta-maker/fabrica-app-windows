@@ -1,5 +1,6 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 mod desktop;
+mod lab;
 fn main() -> eframe::Result<()> {
     if std::env::var_os("FABRICA_WINDOW_TEST").is_some() {
         std::panic::set_hook(Box::new(|info| {

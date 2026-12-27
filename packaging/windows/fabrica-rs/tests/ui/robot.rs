@@ -104,3 +104,22 @@ fn review_apply_and_undo() {
     r.click("↺    Desfazer");
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "antes");
 }
+
+#[test]
+fn laboratory_opens_without_dispatching() {
+    let mut r = Robot {
+        app: Studio::new(),
+        ctx: Context::default(),
+        screen: Rect::from_min_size(Pos2::ZERO, egui::vec2(1366.,768.)),
+    };
+    r.click("Laboratório");
+    assert!(r.app.lab.open);
+    r.click("Midscene");
+    r.click("Solicitar execução");
+    r.click("Cancelar");
+    r.click("VirtualBox");
+    r.click("Iniciar VM");
+    r.click("GitHub Actions");
+    r.click("Solicitar execução");
+    r.click("Cancelar");
+}
