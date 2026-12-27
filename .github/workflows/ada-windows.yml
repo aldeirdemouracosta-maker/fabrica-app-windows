@@ -1,13 +1,51 @@
 name: Ada Windows x64
+run-name: "Ada · ${{ inputs.suite || 'native + visual' }} · ${{ github.ref_name }}"
 on:
   push:
-    branches: ["windows/ada-rust-asm", "main"]
+    branches: ["windows/ada-rust-asm", "windows/ada-laboratorio", "main"]
     paths: ["packaging/windows/fabrica-rs/**", "fabrica-go/**", ".github/workflows/ada-windows.yml"]
   workflow_dispatch:
+    inputs:
+      suite:
+        description: Suíte do laboratório
+        type: choice
+        default: native
+        options: [native, visual]
 permissions:
   contents: read
 jobs:
+  midscene:
+    if: github.event_name == 'push' || inputs.suite == 'visual'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    defaults:
+      run:
+        working-directory: fabrica-go
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: fabrica-go/go.mod
+          cache-dependency-path: fabrica-go/go.sum
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Prepare local browser and visual runner
+        run: |
+          npm install --prefix "$RUNNER_TEMP/ada-ms" @midscene/cli@1.19.0 playwright@1.56.1
+          "$RUNNER_TEMP/ada-ms/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Check real browser interaction with simulated vision
+        run: |
+          set -eo pipefail
+          export FABRICA_MIDSCENE_BIN="$RUNNER_TEMP/ada-ms/node_modules/.bin"
+          export PUPPETEER_EXECUTABLE_PATH=$(node -p "require('$RUNNER_TEMP/ada-ms/node_modules/playwright').chromium.executablePath()")
+          test -x "$PUPPETEER_EXECUTABLE_PATH"
+          FABRICA_REAL_MIDSCENE=1 go test ./internal/visual -run '^TestRealMidscene$' -count=1 -v | tee "$RUNNER_TEMP/midscene.log"
+          grep -q '^--- PASS: TestRealMidscene ' "$RUNNER_TEMP/midscene.log"
   robot-ubuntu:
+    if: inputs.suite != 'visual'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -18,6 +56,7 @@ jobs:
         working-directory: packaging/windows/fabrica-rs
         run: cargo test --locked
   windows:
+    if: inputs.suite != 'visual'
     env:
       PY_PYTHON3: '3.12'
     runs-on: windows-2022
