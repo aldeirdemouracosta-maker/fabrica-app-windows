@@ -17,6 +17,8 @@ class ChangeProposal:
     # sem verificação; ``EngineeringAgent.propose`` sempre preenche.
     report: object = field(default=None, compare=False, repr=False)
     notes: list = field(default_factory=list, compare=False)
+    # Integridade do DIFF interativo, independente do relatório de testes.
+    review: tuple[str, dict] | None = field(default=None, compare=False, repr=False)
 
 class ProposalError(RuntimeError):
     pass

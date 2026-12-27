@@ -10,6 +10,7 @@ O resultado é um ``ProposalReport``. "Modelo respondeu" nunca significa "propos
 e "não verificado" (sem testes configurados) nunca vira "aprovado".
 """
 from __future__ import annotations
+from app.agent.rattle_policy import policy as choose
 
 import fnmatch
 import hashlib
@@ -113,13 +114,9 @@ class ProposalReport:
 
     @property
     def state(self) -> str:
-        if self.problems or not self.valid:
-            return STATE_INVALID
-        if self.tests == TESTS_FAILED:
-            return STATE_TESTS_FAILED
-        if self.tests == TESTS_NOT_VERIFIED and self.require_tests:
-            return STATE_TESTS_FAILED
-        return STATE_READY
+        result = choose(12, bool(self.valid), bool(self.problems), self.tests == TESTS_FAILED,
+                        self.tests == TESTS_NOT_VERIFIED, bool(self.require_tests))
+        return {40: STATE_INVALID, 41: STATE_TESTS_FAILED, 42: STATE_READY}[result]
 
     @property
     def can_apply(self) -> bool:
@@ -256,13 +253,16 @@ def check_scope(root: Path, proposal: ChangeProposal, policy: ProposalPolicy) ->
         except ScopeError as exc:
             problems.append(str(exc))
             continue
-        if policy.allowed_files is not None and not _matches_allowed(rel, policy.allowed_files):
-            problems.append(f"{rel}: fora da lista de arquivos permitidos ({', '.join(policy.allowed_files)})")
-        if not policy.allow_protected and _is_protected(rel, policy.protected):
-            problems.append(f"{rel}: faz parte da suíte de avaliação/arquivos protegidos e não pode ser alterado")
         size = len(ch.content.encode("utf-8"))
+        flags = choose(18, policy.allowed_files is not None and not _matches_allowed(rel, policy.allowed_files),
+                       not policy.allow_protected and _is_protected(rel, policy.protected),
+                       size > policy.max_file_bytes)
+        if flags & 1:
+            problems.append(f"{rel}: fora da lista de arquivos permitidos ({', '.join(policy.allowed_files)})")
+        if flags & 2:
+            problems.append(f"{rel}: faz parte da suíte de avaliação/arquivos protegidos e não pode ser alterado")
         total += size
-        if size > policy.max_file_bytes:
+        if flags & 4:
             problems.append(f"{rel}: {size} bytes excede o limite de {policy.max_file_bytes} por arquivo")
     if total > policy.max_total_bytes:
         problems.append(f"proposta com {total} bytes excede o limite de {policy.max_total_bytes}")
@@ -490,16 +490,18 @@ def verify_proposal(project_root: Path, proposal: ChangeProposal,
             base_runs = run_tests(baseline_copy, commands, timeout, junit_dir, "base")
             report.test_runs = run_tests(copy, commands, timeout, junit_dir, "novo")
             comp = compare_runs(base_runs, report.test_runs)
-            if comp is None:
+            outcome = choose(13, comp is not None, bool(comp and comp["regressions"]),
+                             bool(comp and comp["baseline_passed"] < comp["total"]),
+                             bool(comp and comp["gains"]))
+            if outcome == 43:
                 report.tests = TESTS_NOT_VERIFIED
                 report.tests_note = ("não foi possível medir os testes do original "
                                      "(erro, tempo esgotado ou nenhum teste coletado)")
             else:
                 report.comparison = comp
-                had_failures = comp["baseline_passed"] < comp["total"]
-                if comp["regressions"]:
+                if outcome == 44:
                     report.tests = TESTS_FAILED
-                elif had_failures and not comp["gains"]:
+                elif outcome == 45:
                     report.tests = TESTS_FAILED
                     report.tests_note = "nenhum teste passou a passar"
                 else:
@@ -511,11 +513,12 @@ def verify_proposal(project_root: Path, proposal: ChangeProposal,
         statuses = [r.status for r in report.test_runs]
         no_tests = all(r.returncode == 5 for r in report.test_runs)  # pytest: nada coletado
         missing = any("No module named pytest" in r.output for r in report.test_runs)
-        if no_tests or missing:
+        outcome = choose(14, no_tests, missing, all(s == "PASS" for s in statuses))
+        if outcome == 43:
             report.tests = TESTS_NOT_VERIFIED
             report.tests_note = ("pytest não está instalado" if missing
                                  else "nenhum teste foi coletado")
-        elif all(s == "PASS" for s in statuses):
+        elif outcome == 46:
             report.tests = TESTS_PASSED
         else:
             report.tests = TESTS_FAILED

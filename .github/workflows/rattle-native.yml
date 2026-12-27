@@ -1,0 +1,69 @@
+name: Fábrica - Rattle nativo via AnTT
+on:
+  push:
+    branches: ['codex/fabrica-rattle-0.2']
+    paths: ['.github/workflows/rattle-native.yml', 'rattle/src/**']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 340
+    env:
+      REV: 3237c1496bb7566637d2bacf51c67d8c984d4e56
+      CARGO_BUILD_JOBS: 3
+      JOBS: 2
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: anthropics/rattle
+          ref: ${{ env.REV }}
+          path: upstream
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Construir AnTT e compilar main.rt com o compilador de referência
+        shell: bash
+        run: |
+          set -euo pipefail
+          free -h
+          df -h .
+          grep -qw avx2 /proc/cpuinfo
+          mkdir -p dist
+          out="$PWD/dist"
+          src="$PWD/rattle/src/main.rt"
+          cd upstream/rattle
+          test "$(git rev-parse HEAD)" = "$REV"
+          source bootstrap/steps.sh
+          mkdir -p build/stage1
+          export ANTT_CACHE_DIR=$PWD/build/stage1/antt-cache
+          (cd ../antt && rustup target add x86_64-unknown-linux-musl)
+          build_antt --config profile.release.lto=false --config profile.release.codegen-units=16
+          for crate in $(crates library/std); do
+            echo "$(name "$crate") $PWD/$(root "$crate")" $(for dep in $(dependencies "$crate"); do name "$dep"; done)
+          done > build/fabrica.crates
+          echo "fabrica $src core std" >> build/fabrica.crates
+          cat build/fabrica.crates
+          export WORK="$PWD/build/stage1/fabrica" SKIPPED="$PWD/bootstrap/skipped" UNCOMPILED="$PWD/bootstrap/uncompiled"
+          reference/stage0/stage0.sh --unproved build/fabrica.crates "$out/fabrica-agent"
+          cd "$out"
+          chmod +x fabrica-agent
+          file fabrica-agent
+          readelf -h fabrica-agent
+          sha256sum fabrica-agent > SHA256SUMS
+      - name: Validar binário nativo
+        run: |
+          python -m pip install 'pytest>=8,<9' -r requirements-cli.txt
+          export FABRICA_RATTLE="$PWD/dist/fabrica-agent"
+          python -m pytest -q tests/test_rattle_policy.py tests/test_agent_session.py tests/test_proposal_safety.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Fabrica-Rattle-Linux-x86_64
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14
