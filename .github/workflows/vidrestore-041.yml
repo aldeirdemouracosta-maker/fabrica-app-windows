@@ -41,3 +41,16 @@ jobs:
           path: vidrestore-qa/resultados/
           if-no-files-found: warn
           retention-days: 7
+      - name: Resumo dos testes por formato
+        if: always()
+        run: |
+          "## VidRestore 0.4.1 | Windows x64" >> $env:GITHUB_STEP_SUMMARY
+          $json = Get-ChildItem resultados -Filter validacao.json -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+          if ($json) {
+            $report = Get-Content -Raw $json.FullName | ConvertFrom-Json
+            "| Caso | Quadros | FPS | Intermediários com movimento |" >> $env:GITHUB_STEP_SUMMARY
+            "|---|---:|---:|---:|" >> $env:GITHUB_STEP_SUMMARY
+            foreach ($item in $report.casos) {
+              "| $($item.caso) | $($item.quadros) | $($item.fps) | $($item.intermediarios_com_movimento) |" >> $env:GITHUB_STEP_SUMMARY
+            }
+          }

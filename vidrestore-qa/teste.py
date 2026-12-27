@@ -89,4 +89,4 @@ if __name__=='__main__':
                 run(tools/'RePixel/repixel-cli.exe','models','install',file)
         for spec in [(720,406,'30','rife'),(360,640,'30000/1001','rife'),(1280,720,'30','rife'),(320,192,'30','rife'),(128,96,'30','lanczos')]+([(128,96,'30','repixel')] if win else []):
             report['casos'].append(test(*spec))
-        (result/'validacao.json').write_text(json.dumps(report,indent=2),encoding='utf8')
+            (result/'validacao.json').write_text(json.dumps(report,indent=2),encoding='utf8')
