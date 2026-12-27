@@ -1,0 +1,5 @@
+bancada/
+resultados/
+*.log
+__pycache__/
+fonte/target/

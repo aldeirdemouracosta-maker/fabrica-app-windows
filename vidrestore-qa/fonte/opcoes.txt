@@ -1,0 +1,41 @@
+-i vídeo de entrada
+-o vídeo de saída (padrão: <entrada>_restaurado.mp4)
+-perfil perfil: vhs, dvd, anime ou hd (define modelo, ruído e desentrelaçamento)
+-motor motor de ampliação: realesrgan, repixel, lanczos ou custom
+-modelo modelo RePixel (general, art, photo, web-photo, text, fine-detail) ou Real-ESRGAN (realesrgan-x4plus, realesr-animevideov3, ...)
+-pasta-modelos pasta de modelos do Real-ESRGAN (padrão: a do binário)
+-escala ampliação: 0 = auto, 1 = não ampliar, 2..4
+-altura altura final em pixels (ex.: 1080); tem prioridade sobre -escala
+-desentrelacar auto, on, off ou bob (bob dobra a taxa de quadros)
+-ruido redução de ruído de 0 (nenhuma) a 5 (muito forte; 4 = temporal, 5 = nlmeans, mais lento)
+-vetorizar reconstrução ESTILIZADA: converte cada quadro em SVG (vtracer) e redesenha em HD; bordas nítidas, aspecto pintado; substitui a ampliação
+-cor suavizar o ruído de cor (feixes avermelhos e coloridos de fita); mantém a nitidez
+-audio-limpar reduz chiado e ruído do áudio: 0 (nada) a 3 (forte)
+-comparar gera também <saida>_comparacao.mp4, lado a lado (original ampliado | restaurado)
+-nitidez nitidez final após a ampliação: 0 desliga, 1 leve, 2 média (CAS 0,45 + unsharp), 3 forte; use com -ruido para não realçar ruído e blocos
+-sem-analise não comparar a saída com o original para achar quadros anômalos
+-sem-registro não gravar o registro de proveniência (<saida>.registro.json)
+-interp interpolação de quadros: 0 = desligada, 2, 3 ou 4 vezes
+-interp-motor rife ou ffmpeg (minterpolate, mais lento e menos fiel)
+-interp-modelo modelo do RIFE
+-crf qualidade do vídeo final (menor = melhor; 14–20 é típico)
+-preset preset do codificador (ultrafast ... veryslow; p1..p7 no NVENC)
+-codec libx264, libx265, h264_nvenc ou hevc_nvenc
+-audio aac, copy ou none
+-segmento duração de cada segmento em segundos (0 = automático pelo espaço em disco)
+-disco-gb espaço temporário a usar por segmento, em GB (no modo automático)
+-gpu auto ou índice(s) da GPU Vulkan (ex.: 0 ou 0,1)
+-tile tamanho do tile do Real-ESRGAN (0 = automático; tente 100 ou 200 se a saída sair preta)
+-threads threads carga:processamento:gravação
+-cmd comando do motor custom, com {in} {out} {scale} {gpu} (pastas de quadros PNG)
+-ferramentas pasta(s) com ffmpeg, realesrgan-ncnn-vulkan e rife-ncnn-vulkan
+-workdir pasta de trabalho (padrão: ao lado da saída)
+-manter não apagar a pasta de trabalho ao terminar
+-y sobrescrever a saída se já existir
+-recomecar descartar o progresso anterior e começar do zero
+-dry-run só mostrar o plano, sem processar
+-v mostrar os comandos executados
+
+-cintilacao suaviza a luminância em cinco quadros
+-rostos 0..100 requer RePixel e ampliação
+-interp-motor rife-cpu seleciona RIFE em CPU

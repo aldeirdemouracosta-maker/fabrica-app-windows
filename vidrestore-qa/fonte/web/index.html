@@ -1,0 +1,446 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VidRestore Fluxo</title>
+<style>
+  :root { color-scheme: light dark; --bg:#fff; --fg:#111; --muted:#444; --line:#767676; --accent:#0b4fb3; --ok:#0a6b2c; --bad:#a30d0d; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#121212; --fg:#f2f2f2; --muted:#c9c9c9; --line:#8a8a8a; --accent:#8ab4ff; --ok:#7fe0a0; --bad:#ff9a9a; } }
+  body { margin:0 auto; max-width:60rem; padding:1rem; font:1.05rem/1.5 system-ui, sans-serif; background:var(--bg); color:var(--fg); }
+  h1 { font-size:1.5rem; margin:.2rem 0 1rem; }
+  h2 { font-size:1.2rem; margin:1.6rem 0 .6rem; }
+  fieldset { border:1px solid var(--line); border-radius:6px; margin:0 0 1rem; padding:.7rem 1rem 1rem; }
+  legend { font-weight:600; padding:0 .4rem; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(15rem,1fr)); gap:.8rem 1.2rem; }
+  label { display:block; font-weight:600; margin-bottom:.15rem; }
+  .hint { color:var(--muted); font-size:.9rem; font-weight:400; display:block; }
+  input[type=text], input[type=number], select { width:100%; box-sizing:border-box; padding:.45rem .5rem; font:inherit; color:inherit; background:var(--bg); border:2px solid var(--line); border-radius:4px; }
+  .row { display:flex; gap:.5rem; align-items:flex-end; }
+  .row > div { flex:1; }
+  button { font:inherit; padding:.5rem 1rem; border:2px solid var(--accent); background:var(--bg); color:var(--accent); border-radius:4px; cursor:pointer; }
+  button.primary { background:var(--accent); color:var(--bg); font-weight:600; }
+  button:disabled { opacity:.5; cursor:not-allowed; }
+  :focus-visible { outline:3px solid var(--accent); outline-offset:2px; }
+  .check { display:flex; gap:.5rem; align-items:center; }
+  .check input { width:1.2rem; height:1.2rem; }
+  .check label { margin:0; font-weight:400; }
+  #msg { min-height:1.5rem; margin:.5rem 0; }
+  .err { color:var(--bad); font-weight:600; }
+  .good { color:var(--ok); font-weight:600; }
+  ul.jobs { list-style:none; padding:0; margin:0; }
+  ul.jobs > li { border:1px solid var(--line); border-radius:6px; padding:.7rem 1rem; margin-bottom:.8rem; }
+  progress { width:100%; height:1.2rem; }
+  pre { white-space:pre-wrap; word-break:break-word; max-height:16rem; overflow:auto; background:rgba(128,128,128,.15); padding:.5rem; font-size:.85rem; }
+  dialog { max-width:44rem; width:92vw; border:2px solid var(--line); border-radius:8px; background:var(--bg); color:var(--fg); }
+  dialog ul { list-style:none; padding:0; margin:.5rem 0; max-height:50vh; overflow:auto; }
+  dialog li button { width:100%; text-align:left; border:1px solid transparent; }
+  dialog li button:hover { border-color:var(--accent); }
+  .sr-only { position:absolute; left:-9999px; width:1px; height:1px; overflow:hidden; }
+  table { border-collapse:collapse; } td { padding:.15rem .8rem .15rem 0; vertical-align:top; }
+
+  body{max-width:66rem;font:16px/1.5 system-ui;background:#eff4f6;color:#142e3e}
+  :root{color-scheme:light;--fg:#142e3e;--bg:#fff;--accent:#005d65;--line:#a9bcc3;--muted:#435d68;--ok:#126321;--bad:#ae2222}
+  h1{letter-spacing:-.04em;font-size:1.8rem}
+  fieldset,li,dialog,.box{background:white;border:1px solid #cad9dd;border-radius:12px;padding:18px;margin-bottom:16px;min-width:0}
+  legend{font-size:1.08rem;color:#005d65}
+  button{border-width:1px;border-radius:8px;cursor:pointer;margin-bottom:4px}
+  #review{background:#102a36;color:#fff;border:0}
+  #review input{width:100%;accent-color:#5ad9bd}
+  canvas{width:100%;max-height:52vh;object-fit:contain;background:#08151d}
+  .flex{display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px;align-items:center}
+  #machine{font-size:.9rem;overflow-wrap:anywhere}
+  #machineBox{border-left:5px solid #008777}
+  #jobs pre{white-space:pre-wrap;overflow-wrap:anywhere}
+  @media(max-width:580px){.grid{grid-template-columns:1fr}.row{display:block}body{padding:10px}}
+</style>
+</head>
+<body>
+<h1>VidRestore Fluxo · 0.4.1</h1>
+<p class="hint">O RePixel requer repixel-cli e o modelo instalado. Para testar sem IA, selecione Lanczos.</p><div id="live" class="sr-only" role="status" aria-live="polite"></div>
+
+<section id="machineBox" class="box"><div class="flex"><b>Computador local</b><button id="report">Salvar diagnóstico</button></div><div id="machine">Consultando recursos…</div></section>
+<section hidden class="box" id="review"><div class="flex"><strong>Original ampliado</strong><span id="clipName"></span><strong>Restaurado</strong></div>
+<video hidden muted loop playsinline id="clip"></video><canvas id="screen" aria-label="Comparação dividida do mesmo quadro"></canvas>
+<label for="split">Divisão entre original e restauração</label><input id="split" type="range" value="50" min="0" max="100">
+<div class="flex"><button id="toggle">Reproduzir</button><span id="elapsed"></span><button id="closeReview">Fechar prévia</button></div>
+<input aria-label="Posição da prévia" id="seek" type="range" step="0.01" min="0" max="5" value="0"></section>
+<form id="form" autocomplete="off">
+  <fieldset>
+    <legend>Arquivo</legend>
+    <div class="row">
+      <div>
+        <label for="input">Vídeo de entrada <span class="hint">caminho completo no computador onde o servidor roda</span></label>
+        <input type="text" id="input" required>
+      </div>
+      <button type="button" id="browse">Procurar…</button>
+    </div>
+    <p id="info" aria-live="polite"></p>
+    <label for="output">Vídeo de saída <span class="hint">deixe em branco para usar “_restaurado.mp4” ao lado do original</span></label>
+    <input type="text" id="output">
+  </fieldset>
+
+  <fieldset>
+    <legend>Restauração</legend>
+    <div class="grid">
+      <div>
+        <label for="profile">Perfil</label>
+        <select id="profile"><option value="">Personalizado</option></select>
+        <span class="hint" id="profile-desc"></span>
+      </div>
+      <div>
+        <label for="engine">Motor de ampliação</label>
+        <select id="engine">
+          <option value="realesrgan">Real-ESRGAN (IA, precisa de GPU Vulkan)</option>
+          <option value="repixel">RePixel (Rust, IA local por quadro)</option><option value="lanczos">Lanczos (sem IA, só tamanho)</option>
+        </select>
+      </div>
+      <div>
+        <label for="model">Modelo de ampliação</label>
+        <input type="text" id="model" list="models">
+        <datalist id="models"><option value="realesrgan-x4plus"><option value="realesr-animevideov3"><option value="realesrgan-x4plus-anime"><option value="realesr-general-x4v3"><option value="general"><option value="art"><option value="photo"><option value="web-photo"><option value="text"><option value="fine-detail"></datalist>
+      </div>
+      <div>
+        <label for="scale">Ampliação</label>
+        <select id="scale">
+          <option value="0">Automática (2x ou até a altura escolhida)</option>
+          <option value="1">Não ampliar</option>
+          <option value="2">2x</option><option value="3">3x</option><option value="4">4x</option>
+        </select>
+      </div>
+      <div>
+        <label for="height">Altura final <span class="hint">opcional, em pixels (ex.: 1080); vale mais que a ampliação</span></label>
+        <input type="number" id="height" min="120" max="4320" step="2">
+      </div>
+      <div>
+        <label for="deint">Desentrelaçar</label>
+        <select id="deint">
+          <option value="auto">Automático</option><option value="off">Não</option>
+          <option value="on">Sim</option><option value="bob">Sim, dobrando os quadros (bob)</option>
+        </select>
+      </div>
+      <div>
+        <label for="denoise">Redução de ruído</label>
+        <select id="denoise">
+          <option value="0">Nenhuma</option><option value="1">Leve</option>
+          <option value="2">Média</option><option value="3">Forte (fitas VHS)</option>
+          <option value="4">Muito forte (temporal)</option><option value="5">Máxima (nlmeans, lento)</option>
+        </select>
+      </div>
+      <div>
+        <label for="chroma">Ruído de cor</label>
+        <select id="chroma"><option value="0">Normal</option><option value="1">Suavizar (feixes coloridos de fita)</option></select>
+        <label for="sharpen">Nitidez final</label>
+        <select id="sharpen"><option value="0">Nenhuma</option><option value="1">Leve</option><option value="2">Média (CAS + unsharp)</option><option value="3">Forte</option></select>
+        <label for="vectorize">Vetorizar (estilizado)</label>
+        <select id="vectorize"><option value="0">Não</option><option value="1">Sim: SVG→HD, aspecto pintado (não é restauração fiel)</option></select>
+      </div>
+      <div>
+        <label for="interp">Interpolação de quadros</label>
+        <select id="interp">
+          <option value="0">Desligada</option><option value="2">2x (ex.: 30 → 60 fps)</option><option value="3">3x</option><option value="4">4x</option>
+        </select>
+      </div>
+      <div>
+        <label for="interp_engine">Motor de interpolação</label>
+        <select id="interp_engine">
+          <option value="rife-cpu">RIFE 4.6 · CPU</option><option value="rife">RIFE (IA, GPU Vulkan)</option>
+          <option value="ffmpeg">FFmpeg minterpolate (lento)</option>
+        </select>
+      </div>
+    </div>
+  </fieldset>
+
+  <fieldset>
+    <legend>Saída</legend>
+    <div class="grid">
+      <div>
+        <label for="codec">Codec</label>
+        <select id="codec">
+          <option value="libx264">H.264 (libx264)</option><option value="libx265">H.265 (libx265)</option>
+          <option value="h264_nvenc">H.264 NVIDIA (nvenc)</option><option value="hevc_nvenc">H.265 NVIDIA (nvenc)</option>
+        </select>
+      </div>
+      <div>
+        <label for="crf">Qualidade (CRF) <span class="hint">menor = melhor e maior; 14–20 é típico</span></label>
+        <input type="number" id="crf" min="0" max="51">
+      </div>
+      <div>
+        <label for="audio">Áudio</label>
+        <select id="audio">
+          <option value="aac">Recodificar em AAC</option><option value="copy">Copiar sem alterar</option><option value="none">Sem áudio</option>
+        </select>
+      </div>
+      <div>
+        <label for="audio_clean">Limpeza de áudio <span class="hint">exige AAC</span></label>
+        <select id="audio_clean"><option value="0">Nenhuma</option><option value="1">Leve</option><option value="2">Média (chiado)</option><option value="3">Forte (anlmdn)</option></select>
+      </div>
+      <div>
+        <label for="gpu">GPU <span class="hint">auto ou índice Vulkan (0, 1…)</span></label>
+        <input type="text" id="gpu">
+      </div>
+    </div>
+    <div class="grid" style="margin-top:.8rem">
+<div><label for="segment">Segundos por segmento</label><input id="segment" type="number" min="0" max="86400" value="0"><span class="hint">Zero usa o orçamento de disco.</span></div>
+<div><label for="budget">Espaço temporário estimado (GB)</label><input id="budget" type="number" min="0.01" max="10000" step="0.01" value="6"></div>
+</div>
+<div class="check"><input type="checkbox" id="skip"><label for="skip">Pular análise de anomalias</label></div>
+<div class="check" style="margin-top:.8rem"><input type="checkbox" id="compare"><label for="compare">Gerar vídeo de comparação lado a lado</label></div>
+    <div class="check"><input type="checkbox" id="no_record"><label for="no_record">Não gravar o registro de proveniência (.registro.json)</label></div>
+    <div class="check"><input type="checkbox" id="overwrite"><label for="overwrite">Sobrescrever a saída se já existir</label></div>
+    <div class="check"><input type="checkbox" id="restart"><label for="restart">Recomeçar do zero (descartar o progresso salvo)</label></div>
+  </fieldset>
+
+  <fieldset><legend>Tratamento de VHS</legend>
+<div class="grid"><div><label for="flicker">Oscilação de brilho</label><select id="flicker"><option value="0">Manter original</option><option value="1">Suavizar automaticamente · 5 quadros</option></select></div>
+<div><label for="faces">Restauração facial · RePixel</label><select id="faces"><option value="0">Desligada</option><option value="20">Suave · 20%</option><option value="40">Moderada · 40%</option><option value="60">Forte · 60%</option></select></div></div>
+<p class="hint">O filtro de brilho pode suavizar flashes intencionais. Rostos exige o modelo opcional, ampliação acima de 1× e pode alterar feições.</p></fieldset>
+<p class="hint">A prévia usa até 5 segundos do início, sem áudio. Ela não altera o arquivo de saída.</p>
+<button type="submit" id="preview">Prévia de 5 s</button>
+<button type="submit" class="primary" id="start">Iniciar restauração</button>
+  <button type="submit" id="start-vec" value="vec" title="Converte cada quadro em SVG (vtracer) e redesenha em HD. Aspecto pintado, bordas nítidas; não é restauração fiel.">Frames vetorizados (estilizado)</button>
+  <div id="msg" role="alert"></div>
+</form>
+
+<h2 id="jobs-h">Trabalhos</h2>
+<ul class="jobs" id="jobs" aria-labelledby="jobs-h"><li id="nojobs">Nenhum trabalho ainda.</li></ul>
+
+<h2>Ambiente</h2>
+<details id="env"><summary>Ferramentas encontradas</summary><table id="doctor"></table></details>
+
+<dialog id="picker" aria-labelledby="picker-h">
+  <h2 id="picker-h" style="margin-top:0">Escolher vídeo</h2>
+  <label for="picker-path">Pasta</label>
+  <div class="row">
+    <div><input type="text" id="picker-path"></div>
+    <button type="button" id="picker-go">Ir</button>
+    <button type="button" id="picker-up">Subir</button>
+  </div>
+  <ul id="picker-list"></ul>
+  <button type="button" id="picker-close">Cancelar</button>
+</dialog>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const hash = new URLSearchParams(location.hash.slice(1));
+  let token = hash.get('token') || sessionStorage.getItem('vr_token') || '';
+  if (hash.get('token')) { try { sessionStorage.setItem('vr_token', token); } catch (e) {} history.replaceState(null, '', location.pathname); }
+
+  async function api(path, opts = {}) {
+    const r = await fetch(path, { ...opts, headers: { 'X-Token': token, 'Content-Type': 'application/json' } });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(data.error || r.statusText);
+    return data;
+  }
+  const say = t => { $('live').textContent = ''; setTimeout(() => $('live').textContent = t, 50); };
+  const fmtT = s => { s = Math.round(s); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60;
+    return (h ? h + ' h ' : '') + (m || h ? m + ' min ' : '') + x + ' s'; };
+  const fmtSize = b => b > 1e9 ? (b / 1e9).toFixed(2) + ' GB' : (b / 1e6).toFixed(1) + ' MB';
+
+  let meta = null, outTouched = false;
+
+  async function init() {
+    try {
+      meta = await api('/api/meta');
+    } catch (e) {
+      $('msg').className = 'err';
+      $('msg').textContent = 'Sem acesso: ' + e.message;
+      return;
+    }
+    const d = meta.defaults;
+    const sel = $('profile');
+    for (const [k, v] of Object.entries(meta.profiles)) { const o = document.createElement('option'); o.value = k; o.textContent = k.toUpperCase() + ' — ' + v.descricao; sel.appendChild(o); }
+    $('engine').value = d.engine; $('model').value = d.model; $('scale').value = d.scale; $('deint').value = d.deinterlace;
+    $('denoise').value = d.denoise; $('chroma').value = d.chroma ? '1' : '0'; $('vectorize').value = d.vectorize ? '1' : '0'; $('sharpen').value = d.sharpen || 0; $('audio_clean').value = d.audio_clean || 0; $('compare').checked = !!d.compare; $('no_record').checked = !!d.no_record; $('interp').value = d.interp; $('interp_engine').value = d.interp_engine;
+    $('codec').value = d.codec; $('crf').value = d.crf; $('audio').value = d.audio; $('gpu').value = d.gpu;
+    loadDoctor(); poll();
+  }
+
+  $('profile').addEventListener('change', () => {
+    const p = meta.profiles[$('profile').value];
+    $('profile-desc').textContent = p ? p.descricao : '';
+    if (!p) return;
+    $('model').value = p.model; $('denoise').value = p.denoise; $('deint').value = p.deinterlace;
+    if ($('engine').value==='repixel') $('model').value=$('profile').value==='anime'?'art':'general';
+  });
+
+  $('engine').addEventListener('change', () => {
+    if ($('engine').value === 'repixel') $('model').value = $('profile').value==='anime'?'art':'general';
+    if ($('engine').value === 'realesrgan') $('model').value = $('profile').value==='anime'?'realesr-animevideov3':'realesrgan-x4plus';
+  });
+  $('output').addEventListener('input', () => { outTouched = true; });
+  $('input').addEventListener('change', () => { suggestOutput(); probe(); });
+
+  function suggestOutput() {
+    if (outTouched && $('output').value) return;
+    const v = $('input').value.trim();
+    if (v) $('output').value = v.replace(/\.[^./\\]+$/, '') + '_restaurado.mp4';
+  }
+
+  async function probe() {
+    const p = $('input').value.trim();
+    $('info').textContent = p ? 'Lendo informações do vídeo…' : '';
+    if (!p) return;
+    try {
+      const r = await api('/api/probe?path=' + encodeURIComponent(p));
+      $('info').textContent = 'Vídeo: ' + r.summary;
+    } catch (e) { $('info').textContent = 'Não foi possível ler o vídeo: ' + e.message; }
+  }
+
+  // ---- seletor de arquivos ----
+  const dlg = $('picker');
+  let cur = '';
+  async function browse(path) {
+    try {
+      const r = await api('/api/ls?path=' + encodeURIComponent(path || ''));
+      cur = r.path; $('picker-path').value = r.path; $('picker-up').dataset.parent = r.parent;
+      const ul = $('picker-list'); ul.textContent = '';
+      if (!r.entries.length) { const li = document.createElement('li'); li.textContent = 'Nenhuma pasta ou vídeo aqui.'; ul.appendChild(li); }
+      for (const e of r.entries) {
+        const li = document.createElement('li'); const b = document.createElement('button'); b.type = 'button';
+        b.textContent = e.dir ? '📁 ' + e.name : '🎞 ' + e.name + ' (' + fmtSize(e.size) + ')';
+        b.setAttribute('aria-label', (e.dir ? 'Pasta ' : 'Vídeo ') + e.name);
+        b.addEventListener('click', () => {
+          const full = cur.replace(/\/$/, '') + '/' + e.name;
+          if (e.dir) browse(full); else { $('input').value = full; dlg.close(); suggestOutput(); probe(); $('input').focus(); }
+        });
+        li.appendChild(b); ul.appendChild(li);
+      }
+    } catch (e) { $('picker-list').textContent = e.message; }
+  }
+  $('browse').addEventListener('click', () => { dlg.showModal(); browse($('input').value.replace(/[^/\\]*$/, '') || meta.home); });
+  $('picker-go').addEventListener('click', () => browse($('picker-path').value));
+  $('picker-path').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); browse($('picker-path').value); } });
+  $('picker-up').addEventListener('click', () => browse($('picker-up').dataset.parent));
+  $('picker-close').addEventListener('click', () => dlg.close());
+
+  // ---- envio ----
+  $('form').addEventListener('submit', async ev => {
+    ev.preventDefault();
+    const preview=ev.submitter?.id==='preview'; const vecBtn = ev.submitter && ev.submitter.id === 'start-vec';
+    const msg = $('msg'); msg.className = ''; msg.textContent = '';
+    const body = {
+      faces:+$('faces').value,deflicker:$('flicker').value==='1',input: $('input').value.trim(), output: $('output').value.trim(),
+      profile: $('profile').value, engine: $('engine').value, model: $('model').value.trim(),
+      scale: +$('scale').value, target_height: +$('height').value || 0, deinterlace: $('deint').value,
+      denoise: +$('denoise').value, chroma: $('chroma').value === '1', vectorize: $('vectorize').value === '1', sharpen: +$('sharpen').value, interp: +$('interp').value, interp_engine: $('interp_engine').value,
+      codec: $('codec').value, crf: +$('crf').value, audio: $('audio').value, audio_clean: +$('audio_clean').value, compare: $('compare').checked, no_record: $('no_record').checked, gpu: $('gpu').value.trim() || 'auto',
+      segment_sec: +$('segment').value, tmp_budget_gb: +$('budget').value, no_analysis: $('skip').checked, overwrite: $('overwrite').checked, restart: $('restart').checked,
+    };
+    if (vecBtn) {
+      // botão "Frames vetorizados": liga a vetorização, usa motor convencional e média temporal
+      body.vectorize = true; body.engine = 'lanczos'; body.interp = 1;
+      if (body.denoise < 4) body.denoise = 4;
+      if (!body.target_height && body.scale < 2) body.scale = 3;
+      if (/_restaurado\.mp4$/.test(body.output)) body.output = body.output.replace(/_restaurado\.mp4$/, '_vetorizado.mp4');
+    }
+    $('start').disabled = true; $('start-vec').disabled = true;
+    try {
+      const j = await api(preview?'/api/preview':'/api/jobs', { method: 'POST', body: JSON.stringify(body) });
+      msg.className = 'good'; msg.textContent = 'Trabalho enviado: ' + j.name;
+      say('Trabalho enviado: ' + j.name);
+      poll(true);
+    } catch (e) { msg.className = 'err'; msg.textContent = 'Erro: ' + e.message; }
+    $('start').disabled = false; $('start-vec').disabled = false;
+  });
+
+  // ---- lista de trabalhos (atualiza no lugar, sem recriar, para não perder foco) ----
+  const els = new Map(), lastStatus = new Map();
+  function jobEl(j) {
+    let e = els.get(j.id);
+    if (e) return e;
+    const li = document.createElement('li');
+    const h = document.createElement('h3'); h.style.margin = '0 0 .3rem'; h.style.fontSize = '1.05rem';
+    const st = document.createElement('div');
+    const pr = document.createElement('progress'); pr.max = 100; pr.value = 0;
+    const lbl = document.createElement('div'); lbl.className = 'hint';
+    const out = document.createElement('div');
+    const cancel = document.createElement('button'); cancel.type = 'button'; cancel.textContent = 'Cancelar';
+    cancel.addEventListener('click', async () => { cancel.disabled = true; try { await api('/api/jobs/' + j.id + '/cancel', { method: 'POST', body: '{}' }); } catch (e) { alert(e.message); } });
+    const det = document.createElement('details'); const sm = document.createElement('summary'); sm.textContent = 'Registro';
+    const pre = document.createElement('pre'); det.append(sm, pre);
+    pr.setAttribute('aria-label', 'Andamento de ' + j.name);
+    li.append(h, st, pr, lbl, out, cancel, det);
+    $('jobs').appendChild(li);
+    e = { li, h, st, pr, lbl, out, cancel, pre };
+    els.set(j.id, e);
+    return e;
+  }
+  function render(list) {
+    const no = $('nojobs'); if (no) no.remove();
+    // a API devolve do mais novo para o mais antigo; mantém essa ordem
+    const frag = document.createDocumentFragment();
+    for (const j of list) {
+      const e = jobEl(j);
+      e.h.textContent = (j.preview?'Prévia · ':'')+j.name;
+      const pct = Math.round(j.progress.fraction * 100);
+      let t = j.status;
+      if (j.status === 'executando') t += ' — ' + pct + '%' + (j.eta_sec ? ' — faltam cerca de ' + fmtT(j.eta_sec) : '');
+      e.st.textContent = t;
+      e.pr.value = j.status === 'concluído' ? 100 : pct;
+      e.lbl.textContent = j.status === 'executando' ? (j.progress.stage + ' · segmento ' + j.progress.segment + '/' + j.progress.segments + ' · ' + j.progress.message) : '';
+      e.out.textContent = j.status === 'concluído' ? 'Arquivo: ' + j.output : (j.error || '');
+      if(j.preview && j.status==='concluído'){e.out.textContent='';const bt=document.createElement('button');bt.textContent='Abrir comparação';bt.onclick=()=>show(j);e.out.append(bt);if(!opened.has(j.id)){opened.add(j.id);show(j)}}
+      e.out.className = j.status === 'erro' ? 'err' : (j.status === 'concluído' ? 'good' : '');
+      e.cancel.hidden = !(j.status === 'executando' || j.status === 'na fila');
+      e.cancel.disabled = false;
+      const atEnd = e.pre.scrollTop + e.pre.clientHeight >= e.pre.scrollHeight - 5;
+      e.pre.textContent = (j.log || []).join('\n');
+      if (atEnd) e.pre.scrollTop = e.pre.scrollHeight;
+      if (lastStatus.get(j.id) && lastStatus.get(j.id) !== j.status && j.status !== 'executando') say(j.name + ': ' + j.status);
+      lastStatus.set(j.id, j.status);
+      frag.appendChild(e.li);
+    }
+    $('jobs').appendChild(frag);
+  }
+  let timer = null;
+  async function poll(once) {
+    try { render(await api('/api/jobs')); } catch (e) { /* servidor parou */ }
+    if (!once) timer = setTimeout(poll, 1500);
+  }
+
+  async function loadDoctor() {
+    try {
+      const r = await api('/api/doctor'); const t = $('doctor'); t.textContent = '';
+      for (const c of r.checks) {
+        const tr = document.createElement('tr');
+        const a = document.createElement('td'); a.textContent = (c.ok ? 'OK' : 'Falta') + ' — ' + c.name;
+        const b = document.createElement('td'); b.textContent = c.info || '';
+        tr.append(a, b); t.appendChild(tr);
+      }
+    } catch (e) {}
+  }
+
+  const opened=new Set(), video=$('clip'), canvas=$('screen'), ctx=canvas.getContext('2d');
+  let srcUrl, tick, machine={};
+  function draw(){
+    if(video.readyState<2)return;
+    const w=video.videoWidth/2,h=video.videoHeight,x=Math.round(w*+$('split').value/100);
+    if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h}
+    ctx.drawImage(video,w,0,w,h,0,0,w,h);
+    if(x)ctx.drawImage(video,0,0,x,h,0,0,x,h);
+    ctx.fillStyle='#65f3d5';ctx.fillRect(x,0,Math.max(1,w/360),h);
+    $('seek').value=video.currentTime;$('elapsed').textContent=video.currentTime.toFixed(2)+' / '+video.duration.toFixed(2)+' s';
+  }
+  function loop(){draw();if(!video.paused)tick=requestAnimationFrame(loop)}
+  video.onloadeddata=()=>{$('seek').max=video.duration;draw()};
+  video.onplay=()=>{$('toggle').textContent='Pausar';loop()};
+  video.onpause=()=>{cancelAnimationFrame(tick);$('toggle').textContent='Reproduzir'};
+  video.onseeked=draw;$('seek').oninput=()=>{video.currentTime=+$('seek').value};
+  $('split').oninput=draw;$('toggle').onclick=()=>video.paused?video.play():video.pause();
+  $('closeReview').onclick=()=>{video.pause();$('review').hidden=true};
+  async function show(j){
+    try{
+      let r=await fetch('/api/preview/'+j.id,{headers:{'X-Token':token}});if(!r.ok)throw Error('Prévia indisponível');
+      video.pause();if(srcUrl)URL.revokeObjectURL(srcUrl);srcUrl=URL.createObjectURL(await r.blob());video.src=srcUrl;
+      $('clipName').textContent=j.name;$('review').hidden=false;$('review').scrollIntoView({block:'start'});say('Prévia pronta');
+    }catch(e){$('msg').textContent=e.message}
+  }
+  async function refresh(){try{machine=await api('/api/machine');$('machine').textContent=machine.cpu+' · '+machine.threads+' processadores lógicos · '+(machine.total?'RAM disponível '+(machine.free/1024).toFixed(1)+' de '+(machine.total/1024).toFixed(1)+' GB':'RAM indisponível')+' · GPU '+(machine.nvidia?machine.nvidia+' (°C, MiB usados, MiB totais)':machine.gpu)}catch(e){$('machine').textContent='Diagnóstico indisponível'}setTimeout(refresh,15000)}
+  $('report').onclick=async()=>{const data={version:'0.4.1',time:new Date(),machine,tools:(await api('/api/doctor')).checks.map(({name,ok})=>({name,ok})),jobs:(await api('/api/jobs')).map(({id,status,progress})=>({id,status,progress}))};const link=document.createElement('a');link.href=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));link.download='VidRestore-diagnostico.json';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),2000)};
+  init();refresh();
+})();
+</script>
+</body>
+</html>

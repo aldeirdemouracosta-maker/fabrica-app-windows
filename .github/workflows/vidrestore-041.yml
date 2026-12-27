@@ -1,0 +1,43 @@
+name: VidRestore 0.4.1 Windows x64
+on:
+  workflow_dispatch:
+  push:
+    branches: ['qa/vidrestore-041']
+    paths: ['vidrestore-qa/**', '.github/workflows/vidrestore-041.yml']
+permissions:
+  contents: read
+jobs:
+  bancada:
+    runs-on: windows-2022
+    timeout-minutes: 35
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: vidrestore-qa
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Testar e compilar em Windows nativo
+        run: |
+          cargo test --manifest-path fonte/Cargo.toml --locked --release
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo build --manifest-path fonte/Cargo.toml --locked --release
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory -Force bancada
+          Copy-Item fonte/target/release/vidrestore.exe bancada/
+      - name: Conferir motores e pesos por SHA-256
+        run: python preparar.py
+      - name: Testar interface, RIFE, RePixel e audio
+        run: python teste.py bancada
+      - name: Guardar evidencias
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: VidRestore-041-Windows-QA
+          path: vidrestore-qa/resultados/
+          if-no-files-found: warn
+          retention-days: 7
