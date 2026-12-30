@@ -399,6 +399,9 @@ def run_robot(argv: list[str]) -> int:
     robot.now.setText(summary)
     robot.view.appendPlainText("\n" + summary)
     if sys.stdout:
+        # Console do Windows (cp1252) não tem os símbolos dos botões: nunca falhar por isso.
+        if hasattr(sys.stdout, "reconfigure"):
+            sys.stdout.reconfigure(errors="replace")
         print(robot.report())
     if auto:
         if sys.stdout:
