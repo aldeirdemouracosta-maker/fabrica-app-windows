@@ -44,6 +44,21 @@ jobs:
       - name: Smoke test (o app abre e permanece ativo 8 s)
         shell: pwsh
         run: powershell -ExecutionPolicy Bypass -File packaging\windows\build_scripts\windows_smoke_test.ps1
+      - name: Robô de teste clica nos botões do .exe
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath dist\Fabrica-App\Fabrica-App.exe -ArgumentList '--robo','--auto','--delay=150','--report=robo.md' -PassThru
+          if (-not $p.WaitForExit(420000)) { $p.Kill(); throw 'o robô não terminou em 7 minutos' }
+          if (Test-Path robo.md) { Get-Content robo.md -Encoding utf8 } else { throw 'o robô não gerou relatório' }
+          if ($p.ExitCode -ne 0) { throw "o robô encontrou falhas (código $($p.ExitCode))" }
+      - name: Guardar relatório do robô
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: relatorio-robo
+          path: robo.md
+          if-no-files-found: ignore
+          retention-days: 14
       - name: Compactar
         shell: pwsh
         run: Compress-Archive -Path dist\Fabrica-App -DestinationPath Fabrica-App-windows-x64.zip

@@ -1,6 +1,7 @@
 import os
+import sys
 from pathlib import Path
-from PySide6.QtCore import QTimer
+from PySide6.QtCore import QProcess, QTimer
 from PySide6.QtWidgets import (
     QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QFrame,
     QLabel, QPushButton, QPlainTextEdit, QLineEdit, QTreeWidget,
@@ -202,9 +203,19 @@ class MainWindow(AIActionsMixin, AgentActionsMixin, ProjectActionsMixin, GateAct
         menu.addAction("Pacote de suporte…", self.open_support_dialog)
         if os.name == "nt":
             menu.addAction("Validar Windows", self.run_windows_validation)
+        menu.addSeparator()
+        menu.addAction("Robô de teste (visível)…", self.start_ui_robot)
         more.setMenu(menu)
         row.addWidget(more)
         return row
+
+    def start_ui_robot(self):
+        """Abre o robô em outra janela, com dados e projeto descartáveis."""
+        args = ["--robo"] if getattr(sys, "frozen", False) else [str(self.app_root / "run.py"), "--robo"]
+        if QProcess.startDetached(sys.executable, args)[0]:
+            self.log("[ROBÔ] Aberto em outra janela; o seu projeto não é tocado.")
+        else:
+            self.log("[ERRO] Não foi possível abrir o robô de teste.")
 
     def closeEvent(self, event):
         self._save_session()
