@@ -1,10 +1,10 @@
-# LVCP Design Forge Ultimate 1.0 RC2
+# LVCP Design Forge Ultimate 1.0.0
 
 Estúdio portátil em português para criar telas, mockups, aberturas, ícones e folhas de sprites. O editor usa HTML, CSS, JavaScript e SVG próprios. Um programa Go para desktop abre o navegador padrão e intermedeia as conexões de IA. Os arquivos não incluem modelos, bibliotecas de ícones de terceiros nem serviços pagos.
 
 ## Começar
 
-1. Extraia o ZIP. No Windows x64, execute Design-Forge-windows.exe. O programa é uma compilação de teste sem assinatura digital. No Linux x64, abra o terminal na pasta, rode `chmod +x Design-Forge-linux` e depois `./Design-Forge-linux`.
+1. Extraia o ZIP. No Windows x64, execute Design-Forge-windows.exe. O executável não possui assinatura digital. No Linux x64, abra o terminal na pasta, rode `chmod +x Design-Forge-linux` e depois `./Design-Forge-linux`.
 2. Mantenha o terminal aberto enquanto usa o programa desktop. Se a aba não aparecer, copie o endereço completo exibido no terminal para o navegador. Ele contém um código privado da sessão. Não o compartilhe. Encerre o servidor com Ctrl+C após salvar.
 3. Para trabalhar sem servidor, abra Design-Forge.html diretamente no navegador. Todas as ferramentas de edição e exportação funcionam sem internet. A conexão de IA exige o iniciador desktop. Use um navegador moderno, de preferência Chromium.
 4. O exemplo Aurora é uma interface de demonstração. O botão de reprodução dentro do projeto é um componente do desenho. Para ver a animação da marca, escolha Abertura e Reproduzir.

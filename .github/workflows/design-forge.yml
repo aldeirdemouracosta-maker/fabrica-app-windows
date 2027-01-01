@@ -57,7 +57,20 @@ jobs:
           set -euo pipefail
           python -u qa/providers.py 2>&1 | tee results/providers.txt
       - name: Verify packaging
-        run: python package.py out
+        run: |
+          set -euo pipefail
+          python package.py out
+          sha256sum out/* | tee results/packages.sha256
+      - name: Run extracted native package
+        run: |
+          set -euo pipefail
+          python -u qa/package_test.py 2>&1 | tee results/extracted.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Design-Forge-1.0.0-${{ runner.os }}-x64
+          path: design-forge/out/*-${{ runner.os }}-x64.zip
+          if-no-files-found: error
+          retention-days: 14
       - uses: actions/upload-artifact@v4
         if: always()
         with:

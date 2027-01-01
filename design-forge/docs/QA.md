@@ -1,39 +1,33 @@
-# LVCP Design Forge Ultimate 1.0 RC2 • ensaios de 01/01/2027
+# LVCP Design Forge Ultimate 1.0.0 • Verificação de 01/01/2027
 
-**Resultado LOCAL_TESTED_WITH_BLOCKS.** A compilação está disponível para avaliação. Faltam evidências de execução em Windows nativo para homologação definitiva. Os códigos-fonte incluem os registros da RC1, testes atualizados e o fluxo de integração contínua.
+## Sistemas e resultados
 
-## Falhas reproduzidas e corrigidas
-|Caso|RC1|RC2|
-|---|---|---|
-|Rascunho ao reiniciar em outra porta|Falhou|Passou com arquivo local|
-|PNG com 24 ícones × 3 estados em uma coluna de 256 px|Falhou|Passou em 256 × 18432 px|
-|Símbolo personalizado vazio|Invisível|Abre editor de pixels|
-|Setas no teclado além da borda|Objeto desaparecia|Mantém parte visível|
-|Botão sem negrito no vetor|Ignorava ajuste|Respeita ajuste|
-|Caractere de controle no texto|SVG inválido|Filtra na saída|
+A primeira execução nativa da versão candidata passou no Windows Server 2025 e no Ubuntu 26.04, ambos x64. O GitHub Actions compilou os mesmos executáveis e o mesmo HTML nos dois sistemas. Seus hashes SHA-256 coincidiram com a compilação local. O editor e os executáveis da versão 1.0.0 mantêm esses arquivos. A etapa final acrescenta a extração do pacote em uma pasta com acentos e espaços e o início do aplicativo extraído. No Windows, também chama Verificar-Windows.cmd --ci para executar o diagnóstico sem pausa. No Linux, o teste exige que o ZIP preserve o bit de execução.
 
-Foram seis falhas em seis casos adicionais na versão anterior e zero falhas nos mesmos casos após as alterações. Os testes originais da RC1 já passavam no Linux. Veja evidence/RC1-regression.log, fixes.log e RC1-linux.log.
+- Primeira execução nativa com os testes corrigidos e os binários de referência
+  https://github.com/aldeirdemouracosta-maker/fabrica-app-windows/actions/runs/53166941689
+- Execuções da branch exclusiva, incluindo a verificação dos pacotes
+  https://github.com/aldeirdemouracosta-maker/fabrica-app-windows/actions/workflows/design-forge.yml?query=branch%3Aqa%2Fdesign-forge-ultimate-1.0
 
-## Linux x64 no ambiente de nuvem
+A suíte executa go vet e quatro testes Go, incluindo o início do programa real, validação do HTML servido, persistência, rotas e ponte de IA. O teste de interface usa Chromium automatizado. Ele verifica edição, histórico, Acervo, abertura de arquivos, visualização em largura móvel, exportação de interface e código, mockup, abertura SVG, WebM e Lottie, ícones e sprites, incluindo o atlas de exemplo com 39 quadros. Também abre o HTML offline e verifica o console.
 
-Binário Linux executado com Chromium headless 143 via Playwright. O registro browser.log tem 21 marcações de aprovação, incluindo a gravação, abertura e remoção no acervo, reabertura do arquivo portátil, edição, tratamento de arquivo inválido, interface a 390 px e ausência de erros de console. As marcações registram etapas de uma suíte integrada. Os testes validaram os pacotes de ícones e as 39 imagens do atlas de exemplo. O código JSX compilou com esbuild, React externo. O Lottie abriu no player lottie-web. O ffprobe identificou o vídeo WebM VP8 com 1040 × 670. Os quatro testes Go passaram em Linux, incluindo início do binário real sem abrir a janela, resposta HTTP, controle de concorrência entre abas e persistência. O go vet não emitiu diagnóstico.
+## Correções verificadas desde a RC1
 
-## Windows x64 em compatibilidade
+1. O rascunho é recuperado em outra porta após reiniciar o servidor.
+2. A folha com 24 ícones em três estados funciona em uma coluna de 256 px.
+3. Um símbolo personalizado vazio abre o editor de pixels.
+4. Ao mover um elemento pelo teclado, parte dele permanece na prancheta.
+5. O SVG respeita a desativação de negrito nos botões.
+6. Caracteres de controle inválidos são filtrados na saída SVG.
 
-Executamos os binários PE de 64 bits em Wine 10, dentro de uma VM Debian isolada com QEMU TCG sem rede externa, com a interface local de loopback disponível. Uma execução inicial no ambiente principal não iniciou o Wine. Na VM foi necessário ajustar a inicialização do ambiente de compatibilidade sem área de trabalho e redirecionar o console. Houve problemas de bibliotecas, tempo limite e memória nos preparativos. O ensaio final terminou com código 0. Os hashes do executável, verificador e HTML coincidem com os arquivos distribuídos. Os quatro testes Go para Windows passaram, incluindo início do .exe, requisição local e acervo isolado. Uma consulta independente comparou o HTML servido pelo .exe byte a byte. Veja evidence/windows-wine.log e build.sha256.
+## IA e limites
 
-Este ensaio não verifica o Windows nativo, a abertura automática do navegador padrão, a execução do .cmd pelo Windows, o antivírus ou a interação visual com o desktop Windows. A suíte visual rodou no Linux. O EXE não possui assinatura digital.
+Em Linux, um teste separado de inferência real em CPU usou Qwen2.5-Coder-0.5B-Instruct Q4_K_M com um adaptador de teste node-llama-cpp e gramática JSON. O editor aplicou a proposta Floresta com sete camadas e manteve o destaque solicitado #158544. O mesmo ensaio compilou JSX, abriu a animação em lottie-web e identificou vídeo WebM VP8 com 1040 × 670 pixels.
 
-## IA e integrações
+Quatro testes HTTP simulados cobrem tela, caminho vetorial, imagem em base64 e ComfyUI. A suíte não executa APIs comerciais, geração real de imagem, servidores originais de cada fornecedor ou testes físicos nas GPUs P100 e RX 580. Os modelos são opcionais e externos. O navegador é controlado pelo teste, sem verificar a abertura automática pelo navegador padrão do usuário. O EXE não tem assinatura digital. Windows 10 e 11 de uso pessoal não foram ensaiados separadamente.
 
-- Inferência real em CPU com Qwen2.5-Coder-0.5B-Instruct Q4_K_M e adaptador local de testes node-llama-cpp 3.14.5 com gramática JSON, sem serviço pago. O modelo propôs o tema Floresta. O editor preservou a cor informada #158544, aplicou sete camadas e desfez a troca. Resultado bruto em qwen.log.
-- Quatro ensaios com respostas HTTP simuladas verificaram geração de tela livre, caminho SVG, imagem em base64 e integração de fila, consulta e download do ComfyUI. Registros em providers.log. A geração real de imagem, o envio para APIs comerciais e a validação física das GPUs P100 e RX 580 não foram executados. Nenhum peso de IA está incluído.
-- Não foram executados LVQA/VHQA, ausentes no ambiente. A revisão humana permanece pendente.
+## Reproduzir
 
-## Repetir a verificação
+Use Python 3.12, Go 1.27.5, Pillow e Playwright com Chromium. Na pasta design-forge, em Bash, execute DESKTOP=1 python build.py. Em desktop, execute go vet ./... e go test -buildvcs=false -count=1 -v ./... . Volte para design-forge e execute, em ordem, python qa/regression.py, python qa/browser.py, python qa/providers.py, python package.py out e python qa/package_test.py. Para a extração no Linux, instale unzip. Os comandos completos estão em .github/workflows/design-forge.yml na raiz do pacote de fontes.
 
-O fluxo .github/workflows/design-forge.yml pode ser iniciado manualmente em repositório autorizado no qual os fontes estejam na raiz. Ele usa Windows e Ubuntu, sem credenciais de IA. O fluxo foi preparado e seu YAML foi analisado, sem disparo no GitHub. Não houve publicação em repositório público.
-
-O pacote Windows inclui o arquivo Verificar-Windows.cmd. Extraia todo o ZIP e execute o verificador. O relatório vai para a pasta temporária do usuário. Ele utiliza os testes Go e não substitui a suíte de navegador.
-
-Para repetir em Linux, use Python 3.12, Go 1.27.5, Pillow e Playwright com Chromium. Rode DESKTOP=1 python3 build.py, depois go test -count=1 -v ./... e go vet ./... na pasta desktop. Na raiz, execute python3 qa/regression.py, python3 qa/browser.py e python3 qa/providers.py. A variável CHROME define o caminho opcional do Chromium, ESBUILD habilita a compilação JSX, LOTTIE_JS aponta para o arquivo do player e PROBE=1 exige ffprobe. Para o ensaio opcional de CPU, o procedimento e o hash do modelo estão em QA-RC1.md. Arquivos históricos em qa/rc1/ referem-se à execução anterior. Os registros da RC2 estão em evidence/. Não distribua o código de sessão exibido pelo terminal do iniciador.
+Para os testes opcionais, CHROME define o caminho do navegador, ESBUILD aponta para esbuild, LOTTIE_JS para lottie.min.js e PROBE=1 habilita ffprobe. O procedimento do adaptador de CPU consta no histórico QA-RC1.md. A pasta evidence do pacote de fontes entregue separadamente inclui os resultados desta versão. Não compartilhe o código de sessão do aplicativo.

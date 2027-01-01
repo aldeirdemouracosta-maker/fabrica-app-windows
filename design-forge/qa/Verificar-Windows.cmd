@@ -10,5 +10,5 @@ set "RESULT=%ERRORLEVEL%"
 type "%LOG%"
 echo.
 echo Resultado %RESULT% - arquivo %LOG%
-pause
+if /i not "%~1"=="--ci" pause
 exit /b %RESULT%
