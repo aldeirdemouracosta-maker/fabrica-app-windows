@@ -1,0 +1,14 @@
+./README.md
+./build.py
+./desktop/go.mod
+./desktop/main.go
+./desktop/main_test.go
+./docs/esqueleto.txt
+./docs/microetapas.md
+./qa/browser.py
+./src/ai.js
+./src/art.js
+./src/editor.js
+./src/formats.js
+./src/index.html
+./src/style.css

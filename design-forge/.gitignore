@@ -1,0 +1,5 @@
+dist/
+results/
+out/
+desktop/studio.html
+__pycache__/
