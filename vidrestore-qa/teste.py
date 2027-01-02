@@ -31,11 +31,18 @@ def web():
         data=json.load(urllib.request.urlopen(req,timeout=10))
         found={e['name'] for e in data['checks'] if e['ok']}
         check({'ffmpeg','ffprobe','repixel-cli','rife-ncnn-vulkan'}<=found,'Ferramentas ausentes')
-        chrome=Path(os.environ['ProgramFiles'])/'Google/Chrome/Application/chrome.exe'
-        check(chrome.is_file(),'Chrome ausente em Arquivos de Programas')
-        with tempfile.TemporaryDirectory() as d:
-            run(chrome,'--headless','--disable-gpu','--disable-background-networking','--no-first-run','--user-data-dir='+d,'--window-size=1440,1000','--virtual-time-budget=4500','--screenshot='+str(result/'interface.png'),line)
-        check((result/'interface.png').stat().st_size>12000,'Captura vazia')
+        # Browser capture is independent of the functional HTTP check.
+        if '--capture-only' in sys.argv:
+            from playwright.sync_api import sync_playwright
+            with sync_playwright() as p:
+                browser=p.chromium.launch(channel='chrome',headless=True,timeout=20000)
+                try:
+                    page=browser.new_page(viewport={'width':1440,'height':1000})
+                    page.goto(line,wait_until='domcontentloaded',timeout=15000)
+                    page.screenshot(path=str(result/'interface.png'),timeout=10000)
+                finally:
+                    browser.close()
+            check((result/'interface.png').stat().st_size>12000,'Captura vazia')
     finally:
         proc.terminate()
         proc.wait(timeout=10)
@@ -85,8 +92,15 @@ if __name__=='__main__':
                     h,f=line.split('  ',1)
                     verify(base/f,h)
             web()
+            if '--capture-only' in sys.argv:
+                sys.exit(0)
             for file in sorted((base/'modelos').glob('realesr-general*.pth')):
                 run(tools/'RePixel/repixel-cli.exe','models','install',file)
         for spec in [(720,406,'30','rife'),(360,640,'30000/1001','rife'),(1280,720,'30','rife'),(320,192,'30','rife'),(128,96,'30','lanczos')]+([(128,96,'30','repixel')] if win else []):
-            report['casos'].append(test(*spec))
+            try:
+                report['casos'].append(dict(test(*spec),status='APROVADO'))
+            except Exception as e:
+                report['casos'].append(dict(caso=f'{spec[3]}-{spec[0]}x{spec[1]}',status='FALHA',erro=str(e)))
             (result/'validacao.json').write_text(json.dumps(report,indent=2),encoding='utf8')
+    if any(c['status']=='FALHA' for c in report['casos']):
+        sys.exit(1)
