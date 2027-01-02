@@ -33,6 +33,14 @@ jobs:
         run: python preparar.py
       - name: Testar interface, RIFE, RePixel e audio
         run: python teste.py bancada
+      - name: Captura independente da interface
+        if: always() && !cancelled()
+        timeout-minutes: 3
+        continue-on-error: true
+        run: |
+          python -m pip install playwright==1.57.0
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python teste.py bancada --capture-only
       - name: Guardar evidencias
         if: always()
         uses: actions/upload-artifact@v4
