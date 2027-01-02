@@ -23,3 +23,10 @@ O gate `security_check` também varre os arquivos de texto (até 512 KiB) atrás
 e valores literais em campos como `api_key`, `token`, `password`. Reporta só arquivo, linha e tipo, nunca o valor.
 Ignora placeholders e leituras de ambiente; `.env.example`/`.sample`/`.template` não são varridos.
 Falso positivo: acrescente `fabrica:allow-secret` num comentário da mesma linha.
+
+## Robô visível (botões e menus)
+No app: **☰ Mais → Robô de teste (visível)…**. Ou `Fabrica-App.exe --robo` / `python run.py --robo`.
+Abre outra janela com dados e projeto descartáveis, IA simulada e rede bloqueada; clica em cada botão e item
+de menu, mostra o andamento num painel e grava o relatório em `logs/robo-AAAAMMDD-HHMMSS.md`.
+Limites: abre e fecha os diálogos, mas não testa os botões dentro deles; não testa a IA real.
+Opções: `--auto` (fecha no fim), `--delay=MS` (ritmo), `--report=ARQUIVO`.

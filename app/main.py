@@ -14,6 +14,9 @@ def _install_exception_hook():
 
 def main():
     _install_exception_hook()
+    if "--robo" in sys.argv:
+        from app.robot.ui_robot import run_robot
+        sys.exit(run_robot(sys.argv[1:]))
     try:
         QApplication.setHighDpiScaleFactorRoundingPolicy(Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
     except Exception:
