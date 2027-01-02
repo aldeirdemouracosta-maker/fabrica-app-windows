@@ -31,6 +31,27 @@ jobs:
           Copy-Item fonte/target/release/vidrestore.exe bancada/
       - name: Conferir motores e pesos por SHA-256
         run: python preparar.py
+      - name: Diagnosticar dependencias nativas do RIFE
+        run: |
+          New-Item -ItemType Directory -Force resultados | Out-Null
+          $exe = (Resolve-Path bancada/tools/RIFE/rife-ncnn-vulkan.exe).Path
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vs = & $vswhere -latest -products '*' -property installationPath
+          $dumpbin = Get-ChildItem "$vs\VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe" | Select-Object -Last 1
+          if ($dumpbin) {
+            & $dumpbin.FullName /dependents $exe | Tee-Object resultados/rife-dependencias.txt
+          }
+          foreach ($dll in @('vulkan-1.dll','vcruntime140.dll','vcruntime140_1.dll','msvcp140.dll','vcomp140.dll')) {
+            "$dll System32=$(Test-Path "$env:WINDIR\System32\$dll") local=$(Test-Path "bancada/tools/RIFE/$dll")" | Tee-Object -Append resultados/rife-dependencias.txt
+          }
+          if (!(Test-Path "$env:WINDIR\System32\vulkan-1.dll")) {
+            # Official LunarG Vulkan loader via the runner's package manager.
+            choco install vulkan-runtime --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { Write-Warning 'Vulkan runtime installation failed; see diagnostic report' }
+          }
+          & $exe -h 2>&1 | Out-File -Append resultados/rife-dependencias.txt
+          "RIFE help exit: $LASTEXITCODE" | Tee-Object -Append resultados/rife-dependencias.txt
+          exit 0
       - name: Testar interface, RIFE, RePixel e audio
         run: python teste.py bancada
       - name: Captura independente da interface
